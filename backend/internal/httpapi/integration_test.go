@@ -62,7 +62,7 @@ func setup(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	_ = db.Close()
-	if _, err := pool.Exec(t.Context(), "TRUNCATE users, sessions, action_tokens, mail_outbox, rate_limits RESTART IDENTITY CASCADE"); err != nil {
+	if _, err := pool.Exec(t.Context(), "TRUNCATE moderation_audit, moderation_reports, users, sessions, action_tokens, mail_outbox, rate_limits RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := New(pool, config.Config{Origin: "http://example.test", OutboxKeys: testOutboxKey}, slog.New(slog.NewTextHandler(io.Discard, nil)))

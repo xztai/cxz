@@ -497,15 +497,20 @@ func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 		t.Fatal("public post has restricted access")
 	}
 	mediaRequest(t, h, "GET", audio.URL, "bytes=0-4", 206)
-	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked=true WHERE nickname='writer'"); err != nil {
+	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked_at=now() WHERE nickname='writer'"); err != nil {
 		t.Fatal(err)
 	}
 	h.expect("GET", "/posts/"+p.ID, "", 404)
 	mediaRequest(t, h, "GET", picture.URL, "", 404)
-	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked=false WHERE nickname='writer'"); err != nil {
+	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked_at=NULL WHERE nickname='writer'"); err != nil {
 		t.Fatal(err)
 	}
-	h.client, h.csrf = ownerClient, ownerCSRF
+	var writerID int64
+	if err := h.pool.QueryRow(t.Context(), "SELECT id FROM users WHERE nickname='writer'").Scan(&writerID); err != nil {
+		t.Fatal(err)
+	}
+	setTestSession(t, h, writerID)
+	ownerClient, ownerCSRF = h.client, h.csrf
 	h.expect("PUT", "/me/posts/"+p.ID, postBody(fmt.Sprintf("%q", high.ID)), 200)
 	h.client = &http.Client{}
 	locked(high.Name)

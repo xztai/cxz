@@ -110,6 +110,11 @@ func (s *seeder) summary() error {
 		    (SELECT id FROM billing_agreements WHERE subscriber_id IN (SELECT id FROM owned)) GROUP BY status
 		UNION ALL SELECT 'post_likes',count(*) FROM post_likes WHERE user_id IN (SELECT id FROM owned)
 		UNION ALL SELECT 'post_comments',count(*) FROM post_comments WHERE user_id IN (SELECT id FROM owned)
+		UNION ALL SELECT 'moderation reports (' || status || ')',count(*) FROM moderation_reports
+		    WHERE reporter_id IN (SELECT id FROM owned) GROUP BY status
+		UNION ALL SELECT 'moderation audit',count(*) FROM moderation_audit WHERE actor_id IN (SELECT id FROM owned)
+		UNION ALL SELECT 'blocked accounts',count(*) FROM users WHERE id IN (SELECT id FROM owned) AND blocked_at IS NOT NULL
+		UNION ALL SELECT 'explicitly hidden posts',count(*) FROM posts WHERE author_id IN (SELECT id FROM owned) AND hidden_at IS NOT NULL
 	`, emailSuffix)
 	if err != nil {
 		return phaseError{"сводка сидовых строк", err}
@@ -181,9 +186,10 @@ var invariants = []invariant{
 		AND (SELECT count(DISTINCT status)=5 FROM attempts)
 		AND (SELECT count(DISTINCT failure_code)>=2 FROM attempts WHERE status='canceled')
 	`},
-	{"у лайков есть доступ, комментарии опубликованы при действовавшем доступе", `
-		SELECT NOT EXISTS(SELECT 1 FROM post_likes l JOIN posts p ON p.id=l.post_id
+	{"у видимых лайков есть доступ, комментарии опубликованы при действовавшем доступе", `
+		SELECT NOT EXISTS(SELECT 1 FROM post_likes l JOIN posts p ON p.id=l.post_id JOIN users u ON u.id=l.user_id
 		    WHERE p.author_id IN (SELECT id FROM owned)
+		    AND content_visible(p.hidden_at,p.author_id) AND account_visible(u.blocked_at,u.email_verified)
 		    AND (NOT post_readable(p,l.user_id) OR l.created_at<=p.published_at OR l.created_at>now()))
 		AND NOT EXISTS(SELECT 1 FROM post_comments c JOIN posts p ON p.id=c.post_id
 		    WHERE p.author_id IN (SELECT id FROM owned) AND (
@@ -222,6 +228,14 @@ var invariants = []invariant{
 		AND EXISTS(SELECT 1 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id
 		    JOIN users u ON u.id=a.subscriber_id WHERE u.id IN (SELECT id FROM owned)
 		    AND u.nickname='seed-denis-orlov' HAVING count(*)>=60)
+	`},
+	{"жалобы, аудит и остановленные модерацией подписки", `
+		SELECT (SELECT count(DISTINCT status)=3 FROM moderation_reports WHERE reporter_id IN (SELECT id FROM owned))
+		AND (SELECT count(*)=5 FROM moderation_audit WHERE actor_id IN (SELECT id FROM owned))
+		AND EXISTS(SELECT 1 FROM posts WHERE author_id IN (SELECT id FROM owned) AND hidden_at IS NOT NULL)
+		AND (SELECT count(DISTINCT stopped_reason)=2 FROM billing_agreements
+		    WHERE subscriber_id IN (SELECT id FROM owned) AND author_id IN (SELECT id FROM owned)
+		    AND stopped_reason IN ('author_blocked','account_blocked') AND NOT auto_renew AND paid_until>now())
 	`},
 }
 

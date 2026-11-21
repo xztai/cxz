@@ -170,18 +170,16 @@ func (s *Server) servePostMedia(w http.ResponseWriter, r *http.Request) error {
 	if variant != "original" && variant != "thumbnail" {
 		return missing()
 	}
-	m, err := s.q.GetPostMedia(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return missing()
-	}
-	if err != nil {
+	u, err := s.currentUser(r)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	p, err := s.postAccess(r, m.PostID.Int64)
+	// Only a verified admin session bypasses post visibility for attached media.
+	m, err := s.q.ReadablePostMedia(r.Context(), store.ReadablePostMediaParams{ID: id, ViewerID: u.ID, IsAdmin: u.IsAdmin})
 	if err != nil {
-		return err
+		return moderationNotFound(err)
 	}
-	if !p.CanRead {
+	if !m.CanRead && !u.IsAdmin {
 		return problem(403, "subscription_required", "Для чтения нужна подписка подходящего уровня.")
 	}
 	if s.files == nil {

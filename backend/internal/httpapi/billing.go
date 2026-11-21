@@ -33,6 +33,9 @@ func billingTime(t pgtype.Timestamptz) *string {
 	return new(t.Time.UTC().Format(time.RFC3339))
 }
 func paymentDTO(p store.Payment) Payment {
+	if p.ModerationHold {
+		p.ConfirmationUrl = ""
+	}
 	return Payment{ID: p.ID, AgreementID: strconv.FormatInt(p.AgreementID, 10), Status: p.Status, AmountKopecks: p.AmountKopecks, ConfirmationURL: p.ConfirmationUrl, Renewal: p.Renewal, Test: true, CreatedAt: p.CreatedAt.Time.UTC().Format(time.RFC3339), PeriodStart: billingTime(p.PeriodStart), PeriodEnd: billingTime(p.PeriodEnd), FailureCode: p.FailureCode}
 }
 func (s *Server) checkout(w http.ResponseWriter, r *http.Request) error {

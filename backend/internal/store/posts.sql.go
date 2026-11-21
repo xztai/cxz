@@ -70,7 +70,7 @@ func (q *Queries) CompletePostMedia(ctx context.Context, arg CompletePostMediaPa
 
 const createPost = `-- name: CreatePost :one
 INSERT INTO posts(author_id,title,teaser,body_markdown,minimum_tier_id)
-VALUES($1,$2,$3,$4,$5) RETURNING id, author_id, title, teaser, body_markdown, minimum_tier_id, published_at, created_at, updated_at
+VALUES($1,$2,$3,$4,$5) RETURNING id, author_id, title, teaser, body_markdown, minimum_tier_id, published_at, created_at, updated_at, hidden_at, hidden_by, hidden_reason
 `
 
 type CreatePostParams struct {
@@ -100,6 +100,9 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (Post, e
 		&i.PublishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }
@@ -148,29 +151,6 @@ func (q *Queries) DetachPostMedia(ctx context.Context, arg DetachPostMediaParams
 	return result.RowsAffected(), nil
 }
 
-const getPostMedia = `-- name: GetPostMedia :one
-SELECT id, author_id, post_id, kind, filename, content_type, size_bytes, object_key, thumbnail_key, state, created_at FROM post_media WHERE id=$1 AND post_id IS NOT NULL AND state='ready'
-`
-
-func (q *Queries) GetPostMedia(ctx context.Context, id int64) (PostMedium, error) {
-	row := q.db.QueryRow(ctx, getPostMedia, id)
-	var i PostMedium
-	err := row.Scan(
-		&i.ID,
-		&i.AuthorID,
-		&i.PostID,
-		&i.Kind,
-		&i.Filename,
-		&i.ContentType,
-		&i.SizeBytes,
-		&i.ObjectKey,
-		&i.ThumbnailKey,
-		&i.State,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const hasPublishedPost = `-- name: HasPublishedPost :one
 SELECT EXISTS (SELECT 1 FROM posts WHERE author_id=$1 AND published_at IS NOT NULL)
 `
@@ -183,7 +163,7 @@ func (q *Queries) HasPublishedPost(ctx context.Context, authorID int64) (bool, e
 }
 
 const listOwnPosts = `-- name: ListOwnPosts :many
-SELECT p.id,p.title,p.teaser,p.minimum_tier_id,p.published_at,p.updated_at,t.name AS minimum_tier_name
+SELECT p.id,p.title,p.teaser,p.minimum_tier_id,p.published_at,p.updated_at,p.hidden_at,t.name AS minimum_tier_name
 FROM posts p
 LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
 WHERE p.author_id=$1
@@ -206,6 +186,7 @@ type ListOwnPostsRow struct {
 	MinimumTierID   pgtype.Int8
 	PublishedAt     pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
+	HiddenAt        pgtype.Timestamptz
 	MinimumTierName pgtype.Text
 }
 
@@ -225,6 +206,7 @@ func (q *Queries) ListOwnPosts(ctx context.Context, arg ListOwnPostsParams) ([]L
 			&i.MinimumTierID,
 			&i.PublishedAt,
 			&i.UpdatedAt,
+			&i.HiddenAt,
 			&i.MinimumTierName,
 		); err != nil {
 			return nil, err
@@ -277,7 +259,7 @@ const listPublishedPosts = `-- name: ListPublishedPosts :many
 SELECT p.id,p.title,p.teaser,p.minimum_tier_id,p.published_at,t.name AS minimum_tier_name
 FROM posts p
 LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
-WHERE p.author_id=$1 AND p.published_at IS NOT NULL ORDER BY p.id DESC LIMIT 25 OFFSET $2
+WHERE p.author_id=$1 AND p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id) ORDER BY p.id DESC LIMIT 25 OFFSET $2
 `
 
 type ListPublishedPostsParams struct {
@@ -322,7 +304,7 @@ func (q *Queries) ListPublishedPosts(ctx context.Context, arg ListPublishedPosts
 }
 
 const ownPost = `-- name: OwnPost :one
-SELECT id, author_id, title, teaser, body_markdown, minimum_tier_id, published_at, created_at, updated_at FROM posts WHERE id=$1 AND author_id=$2
+SELECT id, author_id, title, teaser, body_markdown, minimum_tier_id, published_at, created_at, updated_at, hidden_at, hidden_by, hidden_reason FROM posts WHERE id=$1 AND author_id=$2
 `
 
 type OwnPostParams struct {
@@ -343,16 +325,70 @@ func (q *Queries) OwnPost(ctx context.Context, arg OwnPostParams) (Post, error) 
 		&i.PublishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
+	)
+	return i, err
+}
+
+const ownPostDetail = `-- name: OwnPostDetail :one
+SELECT p.id, p.author_id, p.title, p.teaser, p.body_markdown, p.minimum_tier_id, p.published_at, p.created_at, p.updated_at, p.hidden_at, p.hidden_by, p.hidden_reason,u.nickname,t.name AS minimum_tier_name
+FROM posts p JOIN users u ON u.id=p.author_id
+LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
+WHERE p.id=$1 AND p.author_id=$2 AND account_visible(u.blocked_at,u.email_verified)
+`
+
+type OwnPostDetailParams struct {
+	ID       int64
+	AuthorID int64
+}
+
+type OwnPostDetailRow struct {
+	ID              int64
+	AuthorID        int64
+	Title           string
+	Teaser          string
+	BodyMarkdown    string
+	MinimumTierID   pgtype.Int8
+	PublishedAt     pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	HiddenAt        pgtype.Timestamptz
+	HiddenBy        pgtype.Int8
+	HiddenReason    pgtype.Text
+	Nickname        string
+	MinimumTierName pgtype.Text
+}
+
+func (q *Queries) OwnPostDetail(ctx context.Context, arg OwnPostDetailParams) (OwnPostDetailRow, error) {
+	row := q.db.QueryRow(ctx, ownPostDetail, arg.ID, arg.AuthorID)
+	var i OwnPostDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorID,
+		&i.Title,
+		&i.Teaser,
+		&i.BodyMarkdown,
+		&i.MinimumTierID,
+		&i.PublishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
+		&i.Nickname,
+		&i.MinimumTierName,
 	)
 	return i, err
 }
 
 const postAccess = `-- name: PostAccess :one
-SELECT p.id, p.author_id, p.title, p.teaser, p.body_markdown, p.minimum_tier_id, p.published_at, p.created_at, p.updated_at, u.nickname, t.name AS minimum_tier_name,
+SELECT p.id, p.author_id, p.title, p.teaser, p.body_markdown, p.minimum_tier_id, p.published_at, p.created_at, p.updated_at, p.hidden_at, p.hidden_by, p.hidden_reason, u.nickname, t.name AS minimum_tier_name,
  post_readable(p,$2::bigint)::boolean AS can_read
 FROM posts p JOIN users u ON u.id=p.author_id
 LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
-WHERE p.id=$1 AND NOT u.blocked AND u.email_verified
+WHERE p.id=$1 AND content_visible(p.hidden_at,p.author_id)
  AND (p.published_at IS NOT NULL OR p.author_id=$2::bigint)
 `
 
@@ -371,6 +407,9 @@ type PostAccessRow struct {
 	PublishedAt     pgtype.Timestamptz
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
+	HiddenAt        pgtype.Timestamptz
+	HiddenBy        pgtype.Int8
+	HiddenReason    pgtype.Text
 	Nickname        string
 	MinimumTierName pgtype.Text
 	CanRead         bool
@@ -389,6 +428,9 @@ func (q *Queries) PostAccess(ctx context.Context, arg PostAccessParams) (PostAcc
 		&i.PublishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 		&i.Nickname,
 		&i.MinimumTierName,
 		&i.CanRead,
@@ -413,6 +455,56 @@ func (q *Queries) PublishPost(ctx context.Context, arg PublishPostParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const readablePostMedia = `-- name: ReadablePostMedia :one
+SELECT m.id, m.author_id, m.post_id, m.kind, m.filename, m.content_type, m.size_bytes, m.object_key, m.thumbnail_key, m.state, m.created_at,post_readable(p,$2::bigint)::boolean AS can_read
+FROM post_media m JOIN posts p ON p.id=m.post_id
+WHERE m.id=$1 AND m.state='ready' AND (
+ $3::boolean OR
+ (content_visible(p.hidden_at,p.author_id) AND (p.published_at IS NOT NULL OR p.author_id=$2))
+)
+`
+
+type ReadablePostMediaParams struct {
+	ID       int64
+	ViewerID int64
+	IsAdmin  bool
+}
+
+type ReadablePostMediaRow struct {
+	ID           int64
+	AuthorID     int64
+	PostID       pgtype.Int8
+	Kind         string
+	Filename     string
+	ContentType  string
+	SizeBytes    int64
+	ObjectKey    string
+	ThumbnailKey string
+	State        string
+	CreatedAt    pgtype.Timestamptz
+	CanRead      bool
+}
+
+func (q *Queries) ReadablePostMedia(ctx context.Context, arg ReadablePostMediaParams) (ReadablePostMediaRow, error) {
+	row := q.db.QueryRow(ctx, readablePostMedia, arg.ID, arg.ViewerID, arg.IsAdmin)
+	var i ReadablePostMediaRow
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorID,
+		&i.PostID,
+		&i.Kind,
+		&i.Filename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.ObjectKey,
+		&i.ThumbnailKey,
+		&i.State,
+		&i.CreatedAt,
+		&i.CanRead,
+	)
+	return i, err
 }
 
 const referencedMediaKeys = `-- name: ReferencedMediaKeys :many
@@ -489,7 +581,7 @@ func (q *Queries) ReservePostMedia(ctx context.Context, arg ReservePostMediaPara
 
 const updatePost = `-- name: UpdatePost :one
 UPDATE posts SET title=$3,teaser=$4,body_markdown=$5,minimum_tier_id=$6,updated_at=now()
-WHERE id=$1 AND author_id=$2 RETURNING id, author_id, title, teaser, body_markdown, minimum_tier_id, published_at, created_at, updated_at
+WHERE id=$1 AND author_id=$2 RETURNING id, author_id, title, teaser, body_markdown, minimum_tier_id, published_at, created_at, updated_at, hidden_at, hidden_by, hidden_reason
 `
 
 type UpdatePostParams struct {
@@ -521,6 +613,9 @@ func (q *Queries) UpdatePost(ctx context.Context, arg UpdatePostParams) (Post, e
 		&i.PublishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }

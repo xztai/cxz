@@ -12,7 +12,7 @@ import (
 )
 
 const createComment = `-- name: CreateComment :one
-INSERT INTO post_comments(post_id,user_id,body) VALUES($1,$2,$3) RETURNING id, post_id, user_id, body, created_at
+INSERT INTO post_comments(post_id,user_id,body) VALUES($1,$2,$3) RETURNING id, post_id, user_id, body, created_at, hidden_at, hidden_by, hidden_reason
 `
 
 type CreateCommentParams struct {
@@ -30,12 +30,17 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (P
 		&i.UserID,
 		&i.Body,
 		&i.CreatedAt,
+		&i.HiddenAt,
+		&i.HiddenBy,
+		&i.HiddenReason,
 	)
 	return i, err
 }
 
 const deleteOwnComment = `-- name: DeleteOwnComment :execrows
-DELETE FROM post_comments WHERE id=$1 AND post_id=$2 AND user_id=$3
+DELETE FROM post_comments c USING posts p
+WHERE c.id=$1 AND c.post_id=$2 AND c.user_id=$3 AND p.id=c.post_id
+ AND content_visible(c.hidden_at,c.user_id) AND content_visible(p.hidden_at,p.author_id)
 `
 
 type DeleteOwnCommentParams struct {
@@ -54,9 +59,9 @@ func (q *Queries) DeleteOwnComment(ctx context.Context, arg DeleteOwnCommentPara
 
 const interactionSummary = `-- name: InteractionSummary :one
 SELECT
- (SELECT count(*) FROM post_likes l JOIN users u ON u.id=l.user_id WHERE l.post_id=$1 AND NOT u.blocked AND u.email_verified)::bigint AS like_count,
+ (SELECT count(*) FROM post_likes l JOIN users u ON u.id=l.user_id WHERE l.post_id=$1 AND account_visible(u.blocked_at,u.email_verified))::bigint AS like_count,
  EXISTS(SELECT 1 FROM post_likes own_like WHERE own_like.post_id=$1 AND own_like.user_id=$2)::boolean AS liked,
- (SELECT count(*) FROM post_comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=$1 AND NOT u.blocked AND u.email_verified)::bigint AS comment_count
+ (SELECT count(*) FROM post_comments c WHERE c.post_id=$1 AND content_visible(c.hidden_at,c.user_id))::bigint AS comment_count
 `
 
 type InteractionSummaryParams struct {
@@ -94,7 +99,7 @@ func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) error {
 const listComments = `-- name: ListComments :many
 SELECT c.id,c.post_id,c.body,c.created_at,u.nickname,c.user_id
 FROM post_comments c JOIN users u ON u.id=c.user_id
-WHERE c.post_id=$1 AND NOT u.blocked AND u.email_verified AND ($2::bigint=0 OR c.id<$2)
+WHERE c.post_id=$1 AND content_visible(c.hidden_at,c.user_id) AND ($2::bigint=0 OR c.id<$2)
 ORDER BY c.id DESC LIMIT 25
 `
 
@@ -144,7 +149,7 @@ SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,p.published_at,u.nick
  post_readable(p,$1::bigint)::boolean AS can_read
 FROM posts p JOIN users u ON u.id=p.author_id JOIN creator_profiles cp ON cp.user_id=p.author_id
 JOIN subscriptions sub ON sub.author_id=p.author_id AND sub.subscriber_id=$1
-WHERE p.published_at IS NOT NULL AND NOT u.blocked AND u.email_verified
+WHERE p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id)
  AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
  AND ($2::bigint=0 OR (p.published_at,p.id)<($3::timestamptz,$2))
 ORDER BY p.published_at DESC,p.id DESC LIMIT 25
@@ -200,8 +205,8 @@ func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedR
 
 const lockInteractionPost = `-- name: LockInteractionPost :one
 SELECT p.id,post_readable(p,$2::bigint)::boolean AS can_read
-FROM posts p JOIN users author ON author.id=p.author_id
-WHERE p.id=$1 AND p.published_at IS NOT NULL AND NOT author.blocked AND author.email_verified FOR SHARE OF p
+FROM posts p
+WHERE p.id=$1 AND p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id) FOR SHARE OF p
 `
 
 type LockInteractionPostParams struct {

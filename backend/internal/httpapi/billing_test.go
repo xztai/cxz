@@ -499,7 +499,7 @@ func TestIntegrationBillingCancellationAndArchiveKeepAccess(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "block":
-				if _, err := f.h.pool.Exec(t.Context(), "UPDATE users SET blocked=true WHERE nickname='reader'"); err != nil {
+				if _, err := f.h.pool.Exec(t.Context(), "UPDATE users SET blocked_at=now() WHERE nickname='reader'"); err != nil {
 					t.Fatal(err)
 				}
 			}

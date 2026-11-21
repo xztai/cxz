@@ -90,7 +90,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, name, nickname, password_hash, email_verified, is_admin)
-VALUES ($1, $2, $2, $3, $4, $5) RETURNING id, email, name, password_hash, email_verified, is_admin, blocked, created_at, nickname
+VALUES ($1, $2, $2, $3, $4, $5) RETURNING id, email, name, password_hash, email_verified, is_admin, created_at, nickname, blocked_at, blocked_by, block_reason
 `
 
 type CreateUserParams struct {
@@ -117,9 +117,11 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.PasswordHash,
 		&i.EmailVerified,
 		&i.IsAdmin,
-		&i.Blocked,
 		&i.CreatedAt,
 		&i.Nickname,
+		&i.BlockedAt,
+		&i.BlockedBy,
+		&i.BlockReason,
 	)
 	return i, err
 }
@@ -209,7 +211,7 @@ func (q *Queries) LockMail(ctx context.Context) (MailOutbox, error) {
 }
 
 const lockUser = `-- name: LockUser :one
-SELECT id, email, name, password_hash, email_verified, is_admin, blocked, created_at, nickname FROM users WHERE id = $1 FOR UPDATE
+SELECT id, email, name, password_hash, email_verified, is_admin, created_at, nickname, blocked_at, blocked_by, block_reason FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) LockUser(ctx context.Context, id int64) (User, error) {
@@ -222,15 +224,17 @@ func (q *Queries) LockUser(ctx context.Context, id int64) (User, error) {
 		&i.PasswordHash,
 		&i.EmailVerified,
 		&i.IsAdmin,
-		&i.Blocked,
 		&i.CreatedAt,
 		&i.Nickname,
+		&i.BlockedAt,
+		&i.BlockedBy,
+		&i.BlockReason,
 	)
 	return i, err
 }
 
 const lockUserByEmail = `-- name: LockUserByEmail :one
-SELECT id, email, name, password_hash, email_verified, is_admin, blocked, created_at, nickname FROM users WHERE email = $1 FOR UPDATE
+SELECT id, email, name, password_hash, email_verified, is_admin, created_at, nickname, blocked_at, blocked_by, block_reason FROM users WHERE email = $1 FOR UPDATE
 `
 
 func (q *Queries) LockUserByEmail(ctx context.Context, email string) (User, error) {
@@ -243,16 +247,18 @@ func (q *Queries) LockUserByEmail(ctx context.Context, email string) (User, erro
 		&i.PasswordHash,
 		&i.EmailVerified,
 		&i.IsAdmin,
-		&i.Blocked,
 		&i.CreatedAt,
 		&i.Nickname,
+		&i.BlockedAt,
+		&i.BlockedBy,
+		&i.BlockReason,
 	)
 	return i, err
 }
 
 const mailTokenActive = `-- name: MailTokenActive :one
 SELECT EXISTS(SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
- WHERE token_hash = $1 AND expires_at > now() AND NOT users.blocked
+ WHERE token_hash = $1 AND expires_at > now() AND users.blocked_at IS NULL
  AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified)))
 `
 
@@ -347,8 +353,8 @@ func (q *Queries) RateLimit(ctx context.Context, key string) (int32, error) {
 const requeueMail = `-- name: RequeueMail :execrows
 UPDATE mail_outbox SET attempts = 0, failed_at = NULL, failure_code = '', available_at = now()
 WHERE mail_outbox.id = $1 AND failed_at IS NOT NULL AND expires_at > now()
-AND ((mail_outbox.kind='billing' AND EXISTS (SELECT 1 FROM users WHERE id=mail_outbox.recipient_user_id AND NOT blocked AND email_verified)) OR EXISTS (SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
- WHERE token_hash = mail_outbox.token_hash AND action_tokens.expires_at > now() AND NOT users.blocked
+AND ((mail_outbox.kind='billing' AND EXISTS (SELECT 1 FROM users WHERE id=mail_outbox.recipient_user_id AND account_visible(blocked_at,email_verified))) OR EXISTS (SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
+ WHERE token_hash = mail_outbox.token_hash AND action_tokens.expires_at > now() AND users.blocked_at IS NULL
  AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified))))
 `
 
@@ -382,8 +388,8 @@ func (q *Queries) RevokeSessions(ctx context.Context, userID int64) error {
 }
 
 const sessionUser = `-- name: SessionUser :one
-SELECT users.id, users.email, users.name, users.password_hash, users.email_verified, users.is_admin, users.blocked, users.created_at, users.nickname FROM users JOIN sessions ON sessions.user_id = users.id
-WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND NOT users.blocked AND users.email_verified
+SELECT users.id, users.email, users.name, users.password_hash, users.email_verified, users.is_admin, users.created_at, users.nickname, users.blocked_at, users.blocked_by, users.block_reason FROM users JOIN sessions ON sessions.user_id = users.id
+WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND account_visible(users.blocked_at,users.email_verified)
 `
 
 func (q *Queries) SessionUser(ctx context.Context, tokenHash string) (User, error) {
@@ -396,9 +402,11 @@ func (q *Queries) SessionUser(ctx context.Context, tokenHash string) (User, erro
 		&i.PasswordHash,
 		&i.EmailVerified,
 		&i.IsAdmin,
-		&i.Blocked,
 		&i.CreatedAt,
 		&i.Nickname,
+		&i.BlockedAt,
+		&i.BlockedBy,
+		&i.BlockReason,
 	)
 	return i, err
 }
@@ -418,7 +426,7 @@ func (q *Queries) UpdatePassword(ctx context.Context, arg UpdatePasswordParams) 
 }
 
 const updateUnverifiedEmail = `-- name: UpdateUnverifiedEmail :one
-UPDATE users SET email = $2 WHERE id = $1 AND NOT email_verified RETURNING id, email, name, password_hash, email_verified, is_admin, blocked, created_at, nickname
+UPDATE users SET email = $2 WHERE id = $1 AND NOT email_verified RETURNING id, email, name, password_hash, email_verified, is_admin, created_at, nickname, blocked_at, blocked_by, block_reason
 `
 
 type UpdateUnverifiedEmailParams struct {
@@ -436,15 +444,17 @@ func (q *Queries) UpdateUnverifiedEmail(ctx context.Context, arg UpdateUnverifie
 		&i.PasswordHash,
 		&i.EmailVerified,
 		&i.IsAdmin,
-		&i.Blocked,
 		&i.CreatedAt,
 		&i.Nickname,
+		&i.BlockedAt,
+		&i.BlockedBy,
+		&i.BlockReason,
 	)
 	return i, err
 }
 
 const userByEmail = `-- name: UserByEmail :one
-SELECT id, email, name, password_hash, email_verified, is_admin, blocked, created_at, nickname FROM users WHERE email = $1
+SELECT id, email, name, password_hash, email_verified, is_admin, created_at, nickname, blocked_at, blocked_by, block_reason FROM users WHERE email = $1
 `
 
 func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
@@ -457,9 +467,11 @@ func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
 		&i.PasswordHash,
 		&i.EmailVerified,
 		&i.IsAdmin,
-		&i.Blocked,
 		&i.CreatedAt,
 		&i.Nickname,
+		&i.BlockedAt,
+		&i.BlockedBy,
+		&i.BlockReason,
 	)
 	return i, err
 }
@@ -467,7 +479,7 @@ func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
 const verificationEmail = `-- name: VerificationEmail :one
 SELECT users.email FROM action_tokens JOIN users ON users.id = action_tokens.user_id
 WHERE action_tokens.token_hash = $1 AND action_tokens.purpose = 'verify'
-AND action_tokens.expires_at > now() AND NOT users.blocked AND NOT users.email_verified
+AND action_tokens.expires_at > now() AND users.blocked_at IS NULL AND NOT users.email_verified
 `
 
 func (q *Queries) VerificationEmail(ctx context.Context, tokenHash string) (string, error) {

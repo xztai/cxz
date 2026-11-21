@@ -9,7 +9,7 @@ SELECT * FROM users WHERE email = $1;
 SELECT * FROM users WHERE email = $1 FOR UPDATE;
 
 -- name: LockUser :one
-SELECT * FROM users WHERE id = $1 FOR UPDATE;
+SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: VerifyEmail :exec
 UPDATE users SET email_verified = true WHERE id = $1;
@@ -31,7 +31,7 @@ SELECT * FROM action_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_a
 -- name: VerificationEmail :one
 SELECT users.email FROM action_tokens JOIN users ON users.id = action_tokens.user_id
 WHERE action_tokens.token_hash = $1 AND action_tokens.purpose = 'verify'
-AND action_tokens.expires_at > now() AND NOT users.blocked AND NOT users.email_verified;
+AND action_tokens.expires_at > now() AND users.blocked_at IS NULL AND NOT users.email_verified;
 
 -- name: ConsumeActionToken :one
 DELETE FROM action_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_at > now() RETURNING user_id;
@@ -41,7 +41,7 @@ INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3);
 
 -- name: SessionUser :one
 SELECT users.* FROM users JOIN sessions ON sessions.user_id = users.id
-WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND NOT users.blocked AND users.email_verified;
+WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND account_visible(users.blocked_at,users.email_verified);
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1;
@@ -86,7 +86,7 @@ DELETE FROM mail_outbox WHERE expires_at <= now() OR (kind='action' AND NOT EXIS
 
 -- name: MailTokenActive :one
 SELECT EXISTS(SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
- WHERE token_hash = $1 AND expires_at > now() AND NOT users.blocked
+ WHERE token_hash = $1 AND expires_at > now() AND users.blocked_at IS NULL
  AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified)));
 
 -- name: FailMail :exec
@@ -95,8 +95,8 @@ UPDATE mail_outbox SET failed_at = now(), failure_code = 'decrypt' WHERE id = $1
 -- name: RequeueMail :execrows
 UPDATE mail_outbox SET attempts = 0, failed_at = NULL, failure_code = '', available_at = now()
 WHERE mail_outbox.id = $1 AND failed_at IS NOT NULL AND expires_at > now()
-AND ((mail_outbox.kind='billing' AND EXISTS (SELECT 1 FROM users WHERE id=mail_outbox.recipient_user_id AND NOT blocked AND email_verified)) OR EXISTS (SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
- WHERE token_hash = mail_outbox.token_hash AND action_tokens.expires_at > now() AND NOT users.blocked
+AND ((mail_outbox.kind='billing' AND EXISTS (SELECT 1 FROM users WHERE id=mail_outbox.recipient_user_id AND account_visible(blocked_at,email_verified))) OR EXISTS (SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
+ WHERE token_hash = mail_outbox.token_hash AND action_tokens.expires_at > now() AND users.blocked_at IS NULL
  AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified))));
 
 -- name: QueueStats :one

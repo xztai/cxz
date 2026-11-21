@@ -243,6 +243,7 @@ func run(ctx context.Context, cfg settings, reset, dryRun bool) error {
 		{"платежи и подписки", s.createBilling},
 		{"архивные уровни", s.archiveTiers},
 		{"лайки и комментарии", s.createInteractions},
+		{"модерация", s.createModeration},
 		{"загрузка медиа в локальный S3", func() error { return s.createMedia(ffmpeg) }},
 	} {
 		if err := step.do(); err != nil {

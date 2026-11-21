@@ -84,6 +84,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*Server, e
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.moderationRoutes(mux)
 	mux.HandleFunc("GET /api/v1/me/feed", s.endpoint(s.feed))
 	mux.HandleFunc("GET /api/v1/me/analytics", s.endpoint(s.analytics))
 	mux.HandleFunc("GET /api/v1/posts/{id}/discussion", s.endpoint(s.discussion))
@@ -233,7 +234,7 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 		err = problem(status, failure.Code, failure.Message)
 	}
 	if failure, ok := errors.AsType[*accounts.Error](err); ok {
-		status := map[string]int{"validation": 422, "invalid_nickname": 422, "email_exists": 409, "nickname_exists": 409, "credentials": 401, "email_unverified": 403, "email_already_verified": 409, "rate_limit": 429, "busy": 503, "invalid_token": 400, "password_unchanged": 422}[failure.Code]
+		status := map[string]int{"validation": 422, "invalid_nickname": 422, "email_exists": 409, "nickname_exists": 409, "credentials": 401, "email_unverified": 403, "account_blocked": 403, "email_already_verified": 409, "rate_limit": 429, "busy": 503, "invalid_token": 400, "password_unchanged": 422}[failure.Code]
 		if status == 0 {
 			status = 500
 		}
@@ -250,7 +251,7 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 			e = &apiError{500, "internal", "Не удалось выполнить запрос. Попробуйте позже."}
 		}
 	}
-	if e.status == 429 {
+	if e.status == 429 && w.Header().Get("Retry-After") == "" {
 		w.Header().Set("Retry-After", "900")
 	}
 	_ = respond(w, e.status, map[string]any{"error": map[string]string{"code": e.code, "message": e.message}})
@@ -359,16 +360,17 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	}
 	return respond(w, 200, map[string]any{"user": publicUser(u)})
 }
+func (s *Server) requireAdmin(r *http.Request) (store.User, error) {
+	u, err := s.requireUser(r)
+	if err == nil && !u.IsAdmin {
+		err = problem(403, "forbidden", "Недостаточно прав.")
+	}
+	return u, err
+}
+
 func (s *Server) adminStatus(w http.ResponseWriter, r *http.Request) error {
-	u, err := s.currentUser(r)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return problem(401, "unauthorized", "Войдите в аккаунт.")
-	}
-	if err != nil {
+	if _, err := s.requireAdmin(r); err != nil {
 		return err
-	}
-	if !u.IsAdmin {
-		return problem(403, "forbidden", "Недостаточно прав.")
 	}
 	return respond(w, 200, map[string]string{"status": "ok"})
 }

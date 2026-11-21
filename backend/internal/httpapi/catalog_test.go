@@ -55,8 +55,8 @@ func TestIntegrationCatalogQueryCount(t *testing.T) {
 		const description = "Public creator description"
 		var id int64
 		err := h.pool.QueryRow(ctx, `
-INSERT INTO users (email, nickname, name, password_hash, email_verified, blocked)
-VALUES ($1, $2, $3, 'unused', $4, $5)
+INSERT INTO users (email, nickname, name, password_hash, email_verified, blocked_at)
+VALUES ($1, $2, $3, 'unused', $4, CASE WHEN $5::boolean THEN now() END)
 RETURNING id`, nickname+"@catalog.example", nickname, displayName, i != eligible+1, i == eligible).Scan(&id)
 		if err != nil {
 			t.Fatalf("seed creator %d: %v", i, err)

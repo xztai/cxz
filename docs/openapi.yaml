@@ -7,8 +7,8 @@ info:
     Для браузерных POST, PUT и DELETE нужны точный Origin, HttpOnly CSRF-cookie и заголовок X-CSRF-Token,
     полученные через GET /auth/csrf. В HTTPS имена cookies имеют префикс __Host-.
     Сессия живёт 30 дней; подтверждение email — 24 часа; сброс пароля — 1 час.
-    Все auth POST: 60 запросов/IP/15 минут; регистрация 5/IP;
-    вход 10/email; письма 3/email/тип. Ответ 429 содержит Retry-After: 900.
+    Все браузерные изменения: 60 запросов/IP/15 минут; регистрация 5/IP;
+    вход 10/email; письма 3/email/тип. Лимит по IP возвращает Retry-After: 900.
     Смена неподтверждённого email — 5 попыток/IP/15 минут, с проверкой текущего пароля и лимитами входа.
 servers:
   - url: /api/v1
@@ -36,6 +36,7 @@ paths:
   /me:
     get:
       operationId: me
+      description: Blocked accounts are anonymous and return user null.
       responses:
         '200':
           description: Current user or null for an anonymous/expired/revoked session
@@ -62,6 +63,7 @@ paths:
   /auth/register:
     post:
       operationId: register
+      description: A blocked account retains its nickname.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -75,7 +77,7 @@ paths:
   /auth/login:
     post:
       operationId: login
-      description: Correct credentials for an unverified email return 403 email_unverified without creating a session.
+      description: Correct credentials for a blocked account return 403 account_blocked, and for an unverified account 403 email_unverified. Incorrect credentials return 401 credentials. The server sets a session cookie only on success.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -99,7 +101,7 @@ paths:
                 properties:
                   user: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '403': {$ref: '#/components/responses/LoginForbidden'}
         default: { $ref: '#/components/responses/Error' }
   /auth/logout:
     post:
@@ -111,6 +113,7 @@ paths:
   /auth/verify-email:
     post:
       operationId: verifyEmail
+      description: A valid token for a blocked account returns 403 account_blocked. Email verification and session creation are atomic.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -127,11 +130,12 @@ paths:
                 required: [user]
                 properties:
                   user: { $ref: '#/components/schemas/User' }
+        '403': {$ref: '#/components/responses/LoginForbidden'}
         default: { $ref: '#/components/responses/Error' }
   /auth/verify-email/preview:
     post:
       operationId: previewVerification
-      description: Returns the email for a valid verification token without consuming it or signing in.
+      description: Returns the email for a valid verification token without consuming it or signing in. A token for a blocked account returns 400 invalid_token.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -152,6 +156,7 @@ paths:
   /auth/resend-verification:
     post:
       operationId: resendVerification
+      description: The generic response also applies to blocked accounts, for which no email is queued.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -190,6 +195,7 @@ paths:
   /auth/forgot-password:
     post:
       operationId: forgotPassword
+      description: The generic response also applies to blocked accounts, for which no email is queued.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -202,7 +208,7 @@ paths:
   /auth/reset-password:
     post:
       operationId: resetPassword
-      description: Revokes all sessions and clears failed-login limits for the requesting IP/email pair and account risk on success. Rejects the current password with 422 password_unchanged; the action token, existing sessions and failed-login limits remain valid for a corrected submission.
+      description: An existing valid token can reset a blocked account password. No session is created.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -287,6 +293,7 @@ paths:
   /authors:
     get:
       operationId: listAuthors
+      description: Blocked authors are excluded from the catalog and search results.
       parameters:
         - {name: q, in: query, schema: {type: string, maxLength: 100}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
@@ -305,6 +312,7 @@ paths:
   /authors/{nickname}:
     get:
       operationId: publicAuthor
+      description: A blocked author is indistinguishable from a missing author and returns 404 not_found.
       parameters:
         - {name: nickname, in: path, required: true, schema: {type: string}}
       responses:
@@ -318,10 +326,12 @@ paths:
                 properties:
                   profile: {$ref: '#/components/schemas/Profile'}
                   tiers: {type: array, items: {$ref: '#/components/schemas/Tier'}}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
         default: {$ref: '#/components/responses/Error'}
   /authors/{nickname}/images/{kind}:
     get:
       operationId: publicProfileImage
+      description: Images of a blocked author return 404 not_found. Administrators can use the dedicated account image operation.
       parameters:
         - {name: nickname, in: path, required: true, schema: {type: string}}
         - {name: kind, in: path, required: true, schema: {type: string, enum: [avatar, cover]}}
@@ -331,6 +341,7 @@ paths:
           content:
             image/png: {schema: {type: string, format: binary}}
             image/jpeg: {schema: {type: string, format: binary}}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
         default: {$ref: '#/components/responses/Error'}
   /me/tiers:
     get:
@@ -433,7 +444,7 @@ paths:
   /me/posts:
     get:
       operationId: ownPosts
-      description: Filters by status before applying the offset. Drafts are ordered by last update and published posts by publication date, newest first, with descending ID as a tie-breaker. Omitting status lists all posts by descending ID.
+      description: Filters by status before applying the offset. Drafts are ordered by last update and published posts by publication date, newest first, with descending ID as a tie-breaker. Omitting status lists all posts by descending ID. Explicitly hidden posts include moderation.hidden.
       security: [{session: []}]
       parameters:
         - {$ref: '#/components/parameters/PostOffset'}
@@ -459,6 +470,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/PostID'}]
     get:
       operationId: ownPost
+      description: Includes explicitly hidden posts with moderation.hidden and no internal reason.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserId'}
       security: [{session: []}]
@@ -468,6 +480,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
     put:
       operationId: updatePost
+      description: Editing remains available for explicitly hidden posts and leaves their moderation state unchanged.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserId'}
       security: [{session: [], csrf: []}]
@@ -478,6 +491,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
     delete:
       operationId: deletePost
+      description: An author may delete an explicitly hidden post. Reports, evidence and moderation audit history are preserved.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserId'}
       security: [{session: [], csrf: []}]
@@ -489,6 +503,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/PostID'}]
     post:
       operationId: publishPost
+      description: Publishing is immediate. If the post is explicitly hidden, publishing leaves the moderation state unchanged.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserId'}
       security: [{session: [], csrf: []}]
@@ -500,6 +515,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/PostID'}]
     post:
       operationId: unpublishPost
+      description: Changes publication status independently of explicit moderation hiding.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserId'}
       security: [{session: [], csrf: []}]
@@ -554,24 +570,22 @@ paths:
   /authors/{nickname}/posts:
     get:
       operationId: authorPosts
-      description: Published summaries with titles, explicit public teasers and minimum tier names; never contains body or media.
+      description: Published summaries include titles, public teasers and minimum tier names. Moderation-hidden posts are excluded. A blocked author returns 404 not_found.
       parameters:
         - {in: path, name: nickname, required: true, schema: {type: string}}
         - {$ref: '#/components/parameters/PostOffset'}
       responses:
         '200': {$ref: '#/components/responses/Posts'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
         default: {$ref: '#/components/responses/Error'}
   /posts/{id}:
     parameters: [{$ref: '#/components/parameters/PostID'}]
     get:
       operationId: getPost
-      description: |
-        Drafts are visible only to their author. Published posts are public or require an
-        active subscription of at least the minimum tier, for the same author. Tier order,
-        not price, defines access. Archived tiers retain grants. A locked response omits
-        bodyMarkdown, bodyHtml and media entirely; teaser is never derived from the body.
+      description: Drafts are visible to their author. Published posts can require an active subscription of the minimum tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations.
       responses:
         '200': {$ref: '#/components/responses/Post'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
         default: {$ref: '#/components/responses/Error'}
   /media/{mediaID}/{variant}:
     parameters:
@@ -581,38 +595,41 @@ paths:
       - {in: header, name: If-Range, schema: {type: string}}
     get:
       operationId: getPostMedia
-      description: |
-        Authorizes the parent post before serving bytes or conditional responses.
-        Cache-Control no-store, Vary Cookie, no public URLs. Attachments always have
-        Content-Disposition attachment and application/octet-stream. No ETag is issued.
+      description: Authorizes the parent before serving bytes, including Range and conditional requests. Moderation-hidden media returns 404 not_found except for authenticated administrators. An otherwise visible post that requires a subscription returns 403 subscription_required for bytes. Streams from private storage with Cache-Control no-store and Vary Cookie. Attachments use Content-Disposition attachment and application/octet-stream.
       responses:
         '200': {$ref: '#/components/responses/MediaBytes'}
         '206': {$ref: '#/components/responses/MediaBytes'}
         '403': {$ref: '#/components/responses/Error'}
         '412': {$ref: '#/components/responses/Error'}
         '416': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
         default: {$ref: '#/components/responses/Error'}
     head:
       operationId: headPostMedia
-      description: Same authorization and headers as GET, without body.
+      description: Same authorization and headers as GET, without a response body. Moderation applies to HEAD and Range requests.
       responses:
         '200': {$ref: '#/components/responses/MediaBytes'}
         '403': {$ref: '#/components/responses/Error'}
+        '206': {$ref: '#/components/responses/MediaBytes'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '412': {$ref: '#/components/responses/Error'}
+        '416': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
   /billing/checkout:
     {
       "post":
         {
           "operationId": "checkout",
-          "description": "Confirm the current tier price in kopecks. The server checks it against the stored price before creating a payment or considering reuse. It returns an open payment only for a manual checkout with the same tier, amount and original auto-renew consent.",
+          "description": "Confirm the current tier price in kopecks. The server checks it against the stored price before creating a payment or considering reuse. It returns an open payment only for a manual checkout with the same tier, amount and original auto-renew consent. When payments are enabled, a blocked author returns 404 tier_unavailable. An attempt held by moderation returns 409 payment_in_progress, including after unblocking.",
           "security": [{ "session": [], "csrf": [] }],
           "responses":
             {
               "default": { "$ref": "#/components/responses/Error" },
               "202": { "$ref": "#/components/responses/Payment" },
+              "404": { "$ref": "#/components/responses/CheckoutTierUnavailable" },
               "409":
                 {
-                  "description": "price_changed if the tier price differs from the confirmed price, checkout_terms_conflict if an open payment is an automatic renewal or has different confirmed terms, own_subscription for the subscriber's own tier, or subscription_active if the subscription is already paid.",
+                  "description": "price_changed if the tier price differs from the confirmed price, checkout_terms_conflict if an open payment is an automatic renewal or has different confirmed terms, own_subscription for the subscriber's own tier, subscription_active if the subscription is already paid, or payment_in_progress for an attempt held for moderation.",
                   "content":
                     {
                       "application/json":
@@ -622,7 +639,7 @@ paths:
                               "allOf":
                                 [
                                   { "$ref": "#/components/schemas/Error" },
-                                  { "properties": { "error": { "properties": { "code": { "type": "string", "enum": ["price_changed", "checkout_terms_conflict", "own_subscription", "subscription_active"] } } } } },
+                                  { "properties": { "error": { "properties": { "code": { "type": "string", "enum": ["price_changed", "checkout_terms_conflict", "own_subscription", "subscription_active", "payment_in_progress"] } } } } },
                                 ],
                             },
                         },
@@ -876,7 +893,7 @@ paths:
               "200": { "$ref": "#/components/responses/Message" },
               "default": { "$ref": "#/components/responses/Error" },
             },
-          "description": "Server-to-server only, rejects Cookie and Origin. Event is a hint: authenticated GET verifies test, recipient, currency, amount and metadata. No user endpoint bypasses CSRF.",
+          "description": "Server-to-server only, rejects Cookie and Origin. Event is a hint: authenticated GET verifies test, recipient, currency, amount and metadata. Verified captures held by moderation are saved in review without granting access or extending paidUntil. No user endpoint bypasses CSRF.",
           "requestBody":
             {
               "required": true,
@@ -909,6 +926,7 @@ paths:
   "/me/feed":
     "get":
       "operationId": "feed"
+      "description": "Published posts from subscribed authors. Moderation-hidden posts and posts by blocked authors are excluded."
       "security":
         -
           "session": []
@@ -956,7 +974,7 @@ paths:
                 "$ref": "#/components/schemas/Analytics"
         "default":
           "$ref": "#/components/responses/Error"
-      "description": "Owner only. Inclusive UTC dates, 1–366 days. Confirmed succeeded payments by completed_at, no provider IDs or PII. Active subscriptions are a current snapshot including canceled renewals with paid access."
+      "description": "Owner only. Inclusive UTC dates, 1–366 days. Confirmed succeeded payments by completed_at, no provider IDs or PII. Active subscriptions are a current snapshot including canceled renewals with paid access. Captures in review are excluded from confirmed payment totals and blocked subscribers from active grants."
       "parameters":
         - {$ref: '#/components/parameters/ExpectedUserId'}
         -
@@ -982,6 +1000,7 @@ paths:
           "pattern": "^[0-9]+$"
     "get":
       "operationId": "discussion"
+      "description": "Requires access to the published post. An explicitly hidden post or a blocked author returns 404 not_found. Hidden comments and interactions by blocked accounts are excluded from results and counts."
       "security":
         -
           "session": []
@@ -1007,6 +1026,8 @@ paths:
                     "type":
                       - "string"
                       - "null"
+        "404":
+          "$ref": "#/components/responses/ModerationNotFound"
         "default":
           "$ref": "#/components/responses/Error"
       "parameters":
@@ -1043,6 +1064,8 @@ paths:
                 "properties":
                   "summary":
                     "$ref": "#/components/schemas/InteractionSummary"
+        "404":
+          "$ref": "#/components/responses/ModerationNotFound"
         "default":
           "$ref": "#/components/responses/Error"
     "delete":
@@ -1063,6 +1086,8 @@ paths:
                 "properties":
                   "summary":
                     "$ref": "#/components/schemas/InteractionSummary"
+        "404":
+          "$ref": "#/components/responses/ModerationNotFound"
         "default":
           "$ref": "#/components/responses/Error"
   "/posts/{id}/comments":
@@ -1076,11 +1101,14 @@ paths:
           "pattern": "^[0-9]+$"
     "post":
       "operationId": "createComment"
+      "description": "Adds a plain-text comment to a readable published post. Moderation-hidden posts return 404 not_found."
       "security":
         -
           "session": []
           "csrf": []
       "responses":
+        "404":
+          "$ref": "#/components/responses/ModerationNotFound"
         "default":
           "$ref": "#/components/responses/Error"
         "201":
@@ -1140,14 +1168,414 @@ paths:
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/Message"
+        "404":
+          "$ref": "#/components/responses/ModerationNotFound"
         "default":
           "$ref": "#/components/responses/Error"
-      "description": "Owner may delete their own comment even after losing paid access; response never discloses text."
+      "description": "The owner may delete their own visible comment after paid access expires or the parent is unpublished. A moderation-hidden comment or parent returns 404 not_found. The response never discloses text."
+  /posts/{id}/report:
+    post:
+      operationId: reportPost
+      description: Report a visible published post. Readers of the public teaser may also report a paywalled post.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportInput'}
+      responses:
+        '202': {$ref: '#/components/responses/ReportAccepted'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ReportForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ReportValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /posts/{id}/comments/{commentID}/report:
+    post:
+      operationId: reportComment
+      description: Report a visible comment on a published post readable by the caller.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostID'}
+        - {$ref: '#/components/parameters/CommentID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportInput'}
+      responses:
+        '202': {$ref: '#/components/responses/ReportAccepted'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ReportForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ReportValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /authors/{nickname}/report:
+    post:
+      operationId: reportAuthor
+      description: Report a visible public creator profile for the account identified by its nickname.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AuthorNickname'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportInput'}
+      responses:
+        '202': {$ref: '#/components/responses/ReportAccepted'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ReportForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ReportValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/reports:
+    get:
+      operationId: adminReports
+      description: Administrator queue ordered by creation time and ID, oldest first. Returns up to 24 reports.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostOffset'}
+        - {in: query, name: status, schema: {type: string, enum: [open, resolved, dismissed], default: open}}
+        - {in: query, name: targetType, schema: {$ref: '#/components/schemas/ModerationTargetType'}}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminReportQueue'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '422': {$ref: '#/components/responses/ModerationFilter'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/reports/{id}:
+    get:
+      operationId: adminReport
+      description: Administrator-only report snapshot, current target data, related reports and audit. The current target may have been deleted.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/ReportID'}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminReportDetail'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/reports/{id}/resolve:
+    post:
+      operationId: adminResolveReport
+      description: Close the selected open report as resolved. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/ReportID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CloseReportInput'}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CloseReportResult'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/ReportClosed'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/reports/{id}/dismiss:
+    post:
+      operationId: adminDismissReport
+      description: Close the selected open report as dismissed. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/ReportID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CloseReportInput'}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CloseReportResult'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/ReportClosed'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/posts/{id}:
+    get:
+      operationId: adminPost
+      description: Administrator-only current post data, including moderation state, related reports and audit.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostID'}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPostDetail'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/posts/{id}/hide:
+    post:
+      operationId: adminHidePost
+      description: Explicitly hide the post. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationActionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/HideConflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/posts/{id}/restore:
+    post:
+      operationId: adminRestorePost
+      description: Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationActionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/RestoreConflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/comments/{id}:
+    get:
+      operationId: adminComment
+      description: Administrator-only current comment data, including moderation state, related reports and audit.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AdminCommentID'}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminCommentDetail'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/comments/{id}/hide:
+    post:
+      operationId: adminHideComment
+      description: Explicitly hide the comment. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AdminCommentID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationActionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/HideConflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/comments/{id}/restore:
+    post:
+      operationId: adminRestoreComment
+      description: Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AdminCommentID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationActionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/RestoreConflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/accounts/{userId}:
+    get:
+      operationId: adminAccount
+      description: Administrator-only current account data, including moderation state, related reports and audit.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/UserID'}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminAccountDetail'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/accounts/{userId}/block:
+    post:
+      operationId: adminBlockAccount
+      description: Block the account, revoke sessions and stop renewals in both billing roles. Unsent payments are canceled and in-flight payments may require review. A supplied reportId must be an open report about this target and is resolved atomically.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/UserID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationActionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/BlockConflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/accounts/{userId}/unblock:
+    post:
+      operationId: adminUnblockAccount
+      description: Unblock the account and lift derived content hiding. Sessions and automatic renewals stay revoked or stopped. A supplied reportId must be an open report about this target and is resolved atomically.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/UserID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationActionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        '415': {$ref: '#/components/responses/ModerationContentType'}
+        '422': {$ref: '#/components/responses/ModerationValidation'}
+        '429': {$ref: '#/components/responses/ModerationLimited'}
+        '409': {$ref: '#/components/responses/UnblockConflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/accounts/{userId}/images/{kind}:
+    get:
+      operationId: adminAccountImage
+      description: Read the current profile image from private storage, including for blocked authors.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/UserID'}
+        - {$ref: '#/components/parameters/ProfileImageKind'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminImage'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '404': {$ref: '#/components/responses/ModerationNotFound'}
+        default: {$ref: '#/components/responses/Error'}
+  /admin/audit:
+    get:
+      operationId: adminModerationAudit
+      description: Administrator-only append-only audit, ordered newest first by creation time and ID. Returns up to 24 entries.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/PostOffset'}
+        - {in: query, name: actorId, schema: {$ref: '#/components/schemas/ModerationID'}}
+        - {in: query, name: action, schema: {$ref: '#/components/schemas/ModerationAuditAction'}}
+        - {in: query, name: targetType, schema: {$ref: '#/components/schemas/ModerationTargetType'}}
+        - {in: query, name: targetId, schema: {$ref: '#/components/schemas/ModerationID'}}
+        - {in: query, name: from, schema: {type: string, format: date-time}, description: Inclusive RFC 3339 UTC timestamp}
+        - {in: query, name: to, schema: {type: string, format: date-time}, description: Exclusive RFC 3339 UTC timestamp}
+      responses:
+        '200':
+          description: Private moderation response
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminAuditPage'}
+        '401': {$ref: '#/components/responses/ModerationUnauthorized'}
+        '403': {$ref: '#/components/responses/ModerationForbidden'}
+        '422': {$ref: '#/components/responses/ModerationFilter'}
+        default: {$ref: '#/components/responses/Error'}
 components:
+  headers:
+    NoStore:
+      description: Private response
+      schema: {type: string, const: no-store}
   securitySchemes:
     session: { type: apiKey, in: cookie, name: etheyl_session }
     csrf: { type: apiKey, in: header, name: X-CSRF-Token }
   parameters:
+    ReportID: {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ModerationID'}}
+    UserID: {in: path, name: userId, required: true, schema: {$ref: '#/components/schemas/ModerationID'}}
+    CommentID: {in: path, name: commentID, required: true, schema: {$ref: '#/components/schemas/ModerationID'}}
+    AdminCommentID: {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/ModerationID'}}
+    AuthorNickname: {in: path, name: nickname, required: true, schema: {type: string}}
+    ProfileImageKind: {in: path, name: kind, required: true, schema: {type: string, enum: [avatar, cover]}}
     ExpectedUserId:
       in: header
       name: X-Expected-User-ID
@@ -1336,7 +1764,7 @@ components:
             "periodStart":
               { "type": ["string", "null"], "format": "date-time" },
             "periodEnd": { "type": ["string", "null"], "format": "date-time" },
-            "failureCode": { "type": "string" },
+            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant." },
           },
       }
     PaymentHistory:
@@ -1375,7 +1803,7 @@ components:
             "periodStart":
               { "type": ["string", "null"], "format": "date-time" },
             "periodEnd": { "type": ["string", "null"], "format": "date-time" },
-            "failureCode": { "type": "string" },
+            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant." },
             "nickname": { "type": "string" },
             "displayName": { "type": "string" },
             "tierName": { "type": "string" },
@@ -1415,8 +1843,8 @@ components:
             "nextTierId": { "type": ["string", "null"] },
             "nextPriceKopecks": { "type": ["integer", "null"] },
             "nextTierName": { "type": "string" },
-            "stoppedReason": { "type": "string" },
-            "active": { "type": "boolean" },
+            "stoppedReason": { "$ref": "#/components/schemas/SubscriptionStoppedReason" },
+            "active": { "type": "boolean", "description": "Whether the paid grant is currently usable. A blocked author temporarily makes it unusable without shortening paidUntil." },
           },
       }
     PostInput:
@@ -1452,6 +1880,7 @@ components:
           required: [updatedAt]
           properties:
             updatedAt: {type: string, format: date-time}
+            moderation: {$ref: '#/components/schemas/PostModeration'}
     Post:
       allOf:
         - {$ref: '#/components/schemas/PostListItem'}
@@ -1459,6 +1888,7 @@ components:
           required: [canRead]
           properties:
             canRead: {type: boolean}
+            moderation: {$ref: '#/components/schemas/PostModeration'}
             bodyMarkdown: {type: string, description: Only present with access}
             bodyHtml: {type: string, description: Safe server-rendered Markdown, only present with access}
             media: {type: array, items: {$ref: '#/components/schemas/PostFile'}, description: Only present with access}
@@ -1570,6 +2000,259 @@ components:
       required: [message]
       properties:
         message: { type: string }
+    ModerationID: {type: string, pattern: '^[1-9][0-9]*$'}
+    NullableModerationID: {type: [string, 'null'], pattern: '^[1-9][0-9]*$'}
+    ModerationTimestamp: {type: string, format: date-time, description: UTC timestamp}
+    NullableModerationTimestamp: {type: [string, 'null'], format: date-time, description: UTC timestamp}
+    ModerationTargetType: {type: string, enum: [post, comment, account]}
+    ModerationTargetState:
+      type: string
+      enum: [visible, hidden, blocked, deleted, unavailable]
+      description: Visible means eligible for the ordinary read rules. Hidden includes explicit hiding of a parent post. Blocked includes the author of a parent post. Unavailable covers drafts, unverified accounts and accounts without public profiles.
+    ReportReason: {type: string, enum: [spam, harassment, illegal_content, explicit_content, impersonation, other]}
+    ReportStatus: {type: string, enum: [open, resolved, dismissed]}
+    ReportInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {$ref: '#/components/schemas/ReportReason'}
+        comment: {type: string, maxLength: 1000, description: Plain text. For other the comment must be non-empty after trimming whitespace.}
+      if:
+        properties:
+          reason: {const: other}
+      then:
+        required: [comment]
+        properties:
+          comment: {minLength: 1}
+    ModerationReason:
+      type: string
+      minLength: 10
+      maxLength: 1000
+      description: Internal plain-text justification, validated after trimming whitespace. Include no email addresses, credentials, tokens or private content.
+    CloseReportInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {$ref: '#/components/schemas/ModerationReason'}
+        closeAllForTarget: {type: boolean, default: false}
+    ModerationActionInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {$ref: '#/components/schemas/ModerationReason'}
+        reportId: {$ref: '#/components/schemas/NullableModerationID'}
+    CloseReportResult:
+      type: object
+      required: [closedCount]
+      properties:
+        closedCount: {type: integer, minimum: 1}
+    PostModeration:
+      type: object
+      required: [hidden]
+      properties:
+        hidden: {type: boolean, const: true, description: Present in the author studio when the post is explicitly hidden.}
+    SubscriptionStoppedReason:
+      type: string
+      enum: ['', canceled, tier_archived, payment_canceled, provider_rejected, author_blocked, account_blocked]
+      description: Empty when there is no recorded stop reason. The two moderation reasons persist after unblocking.
+    AdminReporter:
+      type: object
+      required: [id, nickname]
+      properties:
+        id: {$ref: '#/components/schemas/ModerationID'}
+        nickname: {type: [string, 'null'], description: Null if the reporting account no longer exists.}
+    AdminReport:
+      type: object
+      required: [id, targetType, targetId, reporter, reason, comment, status, closedBy, closedAt, closeReason, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/ModerationID'}
+        targetType: {$ref: '#/components/schemas/ModerationTargetType'}
+        targetId: {$ref: '#/components/schemas/ModerationID'}
+        reporter: {$ref: '#/components/schemas/AdminReporter'}
+        reason: {$ref: '#/components/schemas/ReportReason'}
+        comment: {type: string, maxLength: 1000, description: Untrusted plain text. May be empty.}
+        status: {$ref: '#/components/schemas/ReportStatus'}
+        closedBy: {$ref: '#/components/schemas/NullableModerationID'}
+        closedAt: {$ref: '#/components/schemas/NullableModerationTimestamp'}
+        closeReason: {type: [string, 'null']}
+        createdAt: {$ref: '#/components/schemas/ModerationTimestamp'}
+    AdminEvidence:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [title, teaser, bodyMarkdown]
+          properties:
+            title: {type: string}
+            teaser: {type: string}
+            bodyMarkdown: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [body]
+          properties:
+            body: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [nickname, displayName]
+          properties:
+            nickname: {type: string}
+            displayName: {type: string}
+    AdminReportWithEvidence:
+      allOf:
+        - {$ref: '#/components/schemas/AdminReport'}
+        - type: object
+          required: [evidence]
+          properties:
+            evidence: {$ref: '#/components/schemas/AdminEvidence'}
+    AdminTargetCard:
+      type: object
+      required: [type, id, ownerId, nickname, label, postId, state]
+      properties:
+        type: {$ref: '#/components/schemas/ModerationTargetType'}
+        id: {$ref: '#/components/schemas/ModerationID'}
+        ownerId: {$ref: '#/components/schemas/NullableModerationID'}
+        nickname: {type: [string, 'null']}
+        label: {type: [string, 'null'], description: Live post title, plain-text comment excerpt, or creator name. Null for a deleted target.}
+        postId: {$ref: '#/components/schemas/NullableModerationID'}
+        state: {$ref: '#/components/schemas/ModerationTargetState'}
+    AdminReportQueueItem:
+      allOf:
+        - {$ref: '#/components/schemas/AdminReport'}
+        - type: object
+          required: [target, openCount]
+          properties:
+            target: {$ref: '#/components/schemas/AdminTargetCard'}
+            openCount: {type: integer, minimum: 0}
+    AdminReportQueue:
+      type: object
+      required: [reports, hasMore]
+      properties:
+        reports: {type: array, maxItems: 24, items: {$ref: '#/components/schemas/AdminReportQueueItem'}}
+        hasMore: {type: boolean}
+    ModerationAuditAction:
+      type: string
+      enum: [report_resolved, report_dismissed, content_hidden, content_restored, account_blocked, account_unblocked]
+    AdminAuditEntry:
+      type: object
+      required: [id, actorId, action, targetType, targetId, reportId, reason, details, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/ModerationID'}
+        actorId: {$ref: '#/components/schemas/ModerationID'}
+        action: {$ref: '#/components/schemas/ModerationAuditAction'}
+        targetType: {$ref: '#/components/schemas/ModerationTargetType'}
+        targetId: {$ref: '#/components/schemas/ModerationID'}
+        reportId: {$ref: '#/components/schemas/NullableModerationID'}
+        reason: {$ref: '#/components/schemas/ModerationReason'}
+        details:
+          type: object
+          description: Identifiers or counters only.
+          additionalProperties: {type: number}
+        createdAt: {$ref: '#/components/schemas/ModerationTimestamp'}
+    AdminAuditPage:
+      type: object
+      required: [audit, hasMore]
+      properties:
+        audit: {type: array, maxItems: 24, items: {$ref: '#/components/schemas/AdminAuditEntry'}}
+        hasMore: {type: boolean}
+    AdminContentModeration:
+      type: object
+      required: [hiddenAt, hiddenBy, hiddenReason]
+      properties:
+        hiddenAt: {$ref: '#/components/schemas/NullableModerationTimestamp'}
+        hiddenBy: {$ref: '#/components/schemas/NullableModerationID'}
+        hiddenReason: {type: [string, 'null']}
+    AdminPostData:
+      allOf:
+        - {$ref: '#/components/schemas/PostListItem'}
+        - type: object
+          required: [authorId, bodyMarkdown, media, createdAt, updatedAt, moderation]
+          properties:
+            authorId: {$ref: '#/components/schemas/ModerationID'}
+            bodyMarkdown: {type: string, description: Raw Markdown including paywalled or draft text.}
+            media: {type: array, items: {$ref: '#/components/schemas/PostFile'}}
+            createdAt: {$ref: '#/components/schemas/ModerationTimestamp'}
+            updatedAt: {$ref: '#/components/schemas/ModerationTimestamp'}
+            moderation: {$ref: '#/components/schemas/AdminContentModeration'}
+    AdminCommentData:
+      type: object
+      required: [id, postId, userId, nickname, body, createdAt, moderation]
+      properties:
+        id: {$ref: '#/components/schemas/ModerationID'}
+        postId: {$ref: '#/components/schemas/ModerationID'}
+        userId: {$ref: '#/components/schemas/ModerationID'}
+        nickname: {type: string}
+        body: {type: string, description: Untrusted plain text.}
+        createdAt: {$ref: '#/components/schemas/ModerationTimestamp'}
+        moderation: {$ref: '#/components/schemas/AdminContentModeration'}
+    AdminAccountData:
+      type: object
+      required: [id, nickname, displayName, description, emailVerified, isAdmin, createdAt, blockedAt, blockedBy, blockReason, images]
+      properties:
+        id: {$ref: '#/components/schemas/ModerationID'}
+        nickname: {type: string}
+        displayName: {type: [string, 'null']}
+        description: {type: [string, 'null']}
+        emailVerified: {type: boolean}
+        isAdmin: {type: boolean}
+        createdAt: {$ref: '#/components/schemas/ModerationTimestamp'}
+        blockedAt: {$ref: '#/components/schemas/NullableModerationTimestamp'}
+        blockedBy: {$ref: '#/components/schemas/NullableModerationID'}
+        blockReason: {type: [string, 'null']}
+        images:
+          type: object
+          additionalProperties: false
+          properties:
+            avatar: {$ref: '#/components/schemas/ImageMetadata'}
+            cover: {$ref: '#/components/schemas/ImageMetadata'}
+    AdminTargetHistory:
+      type: object
+      required: [target, reports, audit]
+      properties:
+        target: {$ref: '#/components/schemas/AdminTargetCard'}
+        reports:
+          type: array
+          description: All reports for this target ordered oldest first. Each evidence snapshot is available from its report detail.
+          items: {$ref: '#/components/schemas/AdminReport'}
+        audit:
+          type: array
+          description: All audit entries for this target ordered newest first.
+          items: {$ref: '#/components/schemas/AdminAuditEntry'}
+    AdminPostDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTargetHistory'}
+        - type: object
+          required: [live]
+          properties:
+            live: {$ref: '#/components/schemas/AdminPostData'}
+    AdminCommentDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTargetHistory'}
+        - type: object
+          required: [live]
+          properties:
+            live: {$ref: '#/components/schemas/AdminCommentData'}
+    AdminAccountDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTargetHistory'}
+        - type: object
+          required: [live]
+          properties:
+            live: {$ref: '#/components/schemas/AdminAccountData'}
+    AdminReportDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTargetHistory'}
+        - type: object
+          required: [report, live]
+          properties:
+            report: {$ref: '#/components/schemas/AdminReportWithEvidence'}
+            live:
+              oneOf:
+                - {$ref: '#/components/schemas/AdminPostData'}
+                - {$ref: '#/components/schemas/AdminCommentData'}
+                - {$ref: '#/components/schemas/AdminAccountData'}
+                - {type: 'null'}
     Error:
       type: object
       required: [error]
@@ -1581,9 +2264,232 @@ components:
             code:
               type: string
               description: Machine-readable error code. Operations document the codes applicable to their responses.
-              examples: [account_changed, tier_order_locked, price_changed, invalid_price]
+              examples: [account_changed, tier_order_locked, price_changed, invalid_price, account_blocked, already_hidden, already_blocked, not_hidden, not_blocked, reason_required, cannot_block_admin, report_self, report_closed, report_target_mismatch]
             message: { type: string }
   responses:
+    ReportAccepted:
+      description: Report accepted. The same response is returned if the reporter already has an open report for the visible target.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Message'}
+    AdminImage:
+      description: Validated image streamed from private storage
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        image/png: {schema: {type: string, format: binary}}
+        image/jpeg: {schema: {type: string, format: binary}}
+    ModerationUnauthorized:
+      description: A valid, unblocked session is required.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [unauthorized]}
+    ModerationForbidden:
+      description: Administrator rights are required. Writes also require matching Origin and CSRF.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [forbidden, csrf]}
+    ReportForbidden:
+      description: Report writes require matching Origin and CSRF.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [csrf]}
+    ModerationNotFound:
+      description: The target or report is missing or unavailable through this operation.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [not_found]}
+    ModerationContentType:
+      description: The request body must be JSON.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [content_type]}
+    ModerationValidation:
+      description: The request is invalid or the trimmed reason length is outside 10–1000 characters.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [validation, reason_required]}
+    ReportValidation:
+      description: The report body is invalid or the target belongs to the caller.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [validation, report_self]}
+    ModerationFilter:
+      description: A filter or offset is invalid.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [validation]}
+    ModerationLimited:
+      description: Write limit reached. The shared limit is 60 requests per IP in 15 minutes. The report limit is 20 new reports per account in a rolling hour.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After: {schema: {type: integer, minimum: 1}, description: Seconds until retry. The shared IP limiter returns 900.}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [rate_limit]}
+    ReportClosed:
+      description: The selected report has already been closed.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [report_closed]}
+    HideConflict:
+      description: Content is already explicitly hidden, or the linked report is closed or about another target.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [already_hidden, report_closed, report_target_mismatch]}
+    RestoreConflict:
+      description: Content is not explicitly hidden, or the linked report is closed or about another target.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [not_hidden, report_closed, report_target_mismatch]}
+    BlockConflict:
+      description: The account is already blocked, belongs to an administrator, or the linked report is closed or about another target.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [already_blocked, cannot_block_admin, report_closed, report_target_mismatch]}
+    UnblockConflict:
+      description: The account is not blocked, or the linked report is closed or about another target.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [not_blocked, report_closed, report_target_mismatch]}
+    LoginForbidden:
+      description: Authentication or verification refused. The blocked-account code requires valid credentials or a valid verification token.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [csrf, email_unverified, account_blocked]}
+    CheckoutTierUnavailable:
+      description: The tier is unavailable, including when its author is blocked.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties:
+                  error:
+                    properties:
+                      code: {type: string, enum: [tier_unavailable]}
     AccountChanged:
       description: The expected Studio account did not match the authenticated session.
       content:

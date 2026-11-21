@@ -56,6 +56,43 @@ type MailOutbox struct {
 	RecipientUserID pgtype.Int8
 }
 
+type ModerationAudit struct {
+	ID         int64
+	ActorID    int64
+	Action     string
+	TargetType string
+	TargetID   int64
+	ReportID   pgtype.Int8
+	Reason     string
+	Details    []byte
+	CreatedAt  pgtype.Timestamptz
+}
+
+type ModerationReport struct {
+	ID          int64
+	TargetType  string
+	TargetID    int64
+	ReporterID  int64
+	Reason      string
+	Comment     string
+	Evidence    []byte
+	Status      string
+	ClosedBy    pgtype.Int8
+	ClosedAt    pgtype.Timestamptz
+	CloseReason pgtype.Text
+	CreatedAt   pgtype.Timestamptz
+}
+
+type ModerationTarget struct {
+	TargetType string
+	TargetID   int64
+	OwnerID    int64
+	Nickname   string
+	Label      string
+	PostID     pgtype.Int8
+	State      string
+}
+
 type Payment struct {
 	ID              string
 	AgreementID     int64
@@ -76,6 +113,7 @@ type Payment struct {
 	PeriodEnd       pgtype.Timestamptz
 	FailureCode     string
 	Attempts        int32
+	ModerationHold  bool
 }
 
 type Post struct {
@@ -88,14 +126,20 @@ type Post struct {
 	PublishedAt   pgtype.Timestamptz
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+	HiddenAt      pgtype.Timestamptz
+	HiddenBy      pgtype.Int8
+	HiddenReason  pgtype.Text
 }
 
 type PostComment struct {
-	ID        int64
-	PostID    int64
-	UserID    int64
-	Body      string
-	CreatedAt pgtype.Timestamptz
+	ID           int64
+	PostID       int64
+	UserID       int64
+	Body         string
+	CreatedAt    pgtype.Timestamptz
+	HiddenAt     pgtype.Timestamptz
+	HiddenBy     pgtype.Int8
+	HiddenReason pgtype.Text
 }
 
 type PostLike struct {
@@ -171,7 +215,9 @@ type User struct {
 	PasswordHash  string
 	EmailVerified bool
 	IsAdmin       bool
-	Blocked       bool
 	CreatedAt     pgtype.Timestamptz
 	Nickname      string
+	BlockedAt     pgtype.Timestamptz
+	BlockedBy     pgtype.Int8
+	BlockReason   pgtype.Text
 }

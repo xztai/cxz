@@ -68,7 +68,7 @@ func TestIntegrationChangeUnverifiedEmailRejections(t *testing.T) {
 	}{
 		{"password", "", `{"email":"person@example.com","newEmail":"corrected@example.com","password":"wrong"}`, "credentials", 401},
 		{"unknown", "", `{"email":"unknown@example.com","newEmail":"corrected@example.com","password":"original password 123"}`, "credentials", 401},
-		{"blocked", "UPDATE users SET blocked=true", changeEmailBody, "credentials", 401},
+		{"blocked", "UPDATE users SET blocked_at=now()", changeEmailBody, "credentials", 401},
 		{"verified", "UPDATE users SET email_verified=true", changeEmailBody, "email_already_verified", 409},
 		{"same", "", `{"email":"person@example.com","newEmail":"PERSON@example.com","password":"original password 123"}`, "validation", 422},
 		{"malformed", "", `{"email":"person@example.com","newEmail":"not an email","password":"original password 123"}`, "validation", 422},

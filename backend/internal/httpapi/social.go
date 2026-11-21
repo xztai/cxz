@@ -114,7 +114,7 @@ func (s *Server) interactionTx(r *http.Request) (pgx.Tx, *store.Queries, store.U
 	}
 	q := store.New(tx)
 	u, err = q.LockUser(r.Context(), u.ID)
-	if err == nil && (u.Blocked || !u.EmailVerified) {
+	if err == nil && (u.BlockedAt.Valid || !u.EmailVerified) {
 		err = problem(401, "unauthorized", "Войдите в аккаунт.")
 	}
 	if err == nil {

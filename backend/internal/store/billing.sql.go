@@ -54,7 +54,7 @@ func (q *Queries) AgreementAuthor(ctx context.Context, id int64) (int64, error) 
 }
 
 const billingMailActive = `-- name: BillingMailActive :one
-SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND NOT blocked AND email_verified)
+SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND account_visible(blocked_at,email_verified))
 `
 
 func (q *Queries) BillingMailActive(ctx context.Context, id int64) (bool, error) {
@@ -82,7 +82,7 @@ func (q *Queries) BillingRecipient(ctx context.Context, id int64) (BillingRecipi
 
 const billingTier = `-- name: BillingTier :one
 SELECT t.id, t.author_id, t.name, t.description, t.price_kopecks, t.position, t.used_at, t.archived_at, t.created_at FROM subscription_tiers t JOIN users u ON u.id=t.author_id
-WHERE t.id=$1 AND t.archived_at IS NULL AND NOT u.blocked AND u.email_verified
+WHERE t.id=$1 AND t.archived_at IS NULL AND account_visible(u.blocked_at,u.email_verified)
 `
 
 func (q *Queries) BillingTier(ctx context.Context, id int64) (SubscriptionTier, error) {
@@ -103,12 +103,12 @@ func (q *Queries) BillingTier(ctx context.Context, id int64) (SubscriptionTier, 
 }
 
 const billingUserActive = `-- name: BillingUserActive :one
-SELECT NOT blocked AND email_verified FROM users WHERE id=$1
+SELECT account_visible(blocked_at,email_verified)::boolean FROM users WHERE id=$1
 `
 
-func (q *Queries) BillingUserActive(ctx context.Context, id int64) (pgtype.Bool, error) {
+func (q *Queries) BillingUserActive(ctx context.Context, id int64) (bool, error) {
 	row := q.db.QueryRow(ctx, billingUserActive, id)
-	var column_1 pgtype.Bool
+	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
 }
@@ -131,7 +131,7 @@ func (q *Queries) ChangeAgreementTier(ctx context.Context, arg ChangeAgreementTi
 const claimPayment = `-- name: ClaimPayment :one
 UPDATE payments SET lease_until=now()+interval '30 seconds',attempts=attempts+1
 WHERE id=(SELECT id FROM payments WHERE status IN ('queued','pending') AND available_at<=now() AND lease_until<=now()
-ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts
+ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold
 `
 
 func (q *Queries) ClaimPayment(ctx context.Context) (Payment, error) {
@@ -157,6 +157,7 @@ func (q *Queries) ClaimPayment(ctx context.Context) (Payment, error) {
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
@@ -231,7 +232,7 @@ func (q *Queries) CreateAgreement(ctx context.Context, arg CreateAgreementParams
 const dueAgreementIDs = `-- name: DueAgreementIDs :many
 SELECT a.id FROM billing_agreements a JOIN users u ON u.id=a.subscriber_id JOIN users author ON author.id=a.author_id
 JOIN subscription_tiers t ON t.id=a.tier_id
-WHERE a.auto_renew AND a.payment_method_id<>'' AND a.paid_until<=now() AND NOT u.blocked AND NOT author.blocked
+WHERE a.auto_renew AND a.payment_method_id<>'' AND a.paid_until<=now() AND account_visible(u.blocked_at,u.email_verified) AND account_visible(author.blocked_at,author.email_verified)
 AND t.archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.agreement_id=a.id AND p.status IN ('queued','pending','review'))
 ORDER BY a.paid_until LIMIT 100
 `
@@ -284,7 +285,7 @@ func (q *Queries) FinishPayment(ctx context.Context, arg FinishPaymentParams) er
 
 const insertPayment = `-- name: InsertPayment :one
 INSERT INTO payments(id,agreement_id,tier_id,amount_kopecks,renewal,save_method,request_body)
-VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts
+VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold
 `
 
 type InsertPaymentParams struct {
@@ -328,6 +329,7 @@ func (q *Queries) InsertPayment(ctx context.Context, arg InsertPaymentParams) (P
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
@@ -336,7 +338,7 @@ const listAgreements = `-- name: ListAgreements :many
 SELECT a.id,a.author_id,u.nickname,p.display_name,a.tier_id,t.name AS tier_name,a.price_kopecks,
  a.auto_renew,a.paid_until,a.next_tier_id,a.next_price_kopecks,nt.name AS next_tier_name,a.stopped_reason,
  EXISTS(SELECT 1 FROM subscriptions s WHERE s.subscriber_id=a.subscriber_id AND s.author_id=a.author_id
- AND s.revoked_at IS NULL AND s.starts_at<=now() AND s.expires_at>now() AND NOT u.blocked) AS active
+ AND s.revoked_at IS NULL AND s.starts_at<=now() AND s.expires_at>now() AND account_visible(u.blocked_at,u.email_verified)) AS active
 FROM billing_agreements a JOIN users u ON u.id=a.author_id JOIN creator_profiles p ON p.user_id=a.author_id
 JOIN subscription_tiers t ON t.id=a.tier_id LEFT JOIN subscription_tiers nt ON nt.id=a.next_tier_id
 WHERE a.subscriber_id=$1 ORDER BY a.id DESC LIMIT 25 OFFSET $2
@@ -486,8 +488,22 @@ func (q *Queries) LockAgreement(ctx context.Context, id int64) (BillingAgreement
 	return i, err
 }
 
+const lockCheckoutUsers = `-- name: LockCheckoutUsers :exec
+SELECT id FROM users WHERE id IN ($1,$2) ORDER BY id FOR NO KEY UPDATE
+`
+
+type LockCheckoutUsersParams struct {
+	SubscriberID int64
+	AuthorID     int64
+}
+
+func (q *Queries) LockCheckoutUsers(ctx context.Context, arg LockCheckoutUsersParams) error {
+	_, err := q.db.Exec(ctx, lockCheckoutUsers, arg.SubscriberID, arg.AuthorID)
+	return err
+}
+
 const lockPayment = `-- name: LockPayment :one
-SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts FROM payments WHERE id=$1 FOR UPDATE
+SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold FROM payments WHERE id=$1 FOR UPDATE
 `
 
 func (q *Queries) LockPayment(ctx context.Context, id string) (Payment, error) {
@@ -513,12 +529,13 @@ func (q *Queries) LockPayment(ctx context.Context, id string) (Payment, error) {
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
 
 const openPayment = `-- name: OpenPayment :one
-SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts FROM payments WHERE agreement_id=$1 AND status IN ('queued','pending','review')
+SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold FROM payments WHERE agreement_id=$1 AND status IN ('queued','pending','review')
 `
 
 func (q *Queries) OpenPayment(ctx context.Context, agreementID int64) (Payment, error) {
@@ -544,12 +561,13 @@ func (q *Queries) OpenPayment(ctx context.Context, agreementID int64) (Payment, 
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
 
 const paymentByID = `-- name: PaymentByID :one
-SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts FROM payments WHERE id=$1
+SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold FROM payments WHERE id=$1
 `
 
 func (q *Queries) PaymentByID(ctx context.Context, id string) (Payment, error) {
@@ -575,12 +593,13 @@ func (q *Queries) PaymentByID(ctx context.Context, id string) (Payment, error) {
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
 
 const paymentByProvider = `-- name: PaymentByProvider :one
-SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts FROM payments WHERE provider_id=$1
+SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold FROM payments WHERE provider_id=$1
 `
 
 func (q *Queries) PaymentByProvider(ctx context.Context, providerID string) (Payment, error) {
@@ -606,6 +625,7 @@ func (q *Queries) PaymentByProvider(ctx context.Context, providerID string) (Pay
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
@@ -735,7 +755,7 @@ func (q *Queries) ReviewPayment(ctx context.Context, arg ReviewPaymentParams) er
 }
 
 const startPaymentSend = `-- name: StartPaymentSend :one
-UPDATE payments SET first_sent_at=COALESCE(first_sent_at,now()) WHERE id=$1 RETURNING id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts
+UPDATE payments SET first_sent_at=COALESCE(first_sent_at,now()) WHERE id=$1 RETURNING id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold
 `
 
 func (q *Queries) StartPaymentSend(ctx context.Context, id string) (Payment, error) {
@@ -761,12 +781,13 @@ func (q *Queries) StartPaymentSend(ctx context.Context, id string) (Payment, err
 		&i.PeriodEnd,
 		&i.FailureCode,
 		&i.Attempts,
+		&i.ModerationHold,
 	)
 	return i, err
 }
 
 const stopAgreement = `-- name: StopAgreement :exec
-UPDATE billing_agreements SET auto_renew=false,stopped_reason=$2,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1
+UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1
 `
 
 type StopAgreementParams struct {
@@ -780,7 +801,7 @@ func (q *Queries) StopAgreement(ctx context.Context, arg StopAgreementParams) er
 }
 
 const updateProviderPayment = `-- name: UpdateProviderPayment :exec
-UPDATE payments SET provider_id=$2,confirmation_url=$3,status='pending',available_at=now()+interval '30 seconds',lease_until=now(),failure_code='' WHERE id=$1 AND status IN ('queued','pending','review')
+UPDATE payments SET provider_id=$2,confirmation_url=$3,status='pending',available_at=now()+interval '30 seconds',lease_until=now(),failure_code='' WHERE id=$1 AND status IN ('queued','pending','review') AND completed_at IS NULL
 `
 
 type UpdateProviderPaymentParams struct {

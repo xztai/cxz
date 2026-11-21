@@ -64,7 +64,7 @@ func (q *Queries) CreateTier(ctx context.Context, arg CreateTierParams) (Subscri
 
 const creatorProfile = `-- name: CreatorProfile :one
 SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
-WHERE p.user_id = $1 AND NOT u.blocked AND u.email_verified
+WHERE p.user_id = $1 AND account_visible(u.blocked_at,u.email_verified)
 `
 
 type CreatorProfileRow struct {
@@ -136,7 +136,7 @@ SELECT p.user_id, u.nickname, p.display_name, p.description,
 FROM creator_profiles p JOIN users u ON u.id = p.user_id
 LEFT JOIN profile_images avatar ON avatar.user_id = p.user_id AND avatar.kind = 'avatar'
 LEFT JOIN profile_images cover ON cover.user_id = p.user_id AND cover.kind = 'cover'
-WHERE NOT u.blocked AND u.email_verified
+WHERE account_visible(u.blocked_at,u.email_verified)
  AND ($3::text = '' OR strpos(lower(p.display_name), lower($3)) > 0
  OR strpos(u.nickname, lower($3)) > 0 OR strpos(lower(p.description), lower($3)) > 0)
 ORDER BY p.created_at DESC, p.user_id DESC LIMIT $1 OFFSET $2
@@ -270,7 +270,7 @@ func (q *Queries) MarkTierUsed(ctx context.Context, arg MarkTierUsedParams) (int
 
 const profileImage = `-- name: ProfileImage :one
 SELECT i.user_id, i.kind, i.object_key, i.content_type, i.size_bytes, i.width, i.height, i.sha256, i.updated_at FROM profile_images i JOIN users u ON u.id = i.user_id
-WHERE u.nickname = $1 AND i.kind = $2 AND NOT u.blocked AND u.email_verified
+WHERE u.nickname = $1 AND i.kind = $2 AND account_visible(u.blocked_at,u.email_verified)
 `
 
 type ProfileImageParams struct {
@@ -331,7 +331,7 @@ func (q *Queries) ProfileImages(ctx context.Context, userID int64) ([]ProfileIma
 
 const publicCreator = `-- name: PublicCreator :one
 SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
-WHERE u.nickname = $1 AND NOT u.blocked AND u.email_verified
+WHERE u.nickname = $1 AND account_visible(u.blocked_at,u.email_verified)
 `
 
 type PublicCreatorRow struct {

@@ -8,11 +8,11 @@ ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name,
 
 -- name: CreatorProfile :one
 SELECT p.*, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
-WHERE p.user_id = $1 AND NOT u.blocked AND u.email_verified;
+WHERE p.user_id = $1 AND account_visible(u.blocked_at,u.email_verified);
 
 -- name: PublicCreator :one
 SELECT p.*, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
-WHERE u.nickname = $1 AND NOT u.blocked AND u.email_verified;
+WHERE u.nickname = $1 AND account_visible(u.blocked_at,u.email_verified);
 
 -- name: ListCreators :many
 SELECT p.user_id, u.nickname, p.display_name, p.description,
@@ -29,7 +29,7 @@ SELECT p.user_id, u.nickname, p.display_name, p.description,
 FROM creator_profiles p JOIN users u ON u.id = p.user_id
 LEFT JOIN profile_images avatar ON avatar.user_id = p.user_id AND avatar.kind = 'avatar'
 LEFT JOIN profile_images cover ON cover.user_id = p.user_id AND cover.kind = 'cover'
-WHERE NOT u.blocked AND u.email_verified
+WHERE account_visible(u.blocked_at,u.email_verified)
  AND (sqlc.arg(search)::text = '' OR strpos(lower(p.display_name), lower(sqlc.arg(search))) > 0
  OR strpos(u.nickname, lower(sqlc.arg(search))) > 0 OR strpos(lower(p.description), lower(sqlc.arg(search))) > 0)
 ORDER BY p.created_at DESC, p.user_id DESC LIMIT $1 OFFSET $2;
@@ -42,7 +42,7 @@ SELECT * FROM profile_images WHERE user_id = $1 ORDER BY kind;
 
 -- name: ProfileImage :one
 SELECT i.* FROM profile_images i JOIN users u ON u.id = i.user_id
-WHERE u.nickname = $1 AND i.kind = $2 AND NOT u.blocked AND u.email_verified;
+WHERE u.nickname = $1 AND i.kind = $2 AND account_visible(u.blocked_at,u.email_verified);
 
 -- name: SaveProfileImage :exec
 INSERT INTO profile_images (user_id,kind,object_key,content_type,size_bytes,width,height,sha256)

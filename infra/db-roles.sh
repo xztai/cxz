@@ -29,21 +29,25 @@ SELECT format('ALTER TABLE public.%I OWNER TO etheyl_migrator', c.relname)
   'users', 'sessions', 'action_tokens', 'mail_outbox', 'rate_limits',
   'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
   'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
-  'goose_db_version'
+  'moderation_reports', 'moderation_audit', 'goose_db_version'
  )
  AND NOT EXISTS (
   SELECT FROM pg_depend d
   WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
  ) \gexec
+SELECT 'ALTER VIEW public.moderation_targets OWNER TO etheyl_migrator'
+ WHERE EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('public.moderation_targets') AND relkind='v') \gexec
 SELECT format('ALTER FUNCTION public.%I(%s) OWNER TO etheyl_migrator',
               p.proname, pg_get_function_identity_arguments(p.oid))
  FROM pg_proc p
  WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
  AND (
   (p.proname IN ('protect_used_tier', 'mark_referenced_tier', 'stop_billing_for_tier',
-                 'stop_billing_for_user') AND p.pronargs = 0)
+                 'stop_billing_for_user', 'protect_moderation_audit') AND p.pronargs = 0)
   OR (p.proname = 'post_readable' AND p.pronargs = 2
       AND p.proargtypes[0] = to_regtype('public.posts') AND p.proargtypes[1] = 'bigint'::regtype)
+  OR p.oid IN (to_regprocedure('public.account_visible(timestamptz,boolean)'),
+               to_regprocedure('public.content_visible(timestamptz,bigint)'))
  )
  AND NOT EXISTS (
   SELECT FROM pg_depend d
@@ -61,6 +65,11 @@ GRANT USAGE ON SEQUENCE subscription_tiers_id_seq TO etheyl_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON posts, post_media TO etheyl_api;
 GRANT SELECT, INSERT, DELETE ON post_likes,post_comments TO etheyl_api;
 GRANT USAGE ON SEQUENCE post_comments_id_seq TO etheyl_api;
+GRANT UPDATE (hidden_at,hidden_by,hidden_reason) ON post_comments TO etheyl_api;
+GRANT SELECT, INSERT ON moderation_reports, moderation_audit TO etheyl_api;
+GRANT UPDATE (status,closed_by,closed_at,close_reason) ON moderation_reports TO etheyl_api;
+GRANT SELECT ON moderation_targets TO etheyl_api;
+GRANT USAGE ON SEQUENCE moderation_reports_id_seq, moderation_audit_id_seq TO etheyl_api;
 GRANT SELECT, INSERT, UPDATE ON subscriptions, billing_agreements, payments TO etheyl_api, etheyl_worker;
 GRANT USAGE ON SEQUENCE billing_agreements_id_seq TO etheyl_api, etheyl_worker;
 GRANT SELECT ON creator_profiles, subscription_tiers TO etheyl_worker;
@@ -76,7 +85,7 @@ GRANT INSERT ON mail_outbox TO etheyl_api;
 GRANT USAGE ON SEQUENCE users_id_seq, mail_outbox_id_seq TO etheyl_api;
 GRANT SELECT, UPDATE, DELETE ON mail_outbox TO etheyl_worker;
 GRANT SELECT, DELETE ON action_tokens TO etheyl_worker;
-GRANT SELECT (id, blocked, email_verified) ON users TO etheyl_worker;
+GRANT SELECT (id, blocked_at, email_verified) ON users TO etheyl_worker;
 GRANT SELECT (expires_at), DELETE ON sessions, rate_limits TO etheyl_worker;
 SQL
 fi

@@ -133,7 +133,7 @@ func TestIntegrationAnalyticsConfirmedPaymentsUTCAndActiveSnapshot(t *testing.T)
 			t.Fatal("inactive grant counted")
 		}
 	}
-	if _, err := h.pool.Exec(t.Context(), "UPDATE subscriptions SET starts_at=now()-interval '1 day',expires_at=now()+interval '1 month'; UPDATE users SET blocked=true WHERE id=2"); err != nil {
+	if _, err := h.pool.Exec(t.Context(), "UPDATE subscriptions SET starts_at=now()-interval '1 day',expires_at=now()+interval '1 month'; UPDATE users SET blocked_at=now() WHERE id=2"); err != nil {
 		t.Fatal(err)
 	}
 	if get("from=2026-01-31&to=2026-02-02").ActiveSubscriptions != 0 {

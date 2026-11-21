@@ -65,11 +65,16 @@ func newTestSession(t *testing.T, h *harness, nickname string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	setTestSession(t, h, u.ID)
+}
+
+func setTestSession(t *testing.T, h *harness, userID int64) {
+	t.Helper()
 	token, err := auth.Token()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.pool.Exec(t.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')", auth.Digest(token), u.ID); err != nil {
+	if _, err := h.pool.Exec(t.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')", auth.Digest(token), userID); err != nil {
 		t.Fatal(err)
 	}
 	jar, err := cookiejar.New(nil)
@@ -230,7 +235,7 @@ func TestIntegrationProfileImages(t *testing.T) {
 	h.expect("PUT", "/me/profile", `{"nickname":"intruder","displayName":"Другой","description":""}`, 200)
 	h.expect("DELETE", "/me/profile/images/avatar", "", 200)
 	h.expect("GET", "/authors/painter/images/avatar", "", 200)
-	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked=true WHERE nickname='painter'"); err != nil {
+	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked_at=now() WHERE nickname='painter'"); err != nil {
 		t.Fatal(err)
 	}
 	h.expect("GET", "/authors/painter", "", 404)

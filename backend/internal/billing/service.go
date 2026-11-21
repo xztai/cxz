@@ -87,6 +87,9 @@ func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew b
 	if t.AuthorID == user {
 		return store.Payment{}, problem("own_subscription", "Нельзя подписаться на себя.")
 	}
+	if err = q.LockCheckoutUsers(ctx, store.LockCheckoutUsersParams{SubscriberID: user, AuthorID: t.AuthorID}); err != nil {
+		return store.Payment{}, err
+	}
 	if _, err = q.LockCreator(ctx, t.AuthorID); err != nil {
 		return store.Payment{}, err
 	}
@@ -101,11 +104,11 @@ func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew b
 	if price < 100 {
 		return store.Payment{}, problem("invalid_price", "Минимальная сумма оплаты — 1 ₽.")
 	}
-	u, err := q.LockUser(ctx, user)
+	allowed, err := q.BillingUserActive(ctx, user)
 	if err != nil {
 		return store.Payment{}, err
 	}
-	if u.Blocked || !u.EmailVerified {
+	if !allowed {
 		return store.Payment{}, problem("forbidden", "Аккаунт недоступен.")
 	}
 	a, err := q.CreateAgreement(ctx, store.CreateAgreementParams{SubscriberID: user, AuthorID: t.AuthorID, TierID: t.ID, PriceKopecks: price})
@@ -113,6 +116,9 @@ func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew b
 		return store.Payment{}, err
 	}
 	if p, e := q.OpenPayment(ctx, a.ID); e == nil {
+		if p.ModerationHold {
+			return store.Payment{}, problem("payment_in_progress", "Платёж требует проверки.")
+		}
 		if p.Renewal || p.TierID != t.ID || p.AmountKopecks != price || p.SaveMethod != renew {
 			return store.Payment{}, problem("checkout_terms_conflict", "Есть незавершённый платёж с другими условиями.")
 		}
@@ -252,7 +258,7 @@ func (s *Service) scheduleOne(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if !allowed.Bool {
+	if !allowed {
 		return nil
 	}
 	if _, err = s.newPayment(ctx, q, a, tier, price, true, true); err != nil {
@@ -289,6 +295,14 @@ func (s *Service) prepareSend(ctx context.Context, p store.Payment) (store.Payme
 	if p.Status == "succeeded" || p.Status == "canceled" || p.Status == "review" {
 		return p, false, nil
 	}
+	// A blocked, previously authorized attempt without a provider ID can
+	// still be reconciled by a verified webhook. A new POST could create a charge.
+	if p.ModerationHold && p.ProviderID == "" {
+		if err = q.ReviewPayment(ctx, store.ReviewPaymentParams{ID: p.ID, FailureCode: "moderation_unknown_result"}); err != nil {
+			return p, false, err
+		}
+		return p, false, tx.Commit(ctx)
+	}
 	if p.FirstSentAt.Valid {
 		return p, true, tx.Commit(ctx)
 	}
@@ -301,7 +315,7 @@ func (s *Service) prepareSend(ctx context.Context, p store.Payment) (store.Payme
 		if tierErr != nil && !errors.Is(tierErr, pgx.ErrNoRows) {
 			return p, false, tierErr
 		}
-		if !a.AutoRenew || !allowed.Bool || tierErr != nil {
+		if !a.AutoRenew || !allowed || tierErr != nil {
 			if err = q.FinishPayment(ctx, store.FinishPaymentParams{ID: p.ID, Status: "canceled", FailureCode: "renewal_stopped"}); err != nil {
 				return p, false, err
 			}
@@ -415,6 +429,11 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 		}
 		return ReconciliationAlreadyCanceled, nil
 	}
+	// A verified capture held for moderation stays in review on replay or later
+	// unblocking. Record the provider ID and completion without granting access.
+	if p.ModerationHold && p.CompletedAt.Valid {
+		return ReconciliationReview, nil
+	}
 	commit := func(outcome ReconciliationOutcome) (ReconciliationOutcome, error) {
 		if err := tx.Commit(ctx); err != nil {
 			return "", err
@@ -447,6 +466,12 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 	}
 	if !r.Paid {
 		return "", ErrProvider
+	}
+	if p.ModerationHold {
+		if err = q.FinishPayment(ctx, store.FinishPaymentParams{ID: p.ID, ProviderID: r.ID, Status: "review", FailureCode: "moderation_payment_captured"}); err != nil {
+			return "", err
+		}
+		return commit(ReconciliationReview)
 	}
 	start := time.Now().UTC()
 	anchor := start.Day()

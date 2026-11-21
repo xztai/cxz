@@ -122,6 +122,10 @@ func (s *Server) publicImage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	return s.serveProfileImage(w, r, img)
+}
+
+func (s *Server) serveProfileImage(w http.ResponseWriter, r *http.Request, img store.ProfileImage) error {
 	if s.images == nil {
 		return problem(503, "storage_unavailable", "Изображение временно недоступно.")
 	}

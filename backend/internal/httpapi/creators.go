@@ -53,13 +53,13 @@ func (s *Server) requireUser(r *http.Request) (store.User, error) {
 	}
 	return u, nil
 }
-func (s *Server) profile(ctx context.Context, id int64) (Profile, error) {
-	p, err := s.q.CreatorProfile(ctx, id)
+func profile(ctx context.Context, q *store.Queries, id int64) (Profile, error) {
+	p, err := q.CreatorProfile(ctx, id)
 	if err != nil {
 		return Profile{}, err
 	}
 	result := Profile{ID: strconv.FormatInt(id, 10), Nickname: p.Nickname, DisplayName: p.DisplayName, Description: p.Description}
-	images, err := s.q.ProfileImages(ctx, id)
+	images, err := q.ProfileImages(ctx, id)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -79,7 +79,7 @@ func (s *Server) ownProfile(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ownerID := strconv.FormatInt(u.ID, 10)
-	p, err := s.profile(r.Context(), u.ID)
+	p, err := profile(r.Context(), s.q, u.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return respond(w, 200, map[string]any{"ownerId": ownerID, "profile": nil})
 	}
@@ -123,7 +123,7 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if locked.Blocked || !locked.EmailVerified {
+	if locked.BlockedAt.Valid || !locked.EmailVerified {
 		return problem(403, "forbidden", "Недостаточно прав.")
 	}
 	if err := q.UpdateNickname(r.Context(), store.UpdateNicknameParams{ID: u.ID, Nickname: nickname}); err != nil {
@@ -187,18 +187,25 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return missing()
 	}
-	row, err := s.q.PublicCreator(r.Context(), nickname)
+	ctx := r.Context()
+	tx, err := readSnapshot(ctx, s.pool)
+	if err != nil {
+		return err
+	}
+	defer socialRollback(tx)
+	q := store.New(tx)
+	row, err := q.PublicCreator(ctx, nickname)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return missing()
 	}
 	if err != nil {
 		return err
 	}
-	p, err := s.profile(r.Context(), row.UserID)
+	p, err := profile(ctx, q, row.UserID)
 	if err != nil {
 		return err
 	}
-	rows, err := s.q.ListTiers(r.Context(), row.UserID)
+	rows, err := q.ListTiers(ctx, row.UserID)
 	if err != nil {
 		return err
 	}
@@ -207,6 +214,9 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) error {
 		if !row.ArchivedAt.Valid {
 			tiers = append(tiers, tierDTO(row))
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
 	}
 	return respond(w, 200, map[string]any{"profile": p, "tiers": tiers})
 }
@@ -224,7 +234,7 @@ func (s *Server) creatorTx(r *http.Request) (pgx.Tx, *store.Queries, int64, erro
 	}
 	q := store.New(tx)
 	locked, err := q.LockUser(r.Context(), u.ID)
-	if err == nil && (locked.Blocked || !locked.EmailVerified) {
+	if err == nil && (locked.BlockedAt.Valid || !locked.EmailVerified) {
 		err = problem(403, "forbidden", "Недостаточно прав.")
 	}
 	if err == nil {

@@ -112,7 +112,7 @@ func TestIntegrationSocialPublicDraftAndCommentPagination(t *testing.T) {
 		t.Fatal("second comment page")
 	}
 	h.expect("GET", "/posts/"+post.ID+"/discussion?before=-1", "", 422)
-	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked=true WHERE nickname='visitor'"); err != nil {
+	if _, err := h.pool.Exec(t.Context(), "UPDATE users SET blocked_at=now() WHERE nickname='visitor'"); err != nil {
 		t.Fatal(err)
 	}
 	h.client, h.csrf = writerClient, writerCSRF

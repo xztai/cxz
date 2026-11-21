@@ -19,6 +19,6 @@ SELECT t.id,t.name,(t.archived_at IS NOT NULL)::boolean AS archived,count(sub.su
 FROM subscription_tiers t
 LEFT JOIN subscriptions sub ON sub.tier_id=t.id AND sub.author_id=t.author_id AND sub.revoked_at IS NULL
  AND sub.starts_at<=now() AND sub.expires_at>now()
- AND EXISTS(SELECT 1 FROM users u WHERE u.id=sub.subscriber_id AND NOT u.blocked AND u.email_verified)
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id=sub.subscriber_id AND account_visible(u.blocked_at,u.email_verified))
 WHERE t.author_id=$1
 GROUP BY t.id ORDER BY t.position DESC;

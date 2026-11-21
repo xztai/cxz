@@ -37,6 +37,9 @@ func problem(code, message string) error { return &Error{code, message} }
 func invalid() error {
 	return problem("validation", "Проверьте заполненные поля.")
 }
+func blockedAccount() error {
+	return problem("account_blocked", "Аккаунт заблокирован.")
+}
 func invalidToken() error {
 	return problem("invalid_token", "Ссылка недействительна или срок её действия истёк. Запросите новое письмо.")
 }
@@ -158,12 +161,15 @@ func (s *Service) Login(ctx context.Context, emailInput, password, ip, oldSessio
 	}
 	defer rollback(tx)
 	q := store.New(tx)
-	u, err := s.authenticate(ctx, tx, email, password, ip)
+	u, err := s.authenticate(ctx, tx, email, password, ip, true)
 	if err != nil {
 		return Session{}, err
 	}
 	if err := q.ClearRateLimit(ctx, auth.Digest("login:"+ip+":"+email)); err != nil {
 		return Session{}, err
+	}
+	if u.BlockedAt.Valid {
+		return Session{}, blockedAccount()
 	}
 	if !u.EmailVerified {
 		return Session{}, problem("email_unverified", "Сначала подтвердите email. Можно запросить новое письмо.")
@@ -203,7 +209,7 @@ func (s *Service) checkLoginLimit(ctx context.Context, email, ip string) error {
 }
 
 // authenticate checks credentials and leaves the user locked for the caller's mutation.
-func (s *Service) authenticate(ctx context.Context, tx pgx.Tx, email, password, ip string) (store.User, error) {
+func (s *Service) authenticate(ctx context.Context, tx pgx.Tx, email, password, ip string, allowBlocked bool) (store.User, error) {
 	key := "login:" + ip + ":" + email
 	q := store.New(tx)
 	u, err := q.LockUserByEmail(ctx, email)
@@ -218,7 +224,7 @@ func (s *Service) authenticate(ctx context.Context, tx pgx.Tx, email, password, 
 	if err != nil {
 		return store.User{}, err
 	}
-	if !matches || u.ID == 0 || u.Blocked {
+	if !matches || u.ID == 0 || (u.BlockedAt.Valid && !allowBlocked) {
 		if err := tx.Rollback(ctx); err != nil {
 			return store.User{}, err
 		}
@@ -251,7 +257,7 @@ func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmai
 	}
 	defer rollback(tx)
 	q := store.New(tx)
-	u, err := s.authenticate(ctx, tx, email, password, ip)
+	u, err := s.authenticate(ctx, tx, email, password, ip, false)
 	if err != nil {
 		return err
 	}
@@ -315,7 +321,7 @@ func (s *Service) EmailAction(ctx context.Context, emailInput, purpose, ip strin
 	if err != nil {
 		return err
 	}
-	if u.Blocked || (purpose == "verify" && u.EmailVerified) || (purpose == "reset" && !u.EmailVerified) {
+	if u.BlockedAt.Valid || (purpose == "verify" && u.EmailVerified) || (purpose == "reset" && !u.EmailVerified) {
 		return nil
 	}
 	if err := s.queueAction(ctx, q, u, purpose); err != nil {
@@ -376,14 +382,14 @@ func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSess
 	if err != nil {
 		return Session{}, err
 	}
-	if u.Blocked {
-		return Session{}, invalidToken()
-	}
 	if _, err := q.ConsumeActionToken(ctx, store.ConsumeActionTokenParams(params)); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Session{}, invalidToken()
 		}
 		return Session{}, err
+	}
+	if purpose == "verify" && u.BlockedAt.Valid {
+		return Session{}, blockedAccount()
 	}
 	if purpose == "reset" {
 		matches, err := s.checkPassword(ctx, u.PasswordHash, password)

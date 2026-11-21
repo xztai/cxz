@@ -15,7 +15,7 @@ TABLES = (
     'users', 'sessions', 'action_tokens', 'mail_outbox', 'rate_limits',
     'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
     'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
-    'goose_db_version',
+    'moderation_reports', 'moderation_audit', 'goose_db_version',
 )
 
 
