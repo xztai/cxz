@@ -16,6 +16,8 @@
 	let profile = $state.raw<Profile | null>(null);
 	let missing = $state(false);
 	let message = $state('');
+	let mediaAccessLost = $state(false);
+	let recheckingAccess = $state(false);
 
 	onMount(() => {
 		void loadPost();
@@ -55,6 +57,23 @@
 				bodyHtml: undefined,
 				media: undefined
 			};
+		}
+	}
+
+	async function reloadAfterMediaDenial() {
+		if (mediaAccessLost || !post) return;
+		mediaAccessLost = true;
+		recheckingAccess = true;
+		try {
+			const result = await api.post(id, signal);
+			if (!signal.aborted) post = result.post;
+		} catch (error) {
+			if (signal.aborted) return;
+			post = null;
+			if (error instanceof ApiError && error.status === 404) missing = true;
+			else message = errorMessage(error);
+		} finally {
+			if (!signal.aborted) recheckingAccess = false;
 		}
 	}
 </script>
@@ -98,14 +117,22 @@
 				</div>
 			</header>
 
-			{#if post.canRead}
+			{#if mediaAccessLost}
+				<p class="feedback error-feedback" role="status">Доступ закончился</p>
+			{/if}
+			{#if recheckingAccess}
+				<p class="simple-intro" role="status">Проверяем доступ к посту…</p>
+			{:else if post.canRead}
 				{#if post.bodyHtml}
 					<div class="post-body">
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- The API renders CommonMark with raw HTML and unsafe URLs disabled. -->
 						{@html post.bodyHtml}
 					</div>
 				{/if}
-				{#if post.media?.length}<PostMedia files={post.media} />{/if}
+				<!-- The server supplies attached media separately from the Markdown body. -->
+				{#if !mediaAccessLost && post.media?.length}
+					<PostMedia files={post.media} onAccessLost={() => void reloadAfterMediaDenial()} />
+				{/if}
 			{:else}
 				{#if post.teaser}<p class="post-teaser">{post.teaser}</p>{/if}
 				<section class="paywall" aria-labelledby="paywall-heading">
@@ -123,12 +150,15 @@
 		{#if post.publishedAt}
 			<PostDiscussion
 				postId={post.id}
-				canRead={post.canRead}
+				canRead={post.canRead && !recheckingAccess}
 				{signedIn}
 				onAccessLost={updateAccess}
 			/>
 		{/if}
 	{:else if missing || message}
+		{#if mediaAccessLost}
+			<p class="feedback error-feedback" role="status">Доступ закончился</p>
+		{/if}
 		<h1>{missing ? 'Пост не найден' : 'Не удалось открыть пост'}</h1>
 		{#if missing}
 			<a class="button button-outline" href={resolve('/authors')}>Найти авторов</a>

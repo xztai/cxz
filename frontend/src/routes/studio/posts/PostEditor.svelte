@@ -55,8 +55,8 @@
 		}
 	}
 
-	function updateFiles(update: (previous: PostFile[]) => PostFile[]) {
-		if (post) post = { ...post, media: update(post.media ?? []) };
+	function updateFiles(files: PostFile[]) {
+		if (post) post = { ...post, media: files };
 	}
 
 	async function save(event: SubmitEvent) {
@@ -259,6 +259,7 @@
 	<PostAttachments
 		postId={post?.id}
 		files={post?.media ?? []}
+		published={!!post?.publishedAt}
 		{ownerId}
 		disabled={!!operation}
 		bind:busy={attachmentsBusy}

@@ -13,6 +13,12 @@
 		profile: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
 		layers: 'm12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5',
 		post: 'M6 3h9l4 4v14H6zm8 0v5h5m-9 4h5m-5 4h5',
+		file: 'M6 3h9l4 4v14H6zm8 0v5h5',
+		archive: 'M4 8h16v13H4zM3 3h18v5H3zm7 9h4',
+		image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 6M17 8h.01',
+		audio: 'M9 18V5l11-2v13M9 18c0 3-6 4-6 1s6-4 6-1Zm11-2c0 3-6 4-6 1s6-4 6-1Z',
+		video: 'M3 5h18v14H3zm7 4 5 3-5 3z',
+		close: 'm6 6 12 12M18 6 6 18',
 		upload: 'M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4',
 		download: 'M12 4v12m-5-5 5 5 5-5M4 16v4h16v-4',
 		heart:

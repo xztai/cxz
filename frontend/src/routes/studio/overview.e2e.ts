@@ -276,7 +276,9 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	const picker = files.getByLabel('Выбрать файлы');
 	await expect(page.getByRole('link', { name: 'Назад' })).toHaveAttribute('href', '/studio/posts');
 	await expect(picker).toBeDisabled();
-	await expect(files.getByLabel('Тип файла')).toBeDisabled();
+	await expect(
+		files.getByRole('checkbox', { name: 'Загружать аудио и видео как вложения' })
+	).toBeDisabled();
 	await expect(page.getByText('Виден всем', { exact: true })).toBeVisible();
 	await page.getByLabel('Заголовок').fill('Новый эскиз');
 	await page.getByLabel('Тизер').fill('Заметки из мастерской');
@@ -297,7 +299,6 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await expect(picker).toBeEnabled();
 	await expect(page.getByLabel('Доступ')).toHaveValue(tier.id);
 
-	await files.getByLabel('Тип файла').selectOption('image');
 	try {
 		await picker.setInputFiles({
 			name: file.filename,
@@ -314,7 +315,12 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await expect(files.getByText('Изображение · 1 КБ')).toBeVisible();
 	await expect(files.locator('img')).toHaveAttribute('src', file.thumbnailUrl!);
 	await files.getByRole('button', { name: `Открепить ${file.filename}` }).click();
-	await expect(files.getByText(file.filename)).toHaveCount(0);
+	const confirmation = page.getByRole('dialog', { name: 'Открепить файл?' });
+	await expect(confirmation.getByRole('button', { name: 'Отмена' })).toBeFocused();
+	await confirmation.getByRole('button', { name: 'Открепить' }).click();
+	await expect(confirmation).toBeHidden();
+	await expect(picker).toBeFocused();
+	await expect(files.getByRole('list', { name: 'Прикреплённые файлы' })).toHaveCount(0);
 
 	const dataTransfer = await page.evaluateHandle(({ filename, sizeBytes, contentType }) => {
 		const transfer = new DataTransfer();
@@ -322,14 +328,101 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 		return transfer;
 	}, file);
 	await files.getByText('или перетащить сюда').dispatchEvent('drop', { dataTransfer });
-	await expect(files.getByText(file.filename)).toBeVisible();
+	await expect(files.getByRole('list', { name: 'Прикреплённые файлы' })).toContainText(
+		file.filename
+	);
 	await expect(files.getByRole('button', { name: `Открепить ${file.filename}` })).toBeEnabled();
 	await dataTransfer.dispose();
 
 	await page.getByRole('button', { name: 'Опубликовать' }).click();
 	await expect(page.getByText('Опубликован', { exact: true })).toBeVisible();
+	await files.getByRole('button', { name: `Открепить ${file.filename}` }).click();
+	await expect(confirmation).toContainText('Читатели сразу потеряют доступ к файлу.');
+	await page.keyboard.press('Escape');
+	await expect(confirmation).toBeHidden();
 	await page.getByRole('button', { name: 'Снять', exact: true }).click();
 	await expect(page.getByText('Черновик', { exact: true })).toBeVisible();
+});
+
+test('studio can abort an upload and retry a rate-limited file as an attachment', async ({
+	page
+}) => {
+	await mockAccount(page);
+	await page.route('**/api/v1/me/profile', (route) =>
+		route.fulfill({ json: { ownerId: user.id, profile } })
+	);
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [] } }));
+	let savedPost = post('8');
+	await page.route('**/api/v1/me/posts/8', (route) => route.fulfill({ json: { post: savedPost } }));
+
+	const media: PostFile = {
+		id: '21',
+		kind: 'attachment',
+		filename: 'аудио #1.mp3',
+		contentType: 'application/octet-stream',
+		sizeBytes: 1024,
+		url: '/api/v1/media/21/original',
+		thumbnailUrl: null
+	};
+	const response = Promise.withResolvers<void>();
+	let attempts = 0;
+	await page.route('**/api/v1/me/posts/8/media?*', async (route) => {
+		const request = route.request();
+		expectStudioMutation(request);
+		const params = new URL(request.url()).searchParams;
+		if (params.get('filename') === 'отмена.mp3') {
+			await response.promise;
+			await route.abort().catch(() => {});
+			return;
+		}
+		expect(params.get('kind')).toBe('attachment');
+		expect(params.get('filename')).toBe(media.filename);
+		if (++attempts === 1) {
+			await route.fulfill({
+				status: 429,
+				headers: { 'Retry-After': '2' },
+				json: { error: { code: 'rate_limit' } }
+			});
+			return;
+		}
+		savedPost = { ...savedPost, media: [media] };
+		await route.fulfill({ status: 201, json: { media } });
+	});
+
+	await page.goto('/studio/posts/8/edit');
+	const files = page.getByRole('region', { name: 'Файлы' });
+	const picker = files.getByLabel('Выбрать файлы');
+	const uploadStarted = page.waitForRequest((request) => request.url().includes('/8/media?'));
+	try {
+		await picker.setInputFiles({
+			name: 'отмена.mp3',
+			mimeType: 'audio/mpeg',
+			buffer: Buffer.alloc(media.sizeBytes)
+		});
+		await uploadStarted;
+		await expect(files.getByRole('progressbar', { name: 'Загрузка отмена.mp3' })).toBeVisible();
+		await files.getByRole('button', { name: 'Отмена загрузки отмена.mp3' }).click();
+		await expect(files.getByText('Отменено', { exact: true })).toBeVisible();
+		await expect(files.getByRole('progressbar', { name: 'Загрузка отмена.mp3' })).toBeHidden();
+	} finally {
+		response.resolve();
+	}
+
+	await files.getByRole('checkbox', { name: 'Загружать аудио и видео как вложения' }).check();
+	await picker.setInputFiles({
+		name: media.filename,
+		mimeType: 'audio/mpeg',
+		buffer: Buffer.alloc(media.sizeBytes)
+	});
+	await expect(files.getByText('Слишком много запросов', { exact: true })).toBeVisible();
+	const retry = files.getByRole('button', { name: `Повторить загрузку ${media.filename}` });
+	await expect(retry).toBeDisabled();
+	await expect(retry).toBeEnabled();
+	await retry.click();
+	await expect(files.getByRole('list', { name: 'Прикреплённые файлы' })).toContainText(
+		media.filename
+	);
+	expect(attempts).toBe(2);
 });
 
 test('Studio confines tier moves to their section and reloads the order after a conflict', async ({

@@ -1,23 +1,17 @@
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { api, ApiError, errorMessage, type PostFile } from '#lib/api/client.js';
 	import Icon from '#lib/components/Icon.svelte';
+	import { attachmentIcon, mediaLabels, sizeLabel } from '#lib/media/post-media.js';
+	import { UploadQueue, type UploadItem } from '#lib/media/upload-queue.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
-
-	type PendingUpload = {
-		id: number;
-		filename: string;
-		sizeBytes: number;
-		kind: PostFile['kind'];
-		progress: number | null;
-		error?: string;
-	};
 
 	let {
 		postId,
 		files,
 		ownerId,
+		published,
 		disabled,
 		busy = $bindable(false),
 		onFilesChange
@@ -25,102 +19,125 @@
 		postId?: string;
 		files: PostFile[];
 		ownerId: string;
+		published: boolean;
 		disabled: boolean;
 		busy?: boolean;
-		onFilesChange: (update: (previous: PostFile[]) => PostFile[]) => void;
+		onFilesChange: (files: PostFile[]) => void;
 	} = $props();
 
-	const fileTypes = {
-		image: { label: 'Изображение', accept: '.jpg,.jpeg,.png,.gif,.webp' },
-		audio: { label: 'Аудио', accept: 'audio/*' },
-		video: { label: 'Видео', accept: 'video/*' },
-		attachment: { label: 'Вложение', accept: undefined }
-	} satisfies Record<PostFile['kind'], { label: string; accept: string | undefined }>;
-	const kinds = Object.keys(fileTypes) as PostFile['kind'][];
-	const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
-	let kind = $state<PostFile['kind']>('attachment');
+	let forceAttachment = $state(false);
 	let dragDepth = $state(0);
-	let uploads = $state<PendingUpload[]>([]);
-	let detachingId = $state<string>();
-	let message = $state('');
+	let uploads = $state.raw<UploadItem[]>([]);
+	let uploading = $state(false);
+	let retryAt = $state(0);
+	let confirmation = $state.raw<PostFile>();
+	let detaching = $state(false);
+	let refreshing = $state(false);
+	let refreshFailed = $state(false);
 	let detachError = $state('');
+	let message = $state('');
+	let announcement = $state('');
+	let picker: HTMLInputElement;
+	let dialog: HTMLDialogElement;
+	let detachTrigger: HTMLButtonElement | undefined;
 	const failedThumbnails = new SvelteSet<string>();
-	let nextUploadId = 0;
-	let uploadController: AbortController | undefined;
-	const locked = $derived(!postId || disabled || busy);
+	const readyMedia = new SvelteSet<string>();
+	const controller = new AbortController();
 	const isActive = studioEditorIsActive(untrack(() => ownerId));
-	onDestroy(() => uploadController?.abort());
+	let refreshChain = Promise.resolve();
 
-	function sizeLabel(bytes: number) {
-		if (bytes < 1024) return `${number.format(bytes)} Б`;
-		if (bytes < 1024 ** 2) return `${number.format(bytes / 1024)} КБ`;
-		return `${number.format(bytes / 1024 ** 2)} МБ`;
+	const locked = $derived(!postId || disabled || !!confirmation);
+	const statuses = {
+		queued: 'В очереди',
+		uploading: 'Загружается',
+		ready: 'Готово',
+		failed: 'Ошибка',
+		canceled: 'Отменено'
+	} satisfies Record<UploadItem['status'], string>;
+
+	const queue = new UploadQueue({
+		async send(file, item, onProgress, signal) {
+			if (!postId || !isActive()) throw new ApiError('unauthorized', 401);
+			const { media } = await api.uploadPostMedia(
+				ownerId,
+				postId,
+				{ kind: item.kind, filename: item.filename },
+				file,
+				onProgress,
+				signal
+			);
+			return media;
+		},
+		update(items, active, nextRetryAt) {
+			const previousStatuses = new Map(uploads.map(({ id, status }) => [id, status]));
+			const changes = items
+				.filter(({ id, status }) => previousStatuses.get(id) !== status)
+				.map(
+					(item) => `${item.filename || item.originalName} — ${item.error ?? statuses[item.status]}`
+				);
+			if (changes.length) announcement = changes.join('. ');
+			uploads = items;
+			uploading = active;
+			retryAt = nextRetryAt;
+			updateBusy();
+		},
+		refresh: reloadFiles
+	});
+
+	$effect(() => {
+		queue.isPaused = locked || refreshing;
+	});
+
+	onDestroy(() => {
+		controller.abort();
+		queue.close();
+	});
+
+	function updateBusy() {
+		busy = uploading || !!confirmation || refreshing;
 	}
 
-	function removeUpload(id: number) {
-		uploads = uploads.filter((item) => item.id !== id);
-	}
-
-	async function addFiles(selected: File[]) {
-		if (!postId || locked || !isActive() || selected.length === 0) return;
+	function reloadFiles(): Promise<void> {
 		const id = postId;
-		const controller = new AbortController();
-		uploadController = controller;
-		busy = true;
-		message = '';
-		uploads.push(
-			...selected.map((file) => ({
-				id: ++nextUploadId,
-				filename: file.name,
-				sizeBytes: file.size,
-				kind,
-				progress: null
-			}))
-		);
-		const queued = uploads.slice(-selected.length);
-		let added = 0;
-		try {
-			for (const [index, file] of selected.entries()) {
-				if (!isActive()) return;
-				const item = queued[index];
-				if (file.size === 0 || file.size > 100 * 1024 ** 2) {
-					item.error = file.size === 0 ? 'Файл пуст.' : 'Размер файла не должен превышать 100 МБ.';
-					continue;
+		if (!id) return Promise.resolve();
+		refreshChain = refreshChain.then(async () => {
+			if (controller.signal.aborted || !isActive()) return;
+			refreshing = true;
+			updateBusy();
+			try {
+				const { post } = await api.ownPost(ownerId, id, undefined, controller.signal);
+				if (!isActive() || controller.signal.aborted) return;
+				const files = post.media ?? [];
+				const mediaIds = new Set(files.map((file) => file.id));
+				for (const item of uploads) {
+					if (item.mediaId && mediaIds.has(item.mediaId)) readyMedia.add(item.mediaId);
 				}
-				item.progress = 0;
-				try {
-					const { media } = await api.uploadPostMedia(
-						ownerId,
-						id,
-						item.kind,
-						file,
-						(fraction) => (item.progress = fraction),
-						controller.signal
-					);
-					if (!isActive()) return;
-					onFilesChange((previous) => [...previous, media]);
-					removeUpload(item.id);
-					added++;
-				} catch (error) {
-					if (isActive()) {
-						item.error =
-							error instanceof ApiError && error.status === 413
-								? 'Размер файла не должен превышать 100 МБ.'
-								: errorMessage(error);
-					}
-				}
+				onFilesChange(files);
+				queue.pruneReady(mediaIds);
+				refreshFailed = false;
+			} catch {
+				if (isActive() && !controller.signal.aborted) refreshFailed = true;
+			} finally {
+				refreshing = false;
+				if (!controller.signal.aborted) updateBusy();
 			}
-			if (added) message = added === 1 ? 'Файл прикреплён.' : `Прикреплено файлов: ${added}.`;
-		} finally {
-			uploadController = undefined;
-			busy = false;
-		}
+		});
+		return refreshChain;
+	}
+
+	function addFiles(files: File[]) {
+		if (locked || !isActive() || !files.length) return;
+		queue.add(files, forceAttachment);
 	}
 
 	function selectFiles(event: Event & { currentTarget: HTMLInputElement }) {
 		const selected = Array.from(event.currentTarget.files ?? []);
 		event.currentTarget.value = '';
-		void addFiles(selected);
+		addFiles(selected);
+	}
+
+	function capturePicker(element: HTMLInputElement) {
+		picker = element;
 	}
 
 	function dragOver(event: DragEvent) {
@@ -132,31 +149,67 @@
 	function dropFiles(event: DragEvent) {
 		event.preventDefault();
 		dragDepth = 0;
-		void addFiles(Array.from(event.dataTransfer?.files ?? []));
+		addFiles(Array.from(event.dataTransfer?.files ?? []));
 	}
 
-	async function detach(file: PostFile) {
-		if (!postId || locked || !isActive()) return;
-		busy = true;
-		detachingId = file.id;
+	function confirmDetach(file: PostFile, button: HTMLButtonElement) {
+		if (locked || uploading || refreshing || !isActive()) return;
+		detachError = '';
 		message = '';
+		detachTrigger = button;
+		confirmation = file;
+		updateBusy();
+	}
+
+	function openDialog(element: HTMLDialogElement) {
+		dialog = element;
+		element.showModal();
+		return () => {
+			if (element.open) element.close();
+		};
+	}
+
+	async function closeDialog() {
+		dialog.close();
+		confirmation = undefined;
+		updateBusy();
+		const button = detachTrigger;
+		detachTrigger = undefined;
+		await tick();
+		if (button?.isConnected) button.focus();
+		else picker?.focus();
+	}
+
+	async function detach(event: SubmitEvent) {
+		event.preventDefault();
+		const file = confirmation;
+		if (!file || !postId || detaching || !isActive()) return;
+		detaching = true;
 		detachError = '';
 		try {
-			await api.detachPostMedia(ownerId, postId, file.id);
-			if (!isActive()) return;
-			onFilesChange((previous) => previous.filter((item) => item.id !== file.id));
+			try {
+				await api.detachPostMedia(ownerId, postId, file.id, controller.signal);
+			} catch (error) {
+				if (!(error instanceof ApiError && error.status === 404)) throw error;
+			}
+			if (!isActive() || controller.signal.aborted) return;
+			onFilesChange(files.filter((item) => item.id !== file.id));
+			readyMedia.delete(file.id);
+			await reloadFiles();
+			if (!isActive() || controller.signal.aborted) return;
 			message = 'Файл откреплён.';
+			await closeDialog();
 		} catch (error) {
-			if (isActive()) detachError = errorMessage(error);
+			if (isActive() && !controller.signal.aborted) detachError = errorMessage(error);
 		} finally {
-			detachingId = undefined;
-			busy = false;
+			detaching = false;
 		}
 	}
 </script>
 
 <section class="attachments studio-panel" aria-labelledby="attachments-heading">
 	<h2 id="attachments-heading">Файлы</h2>
+	<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 	{#if !postId}
 		<p id="attachments-locked" class="locked-hint">
 			<Icon name="lock" size={16} />
@@ -164,16 +217,10 @@
 		</p>
 	{/if}
 	<fieldset disabled={locked} aria-describedby={!postId ? 'attachments-locked' : undefined}>
-		<div class="field file-type">
-			<label for="media-kind">Тип файла</label>
-			<select id="media-kind" bind:value={kind}>
-				{#each kinds as type (type)}
-					<option value={type}>{fileTypes[type].label}</option>
-				{/each}
-			</select>
-		</div>
 		<label
 			class={['dropzone', { dragging: dragDepth > 0 && !locked, locked }]}
+			role="group"
+			aria-label="Зона перетаскивания файлов"
 			ondragenter={(event) => {
 				if (event.dataTransfer?.types.includes('Files')) dragDepth++;
 			}}
@@ -182,12 +229,12 @@
 			ondrop={dropFiles}
 		>
 			<input
+				{@attach capturePicker}
 				class="sr-only"
 				type="file"
 				multiple
-				accept={fileTypes[kind].accept}
 				aria-label="Выбрать файлы"
-				aria-describedby="file-drop-hint file-size-limit"
+				aria-describedby="file-drop-hint file-size-limit filename-limit"
 				onchange={selectFiles}
 			/>
 			<Icon name="upload" size={23} />
@@ -195,80 +242,188 @@
 			<span id="file-drop-hint" class="drop-hint">или перетащить сюда</span>
 			<span id="file-size-limit" class="drop-limit">До 100 МБ на файл</span>
 		</label>
+		<label class="attachment-option">
+			<input type="checkbox" bind:checked={forceAttachment} />
+			Загружать аудио и видео как вложения
+		</label>
+		<p class="drop-limit" id="filename-limit">
+			Имена длиннее 200 символов сокращаются с сохранением расширения.
+		</p>
 	</fieldset>
 
-	{#if files.length || uploads.length}
-		<ul class="file-list" aria-label="Файлы поста">
+	{#if files.length}
+		<ul class="file-list" aria-label="Прикреплённые файлы">
 			{#each files as file (file.id)}
 				<li class="file-row">
-					<div class="thumbnail">
-						<Icon name="post" size={20} />
-						{#if file.thumbnailUrl && !failedThumbnails.has(file.id)}
+					<a
+						class="thumbnail"
+						href={file.url}
+						download={file.kind === 'attachment' ? file.filename : undefined}
+						target={file.kind === 'attachment' ? undefined : '_blank'}
+						rel="external noopener"
+						title={file.filename}
+						aria-label={file.kind === 'attachment'
+							? `Скачать ${file.filename}`
+							: `Открыть ${file.filename} в новой вкладке`}
+					>
+						<Icon
+							name={file.kind === 'attachment' ? attachmentIcon(file.filename) : file.kind}
+							size={22}
+						/>
+						{#if file.kind === 'image' && file.thumbnailUrl && !failedThumbnails.has(file.id)}
 							<img
 								src={file.thumbnailUrl}
-								alt=""
+								alt={file.filename}
 								loading="lazy"
 								onerror={() => failedThumbnails.add(file.id)}
 							/>
 						{/if}
-					</div>
+					</a>
 					<div class="file-details">
-						<p class="filename">{file.filename}</p>
-						<p class="file-meta">{fileTypes[file.kind].label} · {sizeLabel(file.sizeBytes)}</p>
+						<p class="filename" title={file.filename}>{file.filename}</p>
+						<p class="file-meta">{mediaLabels[file.kind]} · {sizeLabel(file.sizeBytes)}</p>
+						{#if readyMedia.has(file.id)}
+							<p class="transfer-label">Готово</p>
+						{/if}
 						<button
 							type="button"
 							class="file-action studio-link"
 							aria-label={`Открепить ${file.filename}`}
-							disabled={locked}
-							onclick={() => detach(file)}
-							>{detachingId === file.id ? 'Открепляем…' : 'Открепить'}</button
+							disabled={locked || uploading || refreshing}
+							onclick={(event) => confirmDetach(file, event.currentTarget)}>Открепить</button
 						>
 					</div>
 				</li>
 			{/each}
+		</ul>
+	{/if}
+	{#if uploads.length}
+		<ul class="file-list" aria-label="Очередь загрузки">
 			{#each uploads as item (item.id)}
-				<li class="file-row">
-					<div class="thumbnail"><Icon name="post" size={20} /></div>
+				<li class="file-row" tabindex="-1">
+					<span class="thumbnail">
+						<Icon
+							name={item.kind === 'attachment' ? attachmentIcon(item.filename) : item.kind}
+							size={22}
+						/>
+					</span>
 					<div class="file-details">
-						<p class="filename">{item.filename}</p>
-						<p class="file-meta">{fileTypes[item.kind].label} · {sizeLabel(item.sizeBytes)}</p>
-						{#if item.error}
-							<p class="field-error" role="alert">{item.error}</p>
+						<p class="filename" title={item.originalName}>{item.filename || item.originalName}</p>
+						<p class="file-meta">{mediaLabels[item.kind]} · {sizeLabel(item.sizeBytes)}</p>
+						{#if item.status === 'uploading'}
+							<div class="file-progress">
+								<progress max="1" value={item.progress} aria-label={`Загрузка ${item.filename}`}
+								></progress>
+								<span aria-hidden="true">{Math.floor(item.progress * 100)}%</span>
+							</div>
+						{/if}
+						<p class="transfer-label">
+							{item.status === 'uploading' && item.progress >= 1
+								? 'Обрабатывается'
+								: statuses[item.status]}
+							{#if item.error}<span class="field-error">{item.error}</span>{/if}
+						</p>
+						{#if item.status === 'queued' || item.status === 'uploading'}
 							<button
 								type="button"
 								class="file-action studio-link"
-								aria-label={`Убрать ${item.filename} из списка загрузок`}
-								onclick={() => removeUpload(item.id)}>Убрать</button
+								aria-label={`Отмена загрузки ${item.filename}`}
+								onclick={(event) => {
+									event.currentTarget.closest('li')?.focus();
+									queue.cancel(item.id);
+								}}>Отмена</button
 							>
-						{:else if item.progress === null}
-							<p class="transfer-label">В очереди</p>
-						{:else}
-							<progress max="1" value={item.progress} aria-label={`Загрузка ${item.filename}`}
-							></progress>
-							<p class="transfer-label">
-								{item.progress === 1
-									? 'Обработка файла…'
-									: `Загрузка · ${Math.floor(item.progress * 100)}%`}
-							</p>
+						{:else if item.status === 'failed' || item.status === 'canceled'}
+							<div class="file-actions">
+								{#if item.status === 'failed' && item.retryable}
+									<button
+										type="button"
+										class="file-action studio-link"
+										aria-label={`Повторить загрузку ${item.filename}`}
+										disabled={locked || retryAt > 0}
+										onclick={(event) => {
+											event.currentTarget.closest('li')?.focus();
+											queue.retry(item.id);
+										}}>Повторить</button
+									>
+								{/if}
+								<button
+									type="button"
+									class="file-action studio-link"
+									aria-label={`Убрать ${item.filename || item.originalName} из очереди`}
+									onclick={() => {
+										picker?.focus();
+										queue.dismiss(item.id);
+									}}>Убрать</button
+								>
+							</div>
 						{/if}
 					</div>
 				</li>
 			{/each}
 		</ul>
 	{/if}
-	{#if detachError}<p class="feedback error-feedback" role="alert">{detachError}</p>{/if}
+	{#if retryAt}
+		<p class="feedback" role="status">
+			Очередь приостановлена. Повторить можно после {new Date(retryAt).toLocaleTimeString('ru-RU')}.
+		</p>
+	{/if}
+	{#if refreshFailed}
+		<p class="feedback error-feedback" role="status">Не удалось обновить список файлов.</p>
+		<button
+			class="file-action studio-link"
+			type="button"
+			disabled={locked || refreshing}
+			onclick={() => void reloadFiles()}>Обновить список</button
+		>
+	{/if}
 	<p class="feedback" role="status">{message}</p>
 </section>
 
+{#if confirmation}
+	<dialog
+		{@attach openDialog}
+		aria-labelledby="detach-title"
+		aria-describedby="detach-detail"
+		oncancel={(event) => {
+			event.preventDefault();
+			if (!detaching) void closeDialog();
+		}}
+	>
+		<form aria-busy={detaching} onsubmit={detach}>
+			<h2 id="detach-title">Открепить файл?</h2>
+			<p id="detach-detail">
+				<strong>{confirmation.filename}</strong> будет удалён из поста.
+				{#if published}Читатели сразу потеряют доступ к файлу.{/if}
+			</p>
+			{#if detachError}<p class="feedback error-feedback" role="alert">{detachError}</p>{/if}
+			<div class="dialog-actions">
+				<!-- svelte-ignore a11y_autofocus (Focus the safe action when confirmation opens.) -->
+				<button
+					type="button"
+					class="button button-outline"
+					disabled={detaching}
+					onclick={closeDialog}
+					autofocus>Отмена</button
+				>
+				<button type="submit" class="button button-primary" disabled={detaching}
+					>{detaching ? 'Открепляем…' : 'Открепить'}</button
+				>
+			</div>
+		</form>
+	</dialog>
+{/if}
+
 <style>
-	.attachments {
+	.attachments,
+	fieldset {
 		min-width: 0;
 	}
 	h2 {
+		margin-block-end: 16px;
 		font-size: 19px;
 		font-weight: 800;
 		line-height: 1.4;
-		margin-block-end: 16px;
 	}
 	.locked-hint {
 		display: flex;
@@ -282,28 +437,6 @@
 	.locked-hint :global(svg) {
 		flex-shrink: 0;
 		margin-top: 2px;
-	}
-	fieldset {
-		min-width: 0;
-	}
-	.file-type {
-		margin-block-end: 14px;
-	}
-	select {
-		width: 100%;
-		min-height: 44px;
-		padding: 8px 11px;
-		border: 1px solid #aeb6ca;
-		border-radius: 9px;
-		background: var(--white);
-		color: var(--ink);
-		font-size: 14px;
-	}
-	select:disabled {
-		border-color: var(--line);
-		background: var(--surface);
-		color: var(--muted);
-		opacity: 1;
 	}
 	.dropzone {
 		display: grid;
@@ -335,14 +468,33 @@
 		font-size: 14px;
 		font-weight: 800;
 	}
-	.drop-hint {
-		color: var(--muted);
+	.drop-hint,
+	.attachment-option {
 		font-size: 13px;
+	}
+	.drop-hint,
+	.drop-limit {
+		color: var(--muted);
 	}
 	.drop-limit {
 		margin-block-start: 5px;
+		font-size: 12px;
+	}
+	.attachment-option {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-block-start: 8px;
+		min-height: 36px;
+	}
+	.attachment-option input {
+		width: 16px;
+		height: 16px;
+		flex: none;
+		accent-color: var(--blue);
+	}
+	fieldset:disabled .attachment-option {
 		color: var(--muted);
-		font-size: 11px;
 	}
 	.file-list {
 		margin-block-start: 16px;
@@ -350,12 +502,10 @@
 	.file-row {
 		display: grid;
 		grid-template-columns: 44px minmax(0, 1fr);
+		align-items: start;
 		gap: 10px;
 		padding-block: 12px 4px;
 		border-block-start: 1px solid var(--line);
-	}
-	.file-row:last-child {
-		padding-block-end: 0;
 	}
 	.thumbnail {
 		position: relative;
@@ -366,6 +516,10 @@
 		background: var(--surface);
 		color: var(--muted);
 	}
+	a.thumbnail:hover {
+		background: var(--blue-soft);
+		color: var(--blue-hover);
+	}
 	.thumbnail img {
 		position: absolute;
 		inset: 0;
@@ -374,13 +528,13 @@
 		border-radius: inherit;
 		object-fit: cover;
 	}
-	.file-details {
-		overflow-wrap: anywhere;
-	}
 	.filename {
+		overflow: hidden;
 		font-size: 13px;
 		font-weight: 800;
 		line-height: 1.5;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.file-meta,
 	.transfer-label {
@@ -388,6 +542,14 @@
 		color: var(--muted);
 		font-size: 12px;
 		font-variant-numeric: tabular-nums;
+	}
+	.transfer-label .field-error {
+		display: block;
+	}
+	.file-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 14px;
 	}
 	.file-action {
 		min-height: 44px;
@@ -398,11 +560,48 @@
 		display: block;
 		width: 100%;
 		height: 6px;
-		margin-block: 8px 4px;
 		accent-color: var(--blue);
+	}
+	.file-progress {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 8px;
+		margin-block-start: 6px;
+		font-size: 12px;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
 	}
 	.feedback {
 		margin-block-end: 0;
+	}
+	dialog {
+		inset: 0;
+		width: min(480px, calc(100% - 32px));
+		max-height: calc(100% - 32px);
+		margin: auto;
+		padding: 24px;
+		border: 1px solid var(--line);
+		border-radius: 16px;
+		background: var(--white);
+		color: var(--ink);
+		font-size: 15px;
+		line-height: 1.6;
+		overflow-wrap: anywhere;
+	}
+	dialog::backdrop {
+		background: #171a246e;
+	}
+	.dialog-actions {
+		display: flex;
+		justify-content: end;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-block-start: 20px;
+	}
+	.dialog-actions .button {
+		min-height: 44px;
+		padding: 8px 16px;
 	}
 	@media (max-width: 520px) {
 		.attachments.studio-panel {

@@ -19,8 +19,8 @@ const reader: User = {
 const publishedAt = '2026-11-15T10:00:00Z';
 const files: PostFile[] = [
 	{ kind: 'image', filename: 'Эскиз.webp', contentType: 'image/webp' },
-	{ kind: 'audio', filename: 'Запись.mp3', contentType: 'audio/mpeg' },
-	{ kind: 'video', filename: 'Процесс.mp4', contentType: 'video/mp4' },
+	{ kind: 'audio', filename: 'Запись.wav', contentType: 'audio/wave' },
+	{ kind: 'video', filename: 'Процесс.webm', contentType: 'video/webm' },
 	{ kind: 'attachment', filename: 'Материалы.zip', contentType: 'application/octet-stream' }
 ].map(({ kind, filename, contentType }, index) => ({
 	id: String(index + 1),
@@ -117,11 +117,28 @@ test('guest can read a public post and can return to the discussion after login'
 test('reader can view media, toggle a like, page comments and delete only their own', async ({
 	page
 }) => {
-	await mockReader(page, reader, post);
+	const secondImage: PostFile = {
+		...files[0],
+		id: '6',
+		filename: 'Деталь.webp',
+		url: '/api/v1/media/6/original',
+		thumbnailUrl: '/api/v1/media/6/thumbnail'
+	};
+	await mockReader(page, reader, { ...post, media: [...files, secondImage] });
 	await page.route('**/api/v1/media/*/*', (route) => {
-		if (route.request().url().endsWith('thumbnail'))
-			return route.fulfill({ path: 'static/artwork/garden.webp' });
-		return route.fulfill({ status: 204 });
+		const url = new URL(route.request().url());
+		if (url.pathname === files[1].url)
+			return route.fulfill({
+				path: 'src/routes/posts/fixtures/preview.wav',
+				contentType: 'audio/wav'
+			});
+		if (url.pathname === files[2].url)
+			return route.fulfill({
+				path: 'src/routes/posts/fixtures/preview.webm',
+				contentType: 'video/webm'
+			});
+		if (url.pathname !== files[3].url) return route.fulfill({ path: 'static/artwork/garden.webp' });
+		return route.fulfill({ body: 'test attachment', contentType: 'application/octet-stream' });
 	});
 	await page.route('**/api/v1/auth/csrf', (route) =>
 		route.fulfill({ json: { token: 'test-csrf' } })
@@ -174,8 +191,39 @@ test('reader can view media, toggle a like, page comments and delete only their 
 
 	await page.goto(path);
 	await expect(page.getByRole('img', { name: 'Эскиз.webp' })).toBeVisible();
-	await expect(page.locator('audio[controls]')).toHaveAttribute('src', files[1].url);
-	await expect(page.locator('video[controls]')).toHaveAttribute('src', files[2].url);
+	const thumbnail = page.getByRole('button', { name: 'Открыть Эскиз.webp' });
+	await thumbnail.focus();
+	await page.keyboard.press('Enter');
+	const lightbox = page.getByRole('dialog', { name: 'Просмотр изображения' });
+	await expect(lightbox.getByRole('img', { name: 'Эскиз.webp' })).toHaveAttribute(
+		'src',
+		files[0].url
+	);
+	await expect(lightbox.getByRole('button', { name: 'Закрыть просмотр' })).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(lightbox.getByRole('link', { name: 'Скачать' })).toBeFocused();
+	await page.keyboard.press('ArrowRight');
+	await expect(lightbox.getByRole('img', { name: secondImage.filename })).toHaveAttribute(
+		'src',
+		secondImage.url
+	);
+	await page.keyboard.press('Escape');
+	await expect(lightbox).toBeHidden();
+	await expect(thumbnail).toBeFocused();
+	await thumbnail.click();
+	await page.mouse.click(5, 5);
+	await expect(lightbox).toBeHidden();
+	await expect(thumbnail).toBeFocused();
+	const audio = page.locator('audio[controls]');
+	const video = page.locator('video[controls]');
+	await expect(audio).toHaveAttribute('src', files[1].url);
+	await expect(audio).toHaveAttribute('preload', 'metadata');
+	await expect(video).toHaveAttribute('src', files[2].url);
+	await expect(video).toHaveAttribute('playsinline', '');
+	await audio.evaluate((element: HTMLAudioElement) => element.play());
+	await video.evaluate((element: HTMLVideoElement) => element.play());
+	await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
+	await video.evaluate((element: HTMLVideoElement) => element.pause());
 	const download = page.getByRole('link', { name: /Скачать Материалы.zip/ });
 	await expect(download).toHaveAttribute('href', files[3].url);
 	await expect(download).toHaveAttribute('download', files[3].filename);
@@ -211,4 +259,54 @@ test('reader can view media, toggle a like, page comments and delete only their 
 	await expect(page.getByRole('heading', { name: 'Нужен уровень «Оранжерея»' })).toBeVisible();
 	await expect(page.getByText('Более ранний отклик')).toHaveCount(0);
 	await expect(page.locator('main video, main audio, main [download]')).toHaveCount(0);
+});
+
+test('a media 403 removes the media and reloads the post with current access', async ({ page }) => {
+	await mockReader(page, null, post);
+	const methods: string[] = [];
+	let postReads = 0;
+	await page.route(`**${apiPath}`, (route) => {
+		postReads++;
+		return route.fulfill({
+			json: {
+				post:
+					postReads === 1
+						? { ...post, media: [files[0]] }
+						: { ...post, canRead: false, bodyHtml: undefined, media: undefined }
+			}
+		});
+	});
+	await page.route('**/api/v1/media/1/thumbnail', (route) => {
+		methods.push(route.request().method());
+		return route.fulfill({ status: 403 });
+	});
+	await page.goto(path);
+	await expect(page.getByText('Доступ закончился')).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Медиа поста' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Нужен уровень «Оранжерея»' })).toBeVisible();
+	await expect(page.getByText('Секретные материалы', { exact: false })).toHaveCount(0);
+	expect(postReads).toBe(2);
+	expect(methods).toEqual(['GET', 'HEAD']);
+});
+
+test('detached media disappears and undecodable media offers a direct download', async ({
+	page
+}) => {
+	await mockReader(page, null, { ...post, media: files.slice(0, 2) });
+	await page.route('**/api/v1/media/1/thumbnail', (route) => route.fulfill({ status: 404 }));
+	await page.route('**/api/v1/media/2/original', (route) =>
+		route.fulfill({ contentType: 'audio/wav', body: 'undecodable audio' })
+	);
+	const missingMediaCheck = page.waitForResponse(
+		(response) => response.request().method() === 'HEAD' && response.status() === 404
+	);
+	await page.goto(path);
+	await missingMediaCheck;
+	await expect(page.getByRole('list', { name: 'Галерея изображений' })).toHaveCount(0);
+	await expect(page.getByText('Не удалось воспроизвести в браузере')).toBeVisible();
+	await expect(page.getByRole('link', { name: `Скачать ${files[1].filename}` })).toHaveAttribute(
+		'href',
+		files[1].url
+	);
+	await expect(page.getByText('Секретные материалы', { exact: false })).toBeVisible();
 });

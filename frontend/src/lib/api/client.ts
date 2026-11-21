@@ -33,7 +33,8 @@ export class ApiError extends Error {
 	constructor(
 		public code: string,
 		public status = 0,
-		public retryAfter = 0
+		public retryAfter = 0,
+		public serverMessage?: string
 	) {
 		super(code);
 	}
@@ -87,6 +88,21 @@ function upload(
 	});
 }
 
+let pendingUploadCsrf: Promise<Result<'csrf', 200>> | undefined;
+
+function uploadCsrf(fetcher: typeof fetch) {
+	// Concurrent uploads must share the token when the server issues a new cookie.
+	return (pendingUploadCsrf ??= request<Result<'csrf', 200>>('/auth/csrf', { fetcher }).finally(
+		() => (pendingUploadCsrf = undefined)
+	));
+}
+
+function retryAfterSeconds(header: string | null) {
+	if (!header) return 0;
+	if (/^\d+$/.test(header)) return Number(header);
+	return Math.max(0, Math.ceil((Date.parse(header) - Date.now()) / 1000)) || 0;
+}
+
 async function request<T>(
 	path: string,
 	{
@@ -98,11 +114,14 @@ async function request<T>(
 		onUploadProgress
 	}: RequestOptions = {}
 ): Promise<T> {
+	signal?.throwIfAborted();
 	const headers = new Headers({ Accept: 'application/json' });
 	if (expectedUserId != null) headers.set('X-Expected-User-ID', expectedUserId);
 	const rawBody = body instanceof Blob ? body : undefined;
 	if (method !== 'GET') {
-		const csrf = await request<Result<'csrf', 200>>('/auth/csrf', { fetcher });
+		const csrf = onUploadProgress
+			? await uploadCsrf(fetcher)
+			: await request<Result<'csrf', 200>>('/auth/csrf', { fetcher, signal });
 		headers.set('X-CSRF-Token', csrf.token);
 		if (body !== undefined) {
 			headers.set(
@@ -141,7 +160,12 @@ async function request<T>(
 		) {
 			window.dispatchEvent(new CustomEvent(studioAccountFailure, { detail: expectedUserId }));
 		}
-		throw new ApiError(code, response.status, Number(response.headers.get('Retry-After')) || 0);
+		throw new ApiError(
+			code,
+			response.status,
+			retryAfterSeconds(response.headers.get('Retry-After')),
+			payload?.error?.message
+		);
 	}
 	try {
 		return await response.json();
@@ -235,10 +259,11 @@ export const api = {
 			fetcher
 		});
 	},
-	ownPost: (expectedUserId: string, id: string, fetcher?: typeof fetch) =>
+	ownPost: (expectedUserId: string, id: string, fetcher?: typeof fetch, signal?: AbortSignal) =>
 		request<Result<'ownPost', 200>>(`/me/posts/${encodeURIComponent(id)}`, {
 			expectedUserId,
-			fetcher
+			fetcher,
+			signal
 		}),
 	createPost: (expectedUserId: string, input: PostInput) =>
 		request<Result<'createPost', 201>>('/me/posts', { expectedUserId, body: input }),
@@ -261,20 +286,29 @@ export const api = {
 	uploadPostMedia: (
 		expectedUserId: string,
 		id: string,
-		kind: PostFile['kind'],
+		{ kind, filename }: operations['uploadPostMedia']['parameters']['query'],
 		file: File,
 		onUploadProgress: (fraction: number) => void,
 		signal: AbortSignal
 	) =>
 		request<Result<'uploadPostMedia', 201>>(
-			`/me/posts/${encodeURIComponent(id)}/media?${new URLSearchParams({ kind, filename: file.name })}`,
+			`/me/posts/${encodeURIComponent(id)}/media?kind=${encodeURIComponent(kind)}&filename=${encodeURIComponent(filename)}`,
 			{ expectedUserId, body: file, onUploadProgress, signal }
 		),
-	detachPostMedia: (expectedUserId: string, id: string, mediaId: string) =>
+	detachPostMedia: (expectedUserId: string, id: string, mediaId: string, signal?: AbortSignal) =>
 		request<Result<'detachPostMedia', 200>>(
 			`/me/posts/${encodeURIComponent(id)}/media/${encodeURIComponent(mediaId)}`,
-			{ expectedUserId, method: 'DELETE' }
+			{ expectedUserId, method: 'DELETE', signal }
 		),
+	headPostMedia: async (url: string, signal: AbortSignal) => {
+		const response = await fetch(url, {
+			method: 'HEAD',
+			credentials: 'same-origin',
+			cache: 'no-store',
+			signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
+		});
+		return response.status;
+	},
 	deletePost: (expectedUserId: string, id: string) =>
 		request<Result<'deletePost', 200>>(`/me/posts/${encodeURIComponent(id)}`, {
 			expectedUserId,
@@ -360,6 +394,7 @@ export function errorMessage(error: unknown): string {
 		file_too_large: 'Размер файла не должен превышать 100 МБ.',
 		invalid_file: 'Проверьте формат файла или загрузите его с типом «Вложение».',
 		storage_unavailable: 'Хранилище временно недоступно. Попробуйте позже.',
+		forbidden: 'Недостаточно прав.',
 		csrf: 'Не удалось проверить запрос. Обновите страницу и повторите попытку.',
 		network: 'Нет связи с сервером. Проверьте подключение и попробуйте ещё раз.'
 	};
