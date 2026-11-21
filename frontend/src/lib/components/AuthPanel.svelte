@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, errorMessage, type User } from '#lib/api/client.js';
 	import { emailError, passwordError } from '#lib/validation.js';
@@ -11,11 +12,13 @@
 	let {
 		mode,
 		returnAuthor,
-		returnPost
+		returnPost,
+		returnReader
 	}: {
 		mode: 'login' | 'verify' | 'forgot' | 'reset';
 		returnAuthor?: string;
 		returnPost?: string;
+		returnReader?: ResolvedPathname;
 	} = $props();
 	let email = $state('');
 	let password = $state('');
@@ -98,6 +101,10 @@
 		try {
 			if (mode === 'login') {
 				session.setUser((await api.login({ email: email.trim(), password })).user);
+				if (returnReader) {
+					// The login route validates this return path against its reader route allowlist.
+					await goto(returnReader, { replaceState: true });
+				}
 			} else if (mode === 'verify') {
 				confirmedUser = (await api.verify(token)).user;
 				session.setUser(confirmedUser);

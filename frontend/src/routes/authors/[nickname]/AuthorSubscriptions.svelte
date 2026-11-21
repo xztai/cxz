@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import { subscribeHref } from '#lib/reader/requests.js';
 	import {
 		api,
 		ApiError,
@@ -19,7 +21,6 @@
 	let availableTiers = $derived(tiers.toSorted((a, b) => b.position - a.position));
 	let selected = $state<Tier | null>(null);
 	let checking = $state(false);
-	let paymentsEnabled = $state<boolean | null>(null);
 	let current = $state.raw<Subscription | null>(null);
 	let message = $state('');
 	let retry = $state(0);
@@ -28,13 +29,13 @@
 		if (window.location.hash === '#author-tiers-heading') heading.focus();
 	}
 
-	$effect(() => {
+	function checkSubscription() {
 		const authorId = profile.id;
 		const userId = viewerId;
 		const needsCheck = !!userId && userId !== authorId;
-		void retry;
+		void retry; // The recovery button reattaches the subscription check.
+		selected = null;
 		current = null;
-		paymentsEnabled = null;
 		message = '';
 		checking = needsCheck;
 		if (!needsCheck) return;
@@ -42,7 +43,7 @@
 		const controller = new AbortController();
 		void loadSubscription(authorId, controller.signal);
 		return () => controller.abort();
-	});
+	}
 
 	async function loadSubscription(authorId: string, signal: AbortSignal) {
 		try {
@@ -50,7 +51,7 @@
 			while (!signal.aborted) {
 				const result = await api.subscriptions(offset, signal);
 				if (signal.aborted) return;
-				paymentsEnabled = result.paymentsEnabled;
+				session.readerPaymentsEnabled = result.paymentsEnabled;
 				const subscription = result.subscriptions.find((item) => item.authorId === authorId);
 				if (subscription) {
 					if (subscription.active) current = subscription;
@@ -69,11 +70,13 @@
 	}
 </script>
 
-<section aria-labelledby="author-tiers-heading">
+<section aria-labelledby="author-tiers-heading" {@attach checkSubscription}>
 	<h2 id="author-tiers-heading" tabindex="-1" {@attach focusTiers}>Уровни подписки</h2>
 	{#if current && availableTiers.some((tier) => tier.id !== current?.tierId)}
 		<p id="active-subscription-note" class="subscription-note">
-			У вас уже есть действующая подписка на этого автора.
+			Подписка уже оплачена. Сменить уровень можно в <a href={resolve('/(reader)/subscriptions')}
+				>управлении подписками</a
+			>.
 		</p>
 	{/if}
 	{#if current && !availableTiers.some((tier) => tier.id === current?.tierId)}
@@ -95,15 +98,24 @@
 						</div>
 					{:else if !isOwner}
 						<div class="tier-footer">
-							<button
-								class="button button-outline subscribe"
-								type="button"
-								disabled={!!current}
-								aria-describedby={current ? 'active-subscription-note' : undefined}
-								onclick={() => (selected = tier)}
-							>
-								Подписаться<span class="sr-only"> на уровень «{tier.name}»</span>
-							</button>
+							{#if session.ready && !session.user}
+								<a
+									class="button button-outline subscribe"
+									href={subscribeHref(profile.nickname, tier.id)}
+								>
+									Подписаться<span class="sr-only"> на уровень «{tier.name}»</span>
+								</a>
+							{:else}
+								<button
+									class="button button-outline subscribe"
+									type="button"
+									disabled={!!current}
+									aria-describedby={current ? 'active-subscription-note' : undefined}
+									onclick={() => (selected = tier)}
+								>
+									Подписаться<span class="sr-only"> на уровень «{tier.name}»</span>
+								</button>
+							{/if}
 						</div>
 					{/if}
 				</li>
@@ -120,12 +132,11 @@
 
 {#if selected}
 	<SubscribeDialog
-		{profile}
-		tiers={availableTiers}
-		initialTier={selected}
-		{current}
+		nickname={profile.nickname}
+		initialAuthor={{ profile, tiers: availableTiers }}
+		initialTierId={selected.id}
+		current={!!current}
 		{checking}
-		{paymentsEnabled}
 		onClose={() => (selected = null)}
 	/>
 {/if}

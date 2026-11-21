@@ -1,0 +1,63 @@
+.reader-page {
+	max-width: 1000px;
+	padding-top: 32px;
+}
+.reader-page.reader-narrow {
+	max-width: 760px;
+}
+.reader-page h1 {
+	font-size: 2.125rem;
+	margin: 24px 0 20px;
+}
+.reader-panel {
+	padding: 20px;
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	overflow-wrap: anywhere;
+}
+.reader-list {
+	display: grid;
+	gap: 12px;
+}
+.reader-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.reader-actions .button {
+	min-height: 44px;
+	padding: 8px 16px;
+}
+.reader-link {
+	color: var(--blue-hover);
+	font-weight: 700;
+	text-decoration: underline;
+}
+.reader-muted {
+	color: var(--muted);
+}
+.reader-pagination {
+	margin-top: 16px;
+}
+.reader-amount {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.reader-empty {
+	background: var(--surface);
+}
+.reader-empty p {
+	margin-bottom: 12px;
+}
+@media (max-width: 640px) {
+	.reader-page {
+		padding-top: 18px;
+	}
+	.reader-page h1 {
+		font-size: 1.75rem;
+	}
+	.reader-panel {
+		padding: 16px;
+	}
+}

@@ -1,5 +1,6 @@
 import { createContext, onDestroy } from 'svelte';
-import { api, type User } from '#lib/api/client.js';
+import { SvelteMap } from 'svelte/reactivity';
+import { api, type PaymentHistory, type User } from '#lib/api/client.js';
 
 type Verification = {
 	email: string;
@@ -13,6 +14,12 @@ export class Session {
 	ready = $state(false);
 	verification = $state.raw<Verification | null>(null);
 	verified = $state(false);
+	readerPaymentsEnabled = $state<boolean>();
+	// Session-scoped metadata lets links in payment history keep ordinary navigation.
+	readerPaymentHistory = new SvelteMap<
+		string,
+		Pick<PaymentHistory, 'nickname' | 'displayName' | 'tierName'>
+	>();
 	studioStatus = $state<'ready' | 'pending' | 'retry'>('ready');
 	#revision = 0;
 	#studioRevision = 0;
@@ -93,6 +100,7 @@ export class Session {
 		const recovery = this.#studioRecovery;
 		this.#studioRecovery = undefined;
 		if (changed) {
+			this.resetReaderCache();
 			this.#lastStudioRecoveryOwner = undefined;
 		} else if (recovery) {
 			// A repeated rejection with the same verified account should offer a manual retry.
@@ -103,6 +111,11 @@ export class Session {
 			this.#lastStudioRecoveryOwner = recovery.ownerId;
 		}
 		if (reloadStudio || recovery) void this.#reloadStudio();
+	}
+
+	resetReaderCache() {
+		this.readerPaymentsEnabled = undefined;
+		this.readerPaymentHistory.clear();
 	}
 
 	async #reloadStudio() {

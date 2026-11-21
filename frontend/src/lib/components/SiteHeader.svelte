@@ -29,7 +29,10 @@
 		<nav aria-label="Основная навигация">
 			<a class="how-link" href={resolve('/#how-it-works')}>Как это работает</a>
 			<a href={resolve('/authors')}>Найти авторов</a>
-			{#if session.user}<a href={resolve('/studio')}>Студия</a>{/if}
+			{#if session.user}
+				<a href={resolve('/(reader)/feed')}>Лента</a>
+				<a href={resolve('/studio')}>Студия</a>
+			{/if}
 		</nav>
 		<div class="account-menu">
 			{#if session.user}
@@ -108,6 +111,7 @@
 			font-size: 29px;
 		}
 		nav {
+			flex-wrap: wrap;
 			margin-left: auto;
 			gap: 12px;
 			font-size: 12px;

@@ -16,6 +16,8 @@ export type Comment = components['schemas']['Comment'];
 export type InteractionSummary = components['schemas']['InteractionSummary'];
 export type Subscription = components['schemas']['Subscription'];
 export type Payment = components['schemas']['Payment'];
+export type PaymentHistory = components['schemas']['PaymentHistory'];
+export type FeedPost = components['schemas']['FeedPost'];
 export type OwnPostStatus = Required<
 	NonNullable<operations['ownPosts']['parameters']['query']>
 >['status'];
@@ -357,13 +359,46 @@ export const api = {
 			`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
 			{ method: 'DELETE', signal }
 		),
+	feed: (cursor: string | null, signal: AbortSignal) =>
+		request<Result<'feed', 200>>(
+			cursor === null ? '/me/feed' : `/me/feed?${new URLSearchParams({ cursor })}`,
+			{ signal }
+		),
+	payments: (offset: number, signal: AbortSignal) =>
+		request<Result<'payments', 200>>(
+			`/me/payments?${new URLSearchParams({ offset: String(offset) })}`,
+			{ signal }
+		),
 	subscriptions: (offset: number, signal?: AbortSignal) =>
 		request<Result<'subscriptions', 200>>(
 			`/me/subscriptions?${new URLSearchParams({ offset: String(offset) })}`,
 			{ signal }
 		),
-	checkout: (body: operations['checkout']['requestBody']['content']['application/json']) =>
-		request<Result<'checkout', 202>>('/billing/checkout', { body }),
+	cancelSubscription: (id: string, signal: AbortSignal) =>
+		request<Result<'cancelSubscription', 200>>(
+			`/me/subscriptions/${encodeURIComponent(id)}/cancel`,
+			{
+				method: 'POST',
+				signal
+			}
+		),
+	changeSubscriptionTier: (
+		id: string,
+		body: operations['changeSubscriptionTier']['requestBody']['content']['application/json'],
+		signal: AbortSignal
+	) =>
+		request<Result<'changeSubscriptionTier', 200>>(
+			`/me/subscriptions/${encodeURIComponent(id)}/tier`,
+			{
+				method: 'PUT',
+				body,
+				signal
+			}
+		),
+	checkout: (
+		body: operations['checkout']['requestBody']['content']['application/json'],
+		signal?: AbortSignal
+	) => request<Result<'checkout', 202>>('/billing/checkout', { body, signal }),
 	payment: (id: string, signal?: AbortSignal) =>
 		request<Result<'payment', 200>>(`/me/payments/${encodeURIComponent(id)}`, { signal })
 };

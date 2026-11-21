@@ -140,6 +140,14 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 		expect(route.request().headers()['x-csrf-token']).toBe('test-csrf');
 		checkoutRequests.push(route.request().postDataJSON());
 		if (checkoutRequests.length === 1) {
+			await page.route(`**/api/v1${routePath}`, (profileRoute) =>
+				profileRoute.fulfill({
+					json: {
+						profile,
+						tiers: tiers.map((tier) => (tier.id === '1' ? { ...tier, priceKopecks: 25550 } : tier))
+					}
+				})
+			);
 			return route.fulfill({ status: 409, json: { error: { code: 'price_changed' } } });
 		}
 		return route.fulfill({ status: 202, json: { payment } });
@@ -147,12 +155,15 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
 		route.fulfill({ json: { payment: currentPayment } })
 	);
+	await page.route('**/api/v1/me/payments?*', (route) =>
+		route.fulfill({ json: { payments: [], hasMore: false } })
+	);
 
 	await page.goto(routePath);
 	const open = page.getByRole('button', { name: /Подписаться на уровень «Семена»/ });
 	await open.click();
 	const dialog = page.getByRole('dialog', { name: 'Оформить подписку' });
-	await expect(dialog.getByLabel('Уровень подписки')).toHaveValue('1');
+	await expect(dialog.getByRole('radio', { name: /Семена/ })).toBeChecked();
 	await expect(dialog.getByRole('checkbox')).not.toBeChecked();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
@@ -160,34 +171,31 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 	await open.click();
 	await dialog.getByRole('button', { name: 'Перейти к оплате' }).click();
 	await expect(dialog.getByRole('alert')).toContainText('Цена изменилась');
-	await dialog.getByLabel('Уровень подписки').selectOption('2');
-	await expect(dialog.locator('output')).toHaveText('450,5 ₽');
+	await expect(dialog.getByRole('alert')).toContainText(/255,50\s*₽/);
+	await dialog.getByRole('radio', { name: /Оранжерея/ }).check();
+	await expect(dialog.locator('output')).toHaveText(/450,50\s*₽/);
 	await dialog.getByRole('checkbox').check();
 	await dialog.getByRole('button', { name: 'Перейти к оплате' }).click();
-	await expect(page).toHaveURL(`/account/payments/${payment.id}`);
+	await expect(page).toHaveURL(`/payments/${payment.id}`);
 	await expect(page.getByText('Готовим ссылку на оплату')).toBeVisible();
 	currentPayment = {
 		...payment,
 		status: 'pending',
 		confirmationUrl: 'https://yoomoney.ru/checkout'
 	};
-	await page.getByRole('button', { name: 'Проверить статус' }).click();
 	await expect(page.getByRole('link', { name: 'Продолжить оплату' })).toHaveAttribute(
 		'href',
 		currentPayment.confirmationUrl
 	);
 	currentPayment = { ...payment, status: 'succeeded' };
-	await page.getByRole('button', { name: 'Проверить статус' }).click();
-	await expect(page.getByText('Подписка оплачена')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Оплачено' })).toBeVisible();
 	expect(checkoutRequests).toEqual([
 		{ tierId: '1', priceKopecks: 20000, autoRenew: false },
 		{ tierId: '2', priceKopecks: 45050, autoRenew: true }
 	]);
 });
 
-test('a guest can return to the author after signing in from the subscription dialog', async ({
-	page
-}) => {
+test('a guest returns to checkout with the chosen tier after signing in', async ({ page }) => {
 	await mockProfile(page, null);
 	await page.route('**/api/v1/auth/csrf', (route) =>
 		route.fulfill({ json: { token: 'test-csrf' } })
@@ -198,12 +206,11 @@ test('a guest can return to the author after signing in from the subscription di
 	);
 
 	await page.goto(routePath);
-	await page.getByRole('button', { name: /Подписаться на уровень «Семена»/ }).click();
-	await page.getByRole('link', { name: 'Войти для оплаты' }).click();
+	await page.getByRole('link', { name: /Подписаться на уровень «Семена»/ }).click();
+	await expect(page).toHaveURL(/login\?next=/);
 	await page.getByLabel('Email').fill(viewer.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('test-password');
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await page.getByRole('link', { name: 'Вернуться к автору' }).click();
-	await expect(page).toHaveURL(routePath);
-	await expect(page.getByRole('heading', { name: profile.displayName })).toBeVisible();
+	await expect(page).toHaveURL(`${routePath}/subscribe?tier=1`);
+	await expect(page.getByRole('radio', { name: /Семена/ })).toBeChecked();
 });

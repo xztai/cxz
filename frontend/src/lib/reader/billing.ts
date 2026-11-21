@@ -1,0 +1,94 @@
+import { ApiError, errorMessage, type Payment, type Tier } from '#lib/api/client.js';
+import { formatMoney } from './format.js';
+
+export const minimumPrice = 100;
+export const minimumPriceNote = 'Минимальный платёж 1 ₽, этот уровень нельзя оформить';
+export const paymentsUnavailable = 'Оплата временно недоступна';
+
+// Sources: billing/service.go and migrations/00006_billing.sql. The provider's
+// detailed decline reason is not exposed. finishFailure uses «Оплата не прошла».
+const failureReasons = new Map([
+	['payment_canceled', 'Оплата не прошла.'],
+	['provider_rejected', 'Оплата не прошла.'],
+	['renewal_stopped', 'Автопродление отключено.'],
+	['provider_unavailable', 'Не удалось проверить оплату.'],
+	['provider_mismatch', 'Не удалось проверить оплату.'],
+	['unexpected_status', 'Не удалось проверить оплату.'],
+	['unknown_result', 'Не удалось проверить оплату.']
+]);
+
+const stoppedReasons = new Map([
+	['canceled', 'Вы отменили автопродление.'],
+	['tier_archived', 'Уровень подписки архивирован.'],
+	['account_blocked', 'Аккаунт недоступен.'],
+	['payment_canceled', 'Оплата не прошла. Автопродление отключено.'],
+	['provider_rejected', 'Оплата не прошла. Автопродление отключено.']
+]);
+
+export function failureLabel(code: string) {
+	return failureReasons.get(code) ?? 'Оплата не прошла.';
+}
+
+export function stoppedLabel(code: string) {
+	return code ? (stoppedReasons.get(code) ?? 'Автопродление отключено.') : '';
+}
+
+const billingErrors = new Map([
+	['checkout_terms_conflict', 'Есть незавершённый платёж с другими условиями.'],
+	['subscription_active', 'Подписка уже оплачена. Сменить уровень можно в управлении подписками.'],
+	['own_subscription', 'Нельзя подписаться на себя.'],
+	['subscription_inactive', 'Смена уровня доступна для оплаченной подписки с автопродлением.'],
+	['payment_in_progress', 'Дождитесь завершения текущей оплаты.'],
+	['tier_unavailable', 'Уровень недоступен.'],
+	['forbidden', 'Аккаунт недоступен.'],
+	['payments_disabled', paymentsUnavailable]
+]);
+
+export function billingError(error: unknown) {
+	return error instanceof ApiError
+		? (billingErrors.get(error.code) ?? errorMessage(error))
+		: errorMessage(error);
+}
+
+export function sortTiers(tiers: Tier[]) {
+	return tiers.toSorted((a, b) => b.position - a.position);
+}
+
+export function selectableTier(tier: Tier | undefined) {
+	return tier && !tier.archived && tier.priceKopecks >= minimumPrice ? tier : undefined;
+}
+
+export function priceChanged(tier: Tier | undefined) {
+	const available = selectableTier(tier);
+	return available
+		? `Цена изменилась, теперь ${formatMoney(available.priceKopecks)}. Продолжить?`
+		: 'Цена изменилась. Этот уровень нельзя оформить.';
+}
+
+export function priceError(error: unknown) {
+	if (error instanceof ApiError) {
+		if (error.status === 409 && error.code === 'price_changed') return 'changed';
+		if (error.status === 422 && error.code === 'invalid_price') return 'invalid';
+	}
+	return null;
+}
+
+export function confirmationLink(raw: string) {
+	// Match the backend's safeConfirmation allowlist. Accept only absolute HTTPS
+	// URLs without credentials or custom ports.
+	if (!/^https:\/\/(?:yookassa\.ru|yoomoney\.ru)(?:[/?#]|$)/i.test(raw) || /[\\\s]/.test(raw))
+		return null;
+	try {
+		const url = new URL(raw);
+		return url.href;
+	} catch {
+		return null;
+	}
+}
+
+export function checkoutResult(payment: Payment, submittedPrice: number) {
+	const link = confirmationLink(payment.confirmationUrl);
+	if (payment.amountKopecks !== submittedPrice) return { kind: 'open', link } as const;
+	if (!payment.confirmationUrl && payment.status !== 'pending') return { kind: 'status' } as const;
+	return link ? ({ kind: 'redirect', link } as const) : ({ kind: 'invalid-url' } as const);
+}

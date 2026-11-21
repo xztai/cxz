@@ -1,203 +1,361 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { onDestroy, onMount } from 'svelte';
+	import { api, ApiError, type Profile, type Tier } from '#lib/api/client.js';
+	import ReaderDialog from '#lib/reader/ReaderDialog.svelte';
+	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
+	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
+	import TestStore from '#lib/reader/TestStore.svelte';
+	import PaymentsUnavailable from '#lib/reader/PaymentsUnavailable.svelte';
+	import TierPicker from '#lib/reader/TierPicker.svelte';
 	import {
-		api,
-		ApiError,
-		errorMessage,
-		type Profile,
-		type Subscription,
-		type Tier
-	} from '#lib/api/client.js';
+		billingError,
+		checkoutResult,
+		priceChanged,
+		priceError,
+		selectableTier,
+		sortTiers
+	} from '#lib/reader/billing.js';
+	import { formatMoney } from '#lib/reader/format.js';
+	import {
+		handleUnauthorized,
+		readerLogin,
+		requestIssue,
+		subscribeHref,
+		type RequestIssue
+	} from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
-	import { formatRubles } from '#lib/studio/format.js';
 
 	let {
-		profile,
-		tiers,
-		initialTier,
-		current,
-		checking,
-		paymentsEnabled,
+		nickname,
+		initialTierId,
+		initialAuthor,
+		current = false,
+		checking = false,
 		onClose
 	}: {
-		profile: Profile;
-		tiers: Tier[];
-		initialTier: Tier;
-		current: Subscription | null;
-		checking: boolean;
-		paymentsEnabled: boolean | null;
+		nickname: string;
+		initialTierId?: string;
+		initialAuthor?: { profile: Profile; tiers: Tier[] };
+		current?: boolean;
+		checking?: boolean;
 		onClose: () => void;
 	} = $props();
+
 	const session = getSession();
+	const lifetime = new AbortController();
+	let author = $state.raw<{ profile: Profile; tiers: Tier[] }>();
+	let tiers = $derived(sortTiers(author?.tiers ?? []));
 	let selectedId = $state<string>();
+	let rejected = $state<string>();
+	let selected = $derived(selectableTier(tiers.find((item) => item.id === selectedId)));
 	let autoRenew = $state(false);
-	let pending = $state(false);
-	let message = $state('');
-	let dialog: HTMLDialogElement;
-	let tier = $derived(tiers.find((option) => option.id === selectedId) ?? initialTier);
-	let owner = $derived(session.user?.id === profile.id);
-	let blocked = $derived.by(() => {
-		if (owner) return 'Вы смотрите свой профиль.';
-		if (current) return 'У вас уже есть действующая подписка на этого автора.';
-		if (paymentsEnabled === false) return 'Оплата пока недоступна.';
-		if (tier.priceKopecks < 100) return 'Минимальная сумма оплаты — 1 ₽.';
-		return '';
+	let sending = $state(false);
+	let loading = $state(true);
+	let needsAuthor = $state(true);
+	let issue = $state.raw<RequestIssue | null>(null);
+	let waiting = $state(false);
+	let priceToRefresh = $state<string>();
+	let activeSubscription = $state(false);
+	let termsConflict = $state(false);
+	let openPayment = $state.raw<{ id: string; amount: number; link: string | null }>();
+	let own = $derived(author?.profile.id === session.user?.id);
+	let renewalLocked = $derived(
+		current || activeSubscription || own || session.readerPaymentsEnabled === false
+	);
+
+	onMount(() => {
+		if (initialAuthor) {
+			applyAuthor(initialAuthor, initialTierId);
+			loading = needsAuthor = false;
+		} else {
+			void loadAuthor();
+		}
 	});
-	function openDialog(element: HTMLDialogElement) {
-		dialog = element;
-		element.showModal();
-		return () => {
-			if (element.open) element.close();
-		};
+	onDestroy(() => lifetime.abort());
+
+	function applyAuthor(value: { profile: Profile; tiers: Tier[] }, tierId?: string) {
+		author = value;
+		selectedId = selectableTier(value.tiers.find((tier) => tier.id === tierId))?.id;
+		rejected = undefined;
+	}
+
+	async function report(error: unknown) {
+		if (lifetime.signal.aborted) return;
+		if (handleUnauthorized(error, session, session.user?.id)) {
+			// The reader layout handles direct visits. The profile's modal also
+			// returns to the protected checkout entry point after sign-in.
+			if (initialAuthor) {
+				await goto(readerLogin(subscribeHref(nickname, selectedId ?? initialTierId)), {
+					replaceState: true
+				});
+			}
+			return;
+		}
+		if (error instanceof ApiError) {
+			if (error.code === 'payments_disabled') {
+				session.readerPaymentsEnabled = false;
+				return;
+			}
+			activeSubscription = error.code === 'subscription_active';
+			termsConflict = error.code === 'checkout_terms_conflict';
+		}
+		issue = requestIssue(error, billingError(error));
+	}
+
+	async function loadAuthor(changedId?: string) {
+		loading = needsAuthor = true;
+		issue = null;
+		try {
+			const result = await api.author(nickname, lifetime.signal);
+			if (lifetime.signal.aborted) return;
+			applyAuthor(result, changedId ?? initialTierId);
+			needsAuthor = false;
+			priceToRefresh = undefined;
+			if (changedId) {
+				issue = {
+					text: priceChanged(result.tiers.find((tier) => tier.id === changedId)),
+					retryAt: 0
+				};
+			}
+		} catch (error) {
+			await report(error);
+		} finally {
+			if (!lifetime.signal.aborted) loading = false;
+		}
+	}
+
+	function resetOnReturn(event: PageTransitionEvent) {
+		if (!event.persisted) return;
+		sending = false;
+		autoRenew = false;
+		issue = null;
+		openPayment = undefined;
+		void loadAuthor();
 	}
 
 	async function checkout(event: SubmitEvent) {
 		event.preventDefault();
-		const userId = session.user?.id;
-		if (!userId || checking || pending || blocked) return;
-		message = '';
-		pending = true;
+		const tier = selected;
+		const owner = session.user?.id;
+		if (
+			!owner ||
+			!tier ||
+			sending ||
+			loading ||
+			needsAuthor ||
+			checking ||
+			renewalLocked ||
+			openPayment ||
+			tier.id === rejected ||
+			(issue && Date.now() < issue.retryAt)
+		)
+			return;
+
+		sending = true;
+		issue = null;
+		termsConflict = false;
 		try {
-			const { payment } = await api.checkout({
-				tierId: tier.id,
-				priceKopecks: tier.priceKopecks,
-				autoRenew
-			});
-			if (!dialog.open || session.user?.id !== userId) return;
-			if (payment.status === 'pending' && payment.confirmationUrl) {
-				window.location.assign(payment.confirmationUrl);
-			} else {
-				await goto(resolve('/account/payments/[id]', { id: payment.id }));
+			const { payment } = await api.checkout(
+				{
+					tierId: tier.id,
+					priceKopecks: tier.priceKopecks,
+					autoRenew
+				},
+				lifetime.signal
+			);
+			if (lifetime.signal.aborted || session.user?.id !== owner) return;
+			const next = checkoutResult(payment, tier.priceKopecks);
+			switch (next.kind) {
+				case 'redirect':
+					window.location.assign(next.link);
+					break;
+				case 'open':
+					openPayment = { id: payment.id, amount: payment.amountKopecks, link: next.link };
+					if (payment.confirmationUrl && !next.link) {
+						issue = { text: 'Не удалось начать оплату.', retryAt: 0 };
+					}
+					break;
+				case 'status':
+					// The worker may not have assigned a confirmation URL yet.
+					await goto(resolve('/(reader)/payments/[id]', { id: payment.id }));
+					break;
+				case 'invalid-url':
+					issue = { text: 'Не удалось начать оплату.', retryAt: 0 };
 			}
 		} catch (error) {
-			if (!dialog.open || session.user?.id !== userId) return;
-			if (error instanceof ApiError && error.status === 401) {
-				message = 'Войдите снова, чтобы продолжить оплату.';
-				void session.refresh();
-			} else {
-				message = errorMessage(error);
+			if (lifetime.signal.aborted || session.user?.id !== owner) return;
+			switch (priceError(error)) {
+				case 'changed':
+					selectedId = undefined;
+					priceToRefresh = tier.id;
+					await loadAuthor(tier.id);
+					break;
+				case 'invalid':
+					selectedId = undefined;
+					rejected = tier.id;
+					issue = { text: 'Этот уровень нельзя оформить', retryAt: 0 };
+					break;
+				default:
+					await report(error);
 			}
 		} finally {
-			pending = false;
+			if (!lifetime.signal.aborted) sending = false;
 		}
 	}
 </script>
 
-<dialog
-	{@attach openDialog}
-	aria-labelledby="subscribe-title"
-	aria-describedby="subscribe-author"
-	onclose={onClose}
-	oncancel={(event) => {
-		if (pending) event.preventDefault();
-	}}
->
-	<form method="POST" onsubmit={checkout} aria-busy={pending}>
-		<h2 id="subscribe-title">Оформить подписку</h2>
-		<p id="subscribe-author" class="author">{profile.displayName}</p>
-		<div class="field">
-			<label for="subscribe-tier">Уровень подписки</label>
-			<select
-				id="subscribe-tier"
-				value={tier.id}
-				disabled={pending}
-				onchange={(event) => {
-					selectedId = event.currentTarget.value;
-					message = '';
-				}}
-			>
-				{#each tiers as option (option.id)}
-					<option value={option.id}>{option.name}</option>
-				{/each}
-			</select>
-		</div>
-		<div class="total">
-			<span>К оплате за месяц</span>
-			<output for="subscribe-tier" aria-live="polite">{formatRubles(tier.priceKopecks)}</output>
-		</div>
-		<label class="renewal">
-			<input type="checkbox" bind:checked={autoRenew} disabled={pending || !!current || owner} />
-			<span>
-				<strong>Автопродление</strong>
-				<span class="hint">Списывать эту сумму ежемесячно.</span>
-			</span>
-		</label>
-		{#if message}<p class="feedback error-feedback" role="alert">{message}</p>{/if}
-		{#if blocked}
-			<p class="hint" role="status">{blocked}</p>
-		{:else if session.user && !checking}
-			<p class="hint">Оплата проходит в тестовом режиме.</p>
+<svelte:window onpageshow={resetOnReturn} />
+<svelte:head><meta name="referrer" content="no-referrer" /></svelte:head>
+
+<ReaderDialog title="Оформить подписку" busy={sending} {onClose}>
+	{#snippet children(close)}
+		{#if author}
+			<div class="author">
+				{#if author.profile.avatar}
+					<img src={author.profile.avatar.url} alt="" width="44" height="44" />
+				{:else}
+					<span class="initial" aria-hidden="true"
+						>{Array.from(author.profile.displayName.trim())[0]?.toLocaleUpperCase('ru-RU')}</span
+					>
+				{/if}
+				<div>
+					<strong>{author.profile.displayName}</strong>
+					<span class="nickname">@{author.profile.nickname}</span>
+				</div>
+			</div>
 		{/if}
-		<div class="actions">
-			<button
-				class="button button-outline"
-				type="button"
-				aria-disabled={pending}
-				onclick={() => {
-					if (!pending) dialog.close();
-				}}
-			>
-				Отмена
-			</button>
-			{#if session.ready && !session.user && !blocked}
-				<a
-					class="button button-primary"
-					href="{resolve('/login')}?{new URLSearchParams({ author: profile.nickname })}"
-				>
-					Войти для оплаты
-				</a>
-			{:else}
-				<button
-					class="button button-primary"
-					type="submit"
-					aria-disabled={pending || checking || !session.ready || !!blocked}
-				>
-					{pending ? 'Готовим оплату…' : checking ? 'Проверяем подписку…' : 'Перейти к оплате'}
-				</button>
-			{/if}
-		</div>
-	</form>
-</dialog>
+		<TestStore />
+		{#if session.readerPaymentsEnabled === false}<PaymentsUnavailable />{/if}
+		{#if issue}<ReaderIssue
+				{issue}
+				bind:waiting
+				retry={needsAuthor ? () => void loadAuthor(priceToRefresh) : undefined}
+			/>{/if}
+		{#if current || activeSubscription}
+			<p class="hint">
+				Подписка уже оплачена. Сменить уровень можно в <a href={resolve('/(reader)/subscriptions')}
+					>управлении подписками</a
+				>.
+			</p>
+		{:else if own}
+			<p class="hint">Нельзя подписаться на себя.</p>
+		{/if}
+		{#if termsConflict}<p class="hint">
+				<a href={resolve('/(reader)/payments')}>К платежам</a>
+			</p>{/if}
+
+		{#if loading}
+			<ReaderSkeleton rows={2} label="Загружаем уровни…" />
+		{:else if openPayment}
+			<p role="status">
+				У вас уже есть неоплаченный счёт на <strong>{formatMoney(openPayment.amount)}</strong>
+			</p>
+			<div class="actions">
+				{#if openPayment.link}
+					<button
+						class="button button-primary"
+						type="button"
+						onclick={() => {
+							if (openPayment?.link) window.location.assign(openPayment.link);
+						}}>Продолжить оплату</button
+					>
+				{:else}
+					<a
+						class="button button-primary"
+						href={resolve('/(reader)/payments/[id]', { id: openPayment.id })}>Продолжить оплату</a
+					>
+				{/if}
+				<a class="button button-outline" href={resolve('/(reader)/payments')}>К платежам</a>
+				<button class="button button-outline" type="button" onclick={close}>Закрыть</button>
+			</div>
+		{:else if !needsAuthor}
+			<form onsubmit={checkout} aria-busy={sending}>
+				<TierPicker
+					{tiers}
+					selected={selectedId}
+					{rejected}
+					busy={sending || renewalLocked}
+					onSelect={(id) => {
+						selectedId = id;
+						if (!issue?.retryAt) issue = null;
+						termsConflict = false;
+					}}
+				/>
+				<label class="renewal">
+					<input type="checkbox" bind:checked={autoRenew} disabled={sending || renewalLocked} />
+					<span>
+						<strong>Автопродление</strong>
+						<span class="hint"
+							>После оплаты сумма будет списываться автоматически за каждый следующий календарный
+							месяц по цене оформления. Отменить продление можно в разделе «Мои подписки».</span
+						>
+					</span>
+				</label>
+				<div class="total">
+					<span>За период в один календарный месяц</span>
+					<output aria-live="polite">{selected ? formatMoney(selected.priceKopecks) : '—'}</output>
+				</div>
+				<div class="actions">
+					<button class="button button-outline" type="button" onclick={close} disabled={sending}
+						>Отмена</button
+					>
+					<button
+						class="button button-primary"
+						type="submit"
+						disabled={(!!issue?.retryAt && waiting) ||
+							!selected ||
+							sending ||
+							checking ||
+							renewalLocked ||
+							rejected === selected.id}
+					>
+						{sending ? 'Готовим оплату…' : checking ? 'Проверяем подписку…' : 'Перейти к оплате'}
+					</button>
+				</div>
+			</form>
+		{/if}
+		{#if needsAuthor && !sending}
+			<div class="actions">
+				<button class="button button-outline" type="button" onclick={close}>Закрыть</button>
+			</div>
+		{/if}
+	{/snippet}
+</ReaderDialog>
 
 <style>
-	dialog {
-		inset: 0;
-		width: min(464px, calc(100% - 32px));
-		max-height: calc(100% - 32px);
-		margin: auto;
-		padding: 26px;
-		border: 1px solid var(--line);
-		border-radius: 16px;
-		background: var(--white);
-		color: var(--ink);
-		overflow-y: auto;
-		overflow-wrap: anywhere;
-	}
-	dialog::backdrop {
-		background: #171a247a;
-	}
-	h2 {
-		margin: 0;
-		font-size: 24px;
-		font-weight: 800;
-		letter-spacing: -0.025em;
-		line-height: 1.25;
-	}
 	.author {
-		margin: 6px 0 24px;
-		color: var(--muted);
-		font-size: 14px;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin-bottom: 16px;
 	}
-	select {
-		width: 100%;
-		min-height: 48px;
-		padding: 10px 32px 10px 12px;
-		border: 1px solid #aeb6ca;
-		border-radius: 9px;
-		background: var(--white);
-		font-size: 16px;
-		text-overflow: ellipsis;
+	img,
+	.initial {
+		width: 44px;
+		height: 44px;
+		flex: none;
+		border-radius: 10px;
+		object-fit: cover;
+	}
+	.initial {
+		display: grid;
+		place-items: center;
+		background: var(--blue-soft);
+		color: var(--blue-hover);
+		font-weight: 800;
+	}
+	.nickname,
+	.hint {
+		display: block;
+		color: var(--muted);
+		font-size: 13px;
+		line-height: 1.6;
+	}
+	.hint a {
+		color: var(--blue-hover);
+		text-decoration: underline;
 	}
 	.total {
 		display: flex;
@@ -211,7 +369,7 @@
 		font-weight: 700;
 	}
 	output {
-		font-size: 22px;
+		font-size: 21px;
 		font-weight: 800;
 		font-variant-numeric: tabular-nums;
 	}
@@ -224,36 +382,21 @@
 		cursor: pointer;
 	}
 	.renewal input {
-		flex: 0 0 auto;
+		flex: none;
 		width: 18px;
 		height: 18px;
 		margin-top: 2px;
 		accent-color: var(--blue);
-	}
-	.hint {
-		display: block;
-		color: var(--muted);
-		font-size: 13px;
-		line-height: 1.5;
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 8px;
-		margin-top: 20px;
+		margin-top: 16px;
 	}
-	.button[aria-disabled='true'] {
-		opacity: 0.65;
-		cursor: default;
-	}
-	@media (max-width: 440px) {
-		dialog {
-			padding: 20px;
-		}
-		.actions > .button {
-			flex: 1 0 auto;
-			padding-inline: 12px;
-		}
+	.actions .button {
+		min-height: 44px;
+		padding: 8px 16px;
 	}
 </style>

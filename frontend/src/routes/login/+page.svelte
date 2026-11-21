@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { readerReturn } from '#lib/reader/requests.js';
 	import { page } from '$app/state';
 	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import AuthPanel from '#lib/components/AuthPanel.svelte';
@@ -10,5 +11,10 @@
 
 <SiteHeader />
 <main id="main" class="shell simple-page">
-	<AuthPanel mode="login" {returnAuthor} {returnPost} />
+	<AuthPanel
+		mode="login"
+		{returnAuthor}
+		{returnPost}
+		returnReader={readerReturn(page.url.searchParams.get('next'))}
+	/>
 </main>
