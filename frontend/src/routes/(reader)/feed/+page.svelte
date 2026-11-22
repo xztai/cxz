@@ -161,7 +161,7 @@
 	{:else if list.done && !list.items.length}
 		<div class="reader-panel reader-empty">
 			<p>Подпишитесь на авторов</p>
-			<a class="button button-primary" href={resolve('/')}>Найти авторов</a>
+			<a class="button button-primary" href={resolve('authors')}>Найти авторов</a>
 		</div>
 	{:else if list.done}
 		<p class="reader-pagination reader-muted">Вы дошли до конца</p>
