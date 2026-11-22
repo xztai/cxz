@@ -18,7 +18,7 @@ UPDATE billing_agreements SET tier_id=$2,price_kopecks=$3,auto_renew=$4,
  next_tier_id=NULL,next_price_kopecks=NULL,stopped_reason='' WHERE id=$1;
 
 -- name: StopAgreement :exec
-UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1;
+UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked','author_deleted','account_deleted') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1;
 
 -- name: ChangeAgreementTier :exec
 UPDATE billing_agreements SET next_tier_id=$2,next_price_kopecks=$3 WHERE id=$1;
@@ -79,7 +79,7 @@ AND t.archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.agreem
 ORDER BY a.paid_until LIMIT 100;
 
 -- name: ListAgreements :many
-SELECT a.id,a.author_id,u.nickname,p.display_name,a.tier_id,t.name AS tier_name,a.price_kopecks,
+SELECT a.id,a.author_id,CASE WHEN u.deleted_at IS NULL THEN u.nickname ELSE 'deleted' END::text AS nickname,p.display_name,a.tier_id,t.name AS tier_name,a.price_kopecks,
  a.auto_renew,a.paid_until,a.next_tier_id,a.next_price_kopecks,nt.name AS next_tier_name,a.stopped_reason,
  EXISTS(SELECT 1 FROM subscriptions s WHERE s.subscriber_id=a.subscriber_id AND s.author_id=a.author_id
  AND s.revoked_at IS NULL AND s.starts_at<=now() AND s.expires_at>now() AND account_visible(u.blocked_at,u.email_verified)) AS active
@@ -89,7 +89,7 @@ WHERE a.subscriber_id=$1 ORDER BY a.id DESC LIMIT 25 OFFSET $2;
 
 -- name: ListPayments :many
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
- u.nickname,cp.display_name,t.name AS tier_name
+ CASE WHEN u.deleted_at IS NULL THEN u.nickname ELSE 'deleted' END::text AS nickname,cp.display_name,t.name AS tier_name
 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
 JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
 WHERE a.subscriber_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 25 OFFSET $2;
@@ -99,7 +99,7 @@ INSERT INTO mail_outbox(recipient,subject,body,token_hash,expires_at,kind,recipi
 VALUES($1,$2,$3,'',now()+interval '7 days','billing',$4);
 
 -- name: BillingMailActive :one
-SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND account_visible(blocked_at,email_verified));
+SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email=$2 AND account_visible(blocked_at,email_verified));
 
 -- name: AgreementAuthor :one
 SELECT author_id FROM billing_agreements WHERE id=$1;
@@ -115,3 +115,23 @@ UPDATE payments SET first_sent_at=COALESCE(first_sent_at,now()) WHERE id=$1 RETU
 
 -- name: LockCheckoutUsers :exec
 SELECT id FROM users WHERE id IN (sqlc.arg(subscriber_id),sqlc.arg(author_id)) ORDER BY id FOR NO KEY UPDATE;
+
+-- name: LockAccountAgreements :exec
+SELECT id FROM billing_agreements WHERE subscriber_id=$1 OR author_id=$1 ORDER BY id FOR UPDATE;
+
+-- name: AccountHasPendingPayments :one
+SELECT EXISTS (
+ SELECT 1 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id
+ WHERE (a.subscriber_id=$1 OR a.author_id=$1) AND p.status IN ('queued','pending','review')
+ AND NOT (p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id='')
+);
+
+-- name: StopDeletedAccountAgreements :exec
+UPDATE billing_agreements SET auto_renew=false,payment_method_id='',next_tier_id=NULL,next_price_kopecks=NULL,
+ stopped_reason=CASE WHEN author_id=$1 OR stopped_reason='author_deleted' THEN 'author_deleted' ELSE 'account_deleted' END
+WHERE subscriber_id=$1 OR author_id=$1;
+
+-- name: CancelDeletedAccountRenewals :exec
+UPDATE payments p SET status='canceled',failure_code=a.stopped_reason,completed_at=now(),lease_until=now()
+FROM billing_agreements a WHERE p.agreement_id=a.id AND (a.subscriber_id=$1 OR a.author_id=$1)
+AND p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id='';

@@ -79,10 +79,13 @@ func DeliverOne(ctx context.Context, pool *pgxpool.Pool, sender Sender, box *Cip
 		return false, err
 	}
 	var active bool
-	if item.Kind == "billing" {
-		active, err = q.BillingMailActive(ctx, item.RecipientUserID.Int64)
-	} else {
-		active, err = q.MailTokenActive(ctx, item.TokenHash)
+	switch item.Kind {
+	case "billing":
+		active, err = q.BillingMailActive(ctx, store.BillingMailActiveParams{ID: item.RecipientUserID.Int64, Email: item.Recipient})
+	case "security":
+		active = true
+	case "action":
+		active, err = q.MailTokenActive(ctx, store.MailTokenActiveParams{TokenHash: item.TokenHash, Recipient: item.Recipient})
 	}
 	if err != nil {
 		return true, err
@@ -159,7 +162,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sender Sender, box *Cipher, lo
 				fn   func(context.Context) error
 			}{
 				{"cleanup_sessions", q.CleanupSessions}, {"cleanup_tokens", q.CleanupTokens},
-				{"cleanup_rate_limits", q.CleanupRateLimits}, {"cleanup_mail", q.CleanupMail},
+				{"cleanup_rate_limits", q.CleanupRateLimits}, {"cleanup_current_password_failures", q.CleanupCurrentPasswordFailures}, {"cleanup_mail", q.CleanupMail},
 			}
 			for _, op := range operations {
 				if err := op.fn(cleanupCtx); err != nil && ctx.Err() == nil {

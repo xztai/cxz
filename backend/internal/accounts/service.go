@@ -3,7 +3,6 @@ package accounts
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"etheyl.local/backend/internal/auth"
@@ -147,7 +146,7 @@ func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, passw
 	}
 	return nil
 }
-func (s *Service) Login(ctx context.Context, emailInput, password, ip, oldSession string) (Session, error) {
+func (s *Service) Login(ctx context.Context, emailInput, password, ip, oldSession, userAgent string) (Session, error) {
 	email, valid := auth.NormalizeEmail(emailInput)
 	if !valid || len(password) > 256 || password == "" {
 		return Session{}, invalid()
@@ -174,7 +173,7 @@ func (s *Service) Login(ctx context.Context, emailInput, password, ip, oldSessio
 	if !u.EmailVerified {
 		return Session{}, problem("email_unverified", "Сначала подтвердите email. Можно запросить новое письмо.")
 	}
-	token, err := s.createSession(ctx, q, oldSession, u.ID)
+	token, err := s.createSession(ctx, q, oldSession, u.ID, userAgent)
 	if err != nil {
 		return Session{}, err
 	}
@@ -279,12 +278,12 @@ func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmai
 }
 
 // The caller holds the user's row lock and sets the cookie only after committing.
-func (s *Service) createSession(ctx context.Context, q *store.Queries, oldSession string, userID int64) (string, error) {
+func (s *Service) createSession(ctx context.Context, q *store.Queries, oldSession string, userID int64, userAgent string) (string, error) {
 	token, err := auth.Token()
 	if err != nil {
 		return "", err
 	}
-	if err := q.CreateSession(ctx, store.CreateSessionParams{TokenHash: auth.Digest(token), UserID: userID, ExpiresAt: timestamp(time.Now().Add(SessionLifetime))}); err != nil {
+	if err := q.CreateSession(ctx, store.CreateSessionParams{TokenHash: auth.Digest(token), UserID: userID, ExpiresAt: timestamp(time.Now().Add(SessionLifetime)), UserAgent: sessionUserAgent(userAgent)}); err != nil {
 		return "", err
 	}
 	if oldSession != "" {
@@ -349,12 +348,12 @@ func (s *Service) queueAction(ctx context.Context, q *store.Queries, u store.Use
 	if err := q.PutActionToken(ctx, store.PutActionTokenParams{TokenHash: auth.Digest(token), UserID: u.ID, Purpose: purpose, ExpiresAt: expires}); err != nil {
 		return err
 	}
-	body := subject + "\n\n" + s.cfg.Origin + path + "#token=" + token + "\n\nСсылка действует " + strconv.Itoa(int(lifetime.Hours())) + " ч. и может быть использована один раз.\nЕсли вы не запрашивали это письмо, просто проигнорируйте его.\n\netheyl"
+	body := s.actionMailBody(subject, path, token, lifetime)
 	encrypted := s.box.Seal(body, mailqueue.Metadata(u.Email, subject, auth.Digest(token)))
 	return q.QueueMail(ctx, store.QueueMailParams{Recipient: u.Email, Subject: subject, Body: encrypted, TokenHash: auth.Digest(token), ExpiresAt: expires})
 }
 
-func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSession, ip string) (Session, error) {
+func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSession, ip, userAgent string) (Session, error) {
 	if purpose != "verify" && purpose != "reset" {
 		return Session{}, invalidToken()
 	}
@@ -406,7 +405,7 @@ func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSess
 		err = q.VerifyEmail(ctx, u.ID)
 		if err == nil {
 			u.EmailVerified = true
-			sessionToken, err = s.createSession(ctx, q, oldSession, u.ID)
+			sessionToken, err = s.createSession(ctx, q, oldSession, u.ID, userAgent)
 		}
 	} else {
 		var hash string
@@ -416,6 +415,9 @@ func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSess
 		}
 		if err == nil {
 			err = q.RevokeSessions(ctx, u.ID)
+		}
+		if err == nil {
+			err = q.DeleteEmailChangeToken(ctx, u.ID)
 		}
 		if err == nil {
 			err = q.ClearRateLimit(ctx, auth.Digest("login:"+ip+":"+u.Email))

@@ -25,13 +25,14 @@ import (
 )
 
 type harness struct {
-	t      *testing.T
-	pool   *pgxpool.Pool
-	url    string
-	client *http.Client
-	csrf   string
-	ip     string
-	server *Server
+	t         *testing.T
+	pool      *pgxpool.Pool
+	url       string
+	client    *http.Client
+	csrf      string
+	ip        string
+	userAgent string
+	server    *Server
 }
 
 func setup(t *testing.T) *harness {
@@ -62,7 +63,7 @@ func setup(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	_ = db.Close()
-	if _, err := pool.Exec(t.Context(), "TRUNCATE moderation_audit, moderation_reports, users, sessions, action_tokens, mail_outbox, rate_limits RESTART IDENTITY CASCADE"); err != nil {
+	if _, err := pool.Exec(t.Context(), "TRUNCATE account_media_deletions, moderation_audit, moderation_reports, users, sessions, action_tokens, mail_outbox, rate_limits RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := New(pool, config.Config{Origin: "http://example.test", OutboxKeys: testOutboxKey}, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -88,6 +89,9 @@ func (h *harness) call(method, path, body string, csrf bool) (int, string, []*ht
 	r, err := http.NewRequestWithContext(h.t.Context(), method, h.url+"/api/v1"+path, strings.NewReader(body))
 	if err != nil {
 		h.t.Fatal(err)
+	}
+	if h.userAgent != "" {
+		r.Header.Set("User-Agent", h.userAgent)
 	}
 	if h.ip != "" {
 		r.Header.Set("X-Real-IP", h.ip)

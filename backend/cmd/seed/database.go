@@ -19,8 +19,13 @@ func (s *seeder) reset() error {
 	}
 	var ids []int64
 	if err := s.tx.QueryRow(s.ctx, `
-		SELECT ARRAY(SELECT id FROM users WHERE right(email,length($1))=$1)
-	`, emailSuffix).Scan(&ids); err != nil {
+		SELECT ARRAY(SELECT u.id FROM users u
+			WHERE right(u.email,length($1))=$1 OR (u.deleted_at IS NOT NULL AND u.nickname=$2 AND EXISTS (
+				SELECT 1 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id
+				WHERE a.subscriber_id=u.id AND p.status='succeeded' AND p.id ~ '^seed-[0-9]+-[0-9]+$'
+				AND p.provider_id='test-'||p.id
+			)))
+	`, emailSuffix, deletionFixtureNickname).Scan(&ids); err != nil {
 		return phaseError{"поиск аккаунтов для reset", err}
 	}
 	if len(ids) == 0 {

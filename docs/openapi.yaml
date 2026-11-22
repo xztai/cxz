@@ -9,6 +9,8 @@ info:
     Сессия живёт 30 дней; подтверждение email — 24 часа; сброс пароля — 1 час.
     Все браузерные изменения: 60 запросов/IP/15 минут; регистрация 5/IP;
     вход 10/email; письма 3/email/тип. Лимит по IP возвращает Retry-After: 900.
+    Смена пароля, смена email и удаление аккаунта используют общий лимит неверного текущего пароля.
+    Пять ошибок на аккаунт за скользящие 15 минут исчерпывают лимит. Успешная проверка лимит не сбрасывает.
     Смена неподтверждённого email — 5 попыток/IP/15 минут, с проверкой текущего пароля и лимитами входа.
 servers:
   - url: /api/v1
@@ -36,10 +38,11 @@ paths:
   /me:
     get:
       operationId: me
-      description: Blocked accounts are anonymous and return user null.
+      description: Blocked and deleted accounts return user null. A signed-in owner sees the pending email, or null.
       responses:
         '200':
           description: Current user or null for an anonymous/expired/revoked session
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
           content:
             application/json:
               schema:
@@ -51,6 +54,202 @@ paths:
                       - { $ref: '#/components/schemas/User' }
                       - { type: 'null' }
         default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteAccount
+      description: |
+        Requires the current password and case-insensitive nickname confirmation. Administrators and accounts with
+        unresolved payments cannot self-delete. Unsent queued automatic renewals with no provider ID are canceled
+        in the same transaction. Other queued payments, pending payments and payments in review block deletion.
+        Deletes public content and reactions, stops incoming and outgoing renewals, releases the email, reserves the
+        nickname and revokes all sessions and action tokens. Financial and moderation records are retained.
+        Paid periods are not refunded. The session cookie is cleared on success and the old address is notified.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeleteAccountInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AccountMessage'}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '409':
+          description: pending_payments or admin_cannot_delete.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: current_password_invalid, confirmation_mismatch or validation.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/password:
+    post:
+      operationId: changePassword
+      description: |
+        Keeps the current session, revokes all other sessions and action tokens and cancels a pending email change.
+        The current address is notified.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangePasswordInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AccountMessage'}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '422':
+          description: current_password_invalid, password_unchanged or validation.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/sessions:
+    get:
+      operationId: listSessions
+      description: Active sessions of the signed-in account, newest first. Activity timestamps are updated at most once every five minutes.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Active sessions
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items: {$ref: '#/components/schemas/Session'}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/sessions/{id}:
+    delete:
+      operationId: revokeSession
+      description: Revokes one active session. Revoking the current session clears the session cookie and signs the caller out.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/SessionID'}}
+      responses:
+        '200': {$ref: '#/components/responses/AccountMessage'}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '404':
+          description: not_found for an unknown, expired, revoked or other account's session.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/sessions/revoke-others:
+    post:
+      operationId: revokeOtherSessions
+      description: Revokes every other active session and keeps the caller signed in.
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: Number of other active sessions revoked
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revokedCount]
+                properties:
+                  revokedCount: {type: integer, minimum: 0}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/email:
+    post:
+      operationId: requestEmailChange
+      description: |
+        Replaces the previous pending change with a 24-hour request. The response and pending email are the same
+        whether the normalized address is available or already registered. A confirmation is queued only for an
+        available new address and the current address gets a security notice, subject to the mail limits.
+        Confirmation and request notices each have a quota of three per recipient per 15 minutes. At most three
+        accepted requests per IP and new address per 15 minutes, regardless of address availability.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RequestEmailChangeInput'}
+      responses:
+        '202': {$ref: '#/components/responses/AccountMessage'}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '422':
+          description: current_password_invalid, email_unchanged or validation.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /auth/confirm-email-change:
+    post:
+      operationId: confirmEmailChange
+      description: |
+        Accepts a one-time confirmation token from the new address. Works in a different browser with CSRF
+        and the exact Origin. Updates the verified email, revokes every session and other action token and
+        notifies the previous address. No session is created. Sign in with the new address after success.
+      security: [{csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Token'}
+      responses:
+        '200': {$ref: '#/components/responses/AccountMessage'}
+        '400':
+          description: invalid_token for an invalid, consumed, canceled or expired token.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '409':
+          description: email_taken if another account already uses the address.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: validation for a malformed JSON body.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/email-change:
+    delete:
+      operationId: cancelEmailChange
+      description: Cancels the pending email change and invalidates its confirmation token.
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AccountMessage'}
+        '401': {$ref: '#/components/responses/AccountUnauthorized'}
+        '403': {$ref: '#/components/responses/AccountCSRF'}
+        '404':
+          description: email_change_not_pending for a missing or expired request.
+          headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/AccountRateLimited'}
+        default: {$ref: '#/components/responses/Error'}
   /admin/status:
     get:
       operationId: adminStatus
@@ -208,7 +407,7 @@ paths:
   /auth/reset-password:
     post:
       operationId: resetPassword
-      description: An existing valid token can reset a blocked account password. No session is created.
+      description: An existing valid token can reset a blocked account password. Revokes all sessions and cancels a pending email change. No session is created.
       security: [{csrf: []}]
       requestBody:
         required: true
@@ -1764,7 +1963,7 @@ components:
             "periodStart":
               { "type": ["string", "null"], "format": "date-time" },
             "periodEnd": { "type": ["string", "null"], "format": "date-time" },
-            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant." },
+            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal." },
           },
       }
     PaymentHistory:
@@ -1803,7 +2002,7 @@ components:
             "periodStart":
               { "type": ["string", "null"], "format": "date-time" },
             "periodEnd": { "type": ["string", "null"], "format": "date-time" },
-            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant." },
+            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal." },
             "nickname": { "type": "string" },
             "displayName": { "type": "string" },
             "tierName": { "type": "string" },
@@ -1964,6 +2163,54 @@ components:
         nickname: { $ref: '#/components/schemas/Nickname' }
         emailVerified: { type: boolean }
         isAdmin: { type: boolean }
+        pendingEmail:
+          type: [string, 'null']
+          format: email
+          description: Returned only by GET /me for the signed-in owner. Null if there is no unexpired request.
+    SessionID:
+      type: string
+      format: uuid
+      description: Random public identifier, independent of the session cookie and its hash.
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, createdAt, lastUsedAt, current]
+      properties:
+        id: {$ref: '#/components/schemas/SessionID'}
+        createdAt: {type: string, format: date-time}
+        lastUsedAt: {type: string, format: date-time}
+        device: {type: string, description: Browser and/or platform inferred from the User-Agent when recognized.}
+        current: {type: boolean}
+    CurrentPassword:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: Existing password as entered, at most 256 UTF-8 bytes, without trimming or normalization.
+    ChangePasswordInput:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: {$ref: '#/components/schemas/CurrentPassword'}
+        newPassword: {$ref: '#/components/schemas/Password'}
+    RequestEmailChangeInput:
+      type: object
+      additionalProperties: false
+      required: [newEmail, currentPassword]
+      properties:
+        newEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: Trimmed and lowercased using registration rules, with at most 254 UTF-8 bytes after normalization.
+        currentPassword: {$ref: '#/components/schemas/CurrentPassword'}
+    DeleteAccountInput:
+      type: object
+      additionalProperties: false
+      required: [password, nickname]
+      properties:
+        password: {$ref: '#/components/schemas/CurrentPassword'}
+        nickname: {$ref: '#/components/schemas/Nickname'}
     Email:
       type: object
       additionalProperties: false
@@ -2056,8 +2303,8 @@ components:
         hidden: {type: boolean, const: true, description: Present in the author studio when the post is explicitly hidden.}
     SubscriptionStoppedReason:
       type: string
-      enum: ['', canceled, tier_archived, payment_canceled, provider_rejected, author_blocked, account_blocked]
-      description: Empty when there is no recorded stop reason. The two moderation reasons persist after unblocking.
+      enum: ['', canceled, tier_archived, payment_canceled, provider_rejected, author_blocked, account_blocked, author_deleted, account_deleted]
+      description: Empty when there is no recorded stop reason. Moderation reasons persist after unblocking. author_deleted and account_deleted record closure of the author or subscriber account.
     AdminReporter:
       type: object
       required: [id, nickname]
@@ -2264,9 +2511,37 @@ components:
             code:
               type: string
               description: Machine-readable error code. Operations document the codes applicable to their responses.
-              examples: [account_changed, tier_order_locked, price_changed, invalid_price, account_blocked, already_hidden, already_blocked, not_hidden, not_blocked, reason_required, cannot_block_admin, report_self, report_closed, report_target_mismatch]
+              examples: [current_password_invalid, password_unchanged, email_unchanged, email_taken, email_change_not_pending, confirmation_mismatch, pending_payments, admin_cannot_delete, account_changed, tier_order_locked, price_changed, invalid_price, account_blocked, already_hidden, already_blocked, not_hidden, not_blocked, reason_required, cannot_block_admin, report_self, report_closed, report_target_mismatch]
             message: { type: string }
   responses:
+    AccountMessage:
+      description: Account operation accepted or completed, as indicated by the status code.
+      headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Message'}
+    AccountUnauthorized:
+      description: unauthorized for a missing, expired or revoked session, including blocked or deleted accounts.
+      headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    AccountCSRF:
+      description: csrf when the exact Origin or matching CSRF cookie and header are missing or invalid.
+      headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    AccountRateLimited:
+      description: rate_limit for a request quota or the shared limit on invalid current passwords.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After:
+          description: Seconds until the oldest current-password failure leaves the window, or 900 for the existing request quotas.
+          schema: {type: integer, minimum: 1, maximum: 900}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     ReportAccepted:
       description: Report accepted. The same response is returned if the reporter already has an open report for the visible target.
       headers:
@@ -2607,10 +2882,13 @@ components:
     Error:
       description: >
         API error. Examples include invalid or expired tokens (400), credentials (401),
-        CSRF or forbidden requests (403), conflicts such as email_exists, nickname_exists,
+        CSRF or forbidden requests (403), not_found or email_change_not_pending (404),
+        conflicts such as email_exists, email_taken, nickname_exists, pending_payments, admin_cannot_delete,
         tier_order_locked or price_changed (409), unsupported content type (415),
-        validation, password_unchanged or invalid_price (422), rate limits (429),
+        validation, current_password_invalid, password_unchanged, email_unchanged, confirmation_mismatch
+        or invalid_price (422), rate limits (429),
         internal errors (500), and temporary unavailability (503).
+      headers: {Cache-Control: {$ref: '#/components/headers/NoStore'}}
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

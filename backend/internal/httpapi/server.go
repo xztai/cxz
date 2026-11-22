@@ -85,6 +85,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*Server, e
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.moderationRoutes(mux)
+	s.accountRoutes(mux)
 	mux.HandleFunc("GET /api/v1/me/feed", s.endpoint(s.feed))
 	mux.HandleFunc("GET /api/v1/me/analytics", s.endpoint(s.analytics))
 	mux.HandleFunc("GET /api/v1/posts/{id}/discussion", s.endpoint(s.discussion))
@@ -233,8 +234,16 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 		}
 		err = problem(status, failure.Code, failure.Message)
 	}
+	if failure, ok := errors.AsType[*accounts.CurrentPasswordLimit](err); ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(max(1, failure.RetryAfter))))
+		err = problem(429, "rate_limit", "Слишком много попыток. Попробуйте позже.")
+	}
 	if failure, ok := errors.AsType[*accounts.Error](err); ok {
-		status := map[string]int{"validation": 422, "invalid_nickname": 422, "email_exists": 409, "nickname_exists": 409, "credentials": 401, "email_unverified": 403, "account_blocked": 403, "email_already_verified": 409, "rate_limit": 429, "busy": 503, "invalid_token": 400, "password_unchanged": 422}[failure.Code]
+		status := map[string]int{"validation": 422, "invalid_nickname": 422, "email_exists": 409, "nickname_exists": 409, "credentials": 401, "email_unverified": 403, "account_blocked": 403, "email_already_verified": 409, "rate_limit": 429, "busy": 503, "invalid_token": 400, "password_unchanged": 422,
+			"unauthorized": 401, "not_found": 404, "current_password_invalid": 422,
+			"email_unchanged": 422, "email_taken": 409, "email_change_not_pending": 404,
+			"confirmation_mismatch": 422, "admin_cannot_delete": 409,
+		}[failure.Code]
 		if status == 0 {
 			status = 500
 		}
@@ -304,7 +313,8 @@ func (s *Server) csrf(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) checkCSRF(r *http.Request) error {
 	c, err := r.Cookie(s.csrfCookieName())
 	header := r.Header.Get("X-CSRF-Token")
-	if r.Header.Get("Origin") != s.cfg.Origin || err != nil || !auth.ValidToken(header) || subtle.ConstantTimeCompare([]byte(c.Value), []byte(header)) != 1 {
+	origin := r.Header.Values("Origin")
+	if len(origin) != 1 || origin[0] != s.cfg.Origin || err != nil || !auth.ValidToken(header) || subtle.ConstantTimeCompare([]byte(c.Value), []byte(header)) != 1 {
 		return problem(403, "csrf", "Не удалось проверить запрос. Обновите страницу и попробуйте снова.")
 	}
 	return nil
@@ -358,7 +368,18 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return respond(w, 200, map[string]any{"user": publicUser(u)})
+	var pending *string
+	email, err := s.q.PendingEmail(r.Context(), u.ID)
+	if err == nil {
+		pending = new(email)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	user := struct {
+		User
+		PendingEmail *string `json:"pendingEmail"`
+	}{publicUser(u), pending}
+	return respond(w, 200, map[string]any{"user": user})
 }
 func (s *Server) requireAdmin(r *http.Request) (store.User, error) {
 	u, err := s.requireUser(r)
@@ -412,7 +433,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	result, err := s.accounts.Login(r.Context(), in.Email, in.Password, s.clientIP(r), s.oldSession(r))
+	result, err := s.accounts.Login(r.Context(), in.Email, in.Password, s.clientIP(r), s.oldSession(r), r.UserAgent())
 	if err != nil {
 		return err
 	}
@@ -425,6 +446,10 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	return s.signedOut(w)
+}
+
+func (s *Server) signedOut(w http.ResponseWriter) error {
 	s.cookie(w, s.sessionCookieName(), "", -1)
 	return respond(w, 200, map[string]string{"message": "Вы вышли из аккаунта."})
 }
@@ -512,7 +537,7 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) error {
 	return s.consumeAction(w, r, in.Token, "reset", in.Password)
 }
 func (s *Server) consumeAction(w http.ResponseWriter, r *http.Request, token, purpose, password string) error {
-	result, err := s.accounts.Consume(r.Context(), token, purpose, password, s.oldSession(r), s.clientIP(r))
+	result, err := s.accounts.Consume(r.Context(), token, purpose, password, s.oldSession(r), s.clientIP(r), r.UserAgent())
 	if err != nil {
 		return err
 	}

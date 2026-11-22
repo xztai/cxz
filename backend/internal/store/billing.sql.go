@@ -11,6 +11,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountHasPendingPayments = `-- name: AccountHasPendingPayments :one
+SELECT EXISTS (
+ SELECT 1 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id
+ WHERE (a.subscriber_id=$1 OR a.author_id=$1) AND p.status IN ('queued','pending','review')
+ AND NOT (p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id='')
+)
+`
+
+func (q *Queries) AccountHasPendingPayments(ctx context.Context, subscriberID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, accountHasPendingPayments, subscriberID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const agreement = `-- name: Agreement :one
 SELECT id, subscriber_id, author_id, tier_id, price_kopecks, next_tier_id, next_price_kopecks, auto_renew, consent_at, payment_method_id, paid_until, anchor_day, stopped_reason, created_at FROM billing_agreements WHERE subscriber_id=$1 AND author_id=$2
 `
@@ -54,11 +69,16 @@ func (q *Queries) AgreementAuthor(ctx context.Context, id int64) (int64, error) 
 }
 
 const billingMailActive = `-- name: BillingMailActive :one
-SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND account_visible(blocked_at,email_verified))
+SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email=$2 AND account_visible(blocked_at,email_verified))
 `
 
-func (q *Queries) BillingMailActive(ctx context.Context, id int64) (bool, error) {
-	row := q.db.QueryRow(ctx, billingMailActive, id)
+type BillingMailActiveParams struct {
+	ID    int64
+	Email string
+}
+
+func (q *Queries) BillingMailActive(ctx context.Context, arg BillingMailActiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, billingMailActive, arg.ID, arg.Email)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -111,6 +131,17 @@ func (q *Queries) BillingUserActive(ctx context.Context, id int64) (bool, error)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const cancelDeletedAccountRenewals = `-- name: CancelDeletedAccountRenewals :exec
+UPDATE payments p SET status='canceled',failure_code=a.stopped_reason,completed_at=now(),lease_until=now()
+FROM billing_agreements a WHERE p.agreement_id=a.id AND (a.subscriber_id=$1 OR a.author_id=$1)
+AND p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id=''
+`
+
+func (q *Queries) CancelDeletedAccountRenewals(ctx context.Context, subscriberID int64) error {
+	_, err := q.db.Exec(ctx, cancelDeletedAccountRenewals, subscriberID)
+	return err
 }
 
 const changeAgreementTier = `-- name: ChangeAgreementTier :exec
@@ -335,7 +366,7 @@ func (q *Queries) InsertPayment(ctx context.Context, arg InsertPaymentParams) (P
 }
 
 const listAgreements = `-- name: ListAgreements :many
-SELECT a.id,a.author_id,u.nickname,p.display_name,a.tier_id,t.name AS tier_name,a.price_kopecks,
+SELECT a.id,a.author_id,CASE WHEN u.deleted_at IS NULL THEN u.nickname ELSE 'deleted' END::text AS nickname,p.display_name,a.tier_id,t.name AS tier_name,a.price_kopecks,
  a.auto_renew,a.paid_until,a.next_tier_id,a.next_price_kopecks,nt.name AS next_tier_name,a.stopped_reason,
  EXISTS(SELECT 1 FROM subscriptions s WHERE s.subscriber_id=a.subscriber_id AND s.author_id=a.author_id
  AND s.revoked_at IS NULL AND s.starts_at<=now() AND s.expires_at>now() AND account_visible(u.blocked_at,u.email_verified)) AS active
@@ -403,7 +434,7 @@ func (q *Queries) ListAgreements(ctx context.Context, arg ListAgreementsParams) 
 
 const listPayments = `-- name: ListPayments :many
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
- u.nickname,cp.display_name,t.name AS tier_name
+ CASE WHEN u.deleted_at IS NULL THEN u.nickname ELSE 'deleted' END::text AS nickname,cp.display_name,t.name AS tier_name
 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
 JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
 WHERE a.subscriber_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 25 OFFSET $2
@@ -460,6 +491,15 @@ func (q *Queries) ListPayments(ctx context.Context, arg ListPaymentsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAccountAgreements = `-- name: LockAccountAgreements :exec
+SELECT id FROM billing_agreements WHERE subscriber_id=$1 OR author_id=$1 ORDER BY id FOR UPDATE
+`
+
+func (q *Queries) LockAccountAgreements(ctx context.Context, subscriberID int64) error {
+	_, err := q.db.Exec(ctx, lockAccountAgreements, subscriberID)
+	return err
 }
 
 const lockAgreement = `-- name: LockAgreement :one
@@ -787,7 +827,7 @@ func (q *Queries) StartPaymentSend(ctx context.Context, id string) (Payment, err
 }
 
 const stopAgreement = `-- name: StopAgreement :exec
-UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1
+UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked','author_deleted','account_deleted') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1
 `
 
 type StopAgreementParams struct {
@@ -797,6 +837,17 @@ type StopAgreementParams struct {
 
 func (q *Queries) StopAgreement(ctx context.Context, arg StopAgreementParams) error {
 	_, err := q.db.Exec(ctx, stopAgreement, arg.ID, arg.StoppedReason)
+	return err
+}
+
+const stopDeletedAccountAgreements = `-- name: StopDeletedAccountAgreements :exec
+UPDATE billing_agreements SET auto_renew=false,payment_method_id='',next_tier_id=NULL,next_price_kopecks=NULL,
+ stopped_reason=CASE WHEN author_id=$1 OR stopped_reason='author_deleted' THEN 'author_deleted' ELSE 'account_deleted' END
+WHERE subscriber_id=$1 OR author_id=$1
+`
+
+func (q *Queries) StopDeletedAccountAgreements(ctx context.Context, authorID int64) error {
+	_, err := q.db.Exec(ctx, stopDeletedAccountAgreements, authorID)
 	return err
 }
 

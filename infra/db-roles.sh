@@ -29,7 +29,8 @@ SELECT format('ALTER TABLE public.%I OWNER TO etheyl_migrator', c.relname)
   'users', 'sessions', 'action_tokens', 'mail_outbox', 'rate_limits',
   'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
   'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
-  'moderation_reports', 'moderation_audit', 'goose_db_version'
+  'moderation_reports', 'moderation_audit', 'goose_db_version',
+  'pending_email_changes', 'current_password_failures', 'account_media_deletions'
  )
  AND NOT EXISTS (
   SELECT FROM pg_depend d
@@ -81,7 +82,13 @@ GRANT USAGE ON SEQUENCE mail_outbox_id_seq TO etheyl_worker;
 GRANT USAGE ON SEQUENCE posts_id_seq, post_media_id_seq TO etheyl_api;
 GRANT SELECT, UPDATE, DELETE ON post_media TO etheyl_worker;
 GRANT SELECT (object_key) ON profile_images TO etheyl_worker;
-GRANT INSERT ON mail_outbox TO etheyl_api;
+GRANT INSERT, DELETE ON mail_outbox TO etheyl_api;
+GRANT SELECT (recipient_user_id, token_hash, recipient, kind) ON mail_outbox TO etheyl_api;
+GRANT SELECT, INSERT ON pending_email_changes TO etheyl_api;
+GRANT SELECT, INSERT, DELETE ON current_password_failures TO etheyl_api;
+GRANT SELECT (failed_at), DELETE ON current_password_failures TO etheyl_worker;
+GRANT INSERT ON account_media_deletions TO etheyl_api;
+GRANT SELECT, UPDATE, DELETE ON account_media_deletions TO etheyl_worker;
 GRANT USAGE ON SEQUENCE users_id_seq, mail_outbox_id_seq TO etheyl_api;
 GRANT SELECT, UPDATE, DELETE ON mail_outbox TO etheyl_worker;
 GRANT SELECT, DELETE ON action_tokens TO etheyl_worker;

@@ -8,6 +8,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccountMediaDeletion struct {
+	ObjectKey   string
+	AvailableAt pgtype.Timestamptz
+}
+
 type ActionToken struct {
 	TokenHash string
 	UserID    int64
@@ -38,6 +43,11 @@ type CreatorProfile struct {
 	Description string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+}
+
+type CurrentPasswordFailure struct {
+	UserID   int64
+	FailedAt pgtype.Timestamptz
 }
 
 type MailOutbox struct {
@@ -116,6 +126,12 @@ type Payment struct {
 	ModerationHold  bool
 }
 
+type PendingEmailChange struct {
+	UserID    int64
+	TokenHash string
+	NewEmail  string
+}
+
 type Post struct {
 	ID            int64
 	AuthorID      int64
@@ -181,10 +197,13 @@ type RateLimit struct {
 }
 
 type Session struct {
-	TokenHash string
-	UserID    int64
-	ExpiresAt pgtype.Timestamptz
-	CreatedAt pgtype.Timestamptz
+	TokenHash  string
+	UserID     int64
+	ExpiresAt  pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+	PublicID   string
+	LastUsedAt pgtype.Timestamptz
+	UserAgent  string
 }
 
 type Subscription struct {
@@ -220,4 +239,5 @@ type User struct {
 	BlockedAt     pgtype.Timestamptz
 	BlockedBy     pgtype.Int8
 	BlockReason   pgtype.Text
+	DeletedAt     pgtype.Timestamptz
 }

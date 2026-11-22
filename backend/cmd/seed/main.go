@@ -238,6 +238,7 @@ func run(ctx context.Context, cfg settings, reset, dryRun bool) error {
 		do    func() error
 	}{
 		{"аккаунты и профили", s.createAccounts},
+		{"сценарии настроек аккаунта", s.createAccountManagementFixtures},
 		{"уровни", s.createTiers},
 		{"публикации", s.createPosts},
 		{"платежи и подписки", s.createBilling},

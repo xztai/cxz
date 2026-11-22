@@ -358,6 +358,9 @@ func (t moderationTarget) change(ctx context.Context, q *store.Queries, actor in
 		if err != nil {
 			return "", err
 		}
+		if u.DeletedAt.Valid {
+			return "", missing()
+		}
 		if apply && (t.id == actor || u.IsAdmin) {
 			return "", problem(409, "cannot_block_admin", "Нельзя заблокировать администратора.")
 		}

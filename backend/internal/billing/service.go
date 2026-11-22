@@ -557,3 +557,26 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 		}
 	}
 }
+
+// StopForAccountDeletion runs under the deleting user's row lock. The same lock
+// excludes new checkouts. The creator and agreement locks exclude renewal and
+// reconciliation until the deletion commits.
+func StopForAccountDeletion(ctx context.Context, q *store.Queries, userID int64) error {
+	if _, err := q.LockCreator(ctx, userID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err := q.LockAccountAgreements(ctx, userID); err != nil {
+		return err
+	}
+	pending, err := q.AccountHasPendingPayments(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return problem("pending_payments", "Дождитесь завершения платежей перед удалением аккаунта.")
+	}
+	if err := q.StopDeletedAccountAgreements(ctx, userID); err != nil {
+		return err
+	}
+	return q.CancelDeletedAccountRenewals(ctx, userID)
+}

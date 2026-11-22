@@ -16,6 +16,7 @@ TABLES = (
     'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
     'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
     'moderation_reports', 'moderation_audit', 'goose_db_version',
+    'pending_email_changes', 'current_password_failures', 'account_media_deletions',
 )
 
 

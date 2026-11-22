@@ -13,7 +13,8 @@ BEGIN
   'users', 'sessions', 'action_tokens', 'mail_outbox', 'rate_limits',
   'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
   'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
-  'moderation_reports', 'moderation_audit', 'goose_db_version'
+  'moderation_reports', 'moderation_audit', 'goose_db_version',
+  'pending_email_changes', 'current_password_failures', 'account_media_deletions'
  ] LOOP
   SELECT c.oid, c.relowner INTO table_oid, owner_oid
    FROM pg_class c
@@ -80,6 +81,10 @@ SELECT id,auto_renew FROM billing_agreements LIMIT 0;
 SELECT id,evidence FROM moderation_reports LIMIT 0;
 SELECT id,reason FROM moderation_audit LIMIT 0;
 SELECT state FROM moderation_targets LIMIT 0;
+DELETE FROM mail_outbox WHERE recipient_user_id IS NULL AND token_hash='' AND recipient='' AND kind='action' AND false;
+SELECT new_email FROM pending_email_changes LIMIT 0;
+DELETE FROM current_password_failures WHERE user_id=0;
+INSERT INTO account_media_deletions(object_key) SELECT '' WHERE false ON CONFLICT DO NOTHING;
 UPDATE post_comments SET hidden_at=NULL,hidden_by=NULL,hidden_reason=NULL WHERE false;
 UPDATE moderation_reports SET status=status WHERE false;
 UPDATE subscriptions SET expires_at=expires_at WHERE false;
@@ -113,6 +118,8 @@ SELECT id,auto_renew FROM billing_agreements LIMIT 0;
 UPDATE subscriptions SET expires_at=expires_at WHERE false;
 SELECT object_key, thumbnail_key FROM post_media LIMIT 0;
 UPDATE post_media SET state=state WHERE false;
+UPDATE account_media_deletions SET available_at=now() WHERE false;
+DELETE FROM current_password_failures WHERE failed_at<now() AND false;
 DO $$
 BEGIN
  BEGIN

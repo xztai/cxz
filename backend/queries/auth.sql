@@ -6,7 +6,7 @@ VALUES (sqlc.arg(email), sqlc.arg(nickname), sqlc.arg(nickname), sqlc.arg(passwo
 SELECT * FROM users WHERE email = $1;
 
 -- name: LockUserByEmail :one
-SELECT * FROM users WHERE email = $1 FOR UPDATE;
+SELECT * FROM users WHERE email = $1 AND deleted_at IS NULL FOR UPDATE;
 
 -- name: LockUser :one
 SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE;
@@ -26,7 +26,7 @@ VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id, purpose) DO UPDATE SET token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at;
 
 -- name: FindActionToken :one
-SELECT * FROM action_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_at > now();
+SELECT * FROM action_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_at > statement_timestamp();
 
 -- name: VerificationEmail :one
 SELECT users.email FROM action_tokens JOIN users ON users.id = action_tokens.user_id
@@ -34,14 +34,18 @@ WHERE action_tokens.token_hash = $1 AND action_tokens.purpose = 'verify'
 AND action_tokens.expires_at > now() AND users.blocked_at IS NULL AND NOT users.email_verified;
 
 -- name: ConsumeActionToken :one
-DELETE FROM action_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_at > now() RETURNING user_id;
+DELETE FROM action_tokens WHERE token_hash = $1 AND purpose = $2 AND expires_at > statement_timestamp() RETURNING user_id;
 
 -- name: CreateSession :exec
-INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3);
+INSERT INTO sessions (token_hash, user_id, expires_at, user_agent) VALUES ($1, $2, $3, $4);
 
 -- name: SessionUser :one
+WITH touch AS (
+ UPDATE sessions SET last_used_at=statement_timestamp()
+ WHERE token_hash=$1 AND expires_at>statement_timestamp() AND last_used_at<=statement_timestamp()-interval '5 minutes'
+)
 SELECT users.* FROM users JOIN sessions ON sessions.user_id = users.id
-WHERE sessions.token_hash = $1 AND sessions.expires_at > now() AND account_visible(users.blocked_at,users.email_verified);
+WHERE sessions.token_hash = $1 AND sessions.expires_at > statement_timestamp() AND account_visible(users.blocked_at,users.email_verified);
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1;
@@ -87,7 +91,8 @@ DELETE FROM mail_outbox WHERE expires_at <= now() OR (kind='action' AND NOT EXIS
 -- name: MailTokenActive :one
 SELECT EXISTS(SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
  WHERE token_hash = $1 AND expires_at > now() AND users.blocked_at IS NULL
- AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified)));
+ AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified)
+ OR (purpose = 'email_change' AND users.email_verified AND NOT EXISTS(SELECT 1 FROM users occupied WHERE occupied.email=sqlc.arg(recipient)))));
 
 -- name: FailMail :exec
 UPDATE mail_outbox SET failed_at = now(), failure_code = 'decrypt' WHERE id = $1;
@@ -95,9 +100,11 @@ UPDATE mail_outbox SET failed_at = now(), failure_code = 'decrypt' WHERE id = $1
 -- name: RequeueMail :execrows
 UPDATE mail_outbox SET attempts = 0, failed_at = NULL, failure_code = '', available_at = now()
 WHERE mail_outbox.id = $1 AND failed_at IS NOT NULL AND expires_at > now()
-AND ((mail_outbox.kind='billing' AND EXISTS (SELECT 1 FROM users WHERE id=mail_outbox.recipient_user_id AND account_visible(blocked_at,email_verified))) OR EXISTS (SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
+AND (mail_outbox.kind='security' OR (mail_outbox.kind='billing' AND EXISTS (SELECT 1 FROM users WHERE id=mail_outbox.recipient_user_id AND users.email=mail_outbox.recipient AND account_visible(blocked_at,email_verified))) OR EXISTS (SELECT 1 FROM action_tokens JOIN users ON users.id = action_tokens.user_id
  WHERE token_hash = mail_outbox.token_hash AND action_tokens.expires_at > now() AND users.blocked_at IS NULL
- AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified))));
+ AND ((purpose = 'verify' AND NOT users.email_verified) OR (purpose = 'reset' AND users.email_verified)
+ OR (purpose = 'email_change' AND users.email_verified
+     AND NOT EXISTS(SELECT 1 FROM users occupied WHERE occupied.email=mail_outbox.recipient)))));
 
 -- name: QueueStats :one
 SELECT count(*) FILTER (WHERE failed_at IS NULL) AS pending,

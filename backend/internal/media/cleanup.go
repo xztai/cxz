@@ -43,10 +43,14 @@ func (c *Cleaner) RunCycle(ctx context.Context) error {
 	cancel()
 
 	phaseCtx, cancel = context.WithTimeout(ctx, cleanupPhaseTimeout)
+	accountErr := c.cleanupAccountMedia(phaseCtx)
+	cancel()
+
+	phaseCtx, cancel = context.WithTimeout(ctx, cleanupPhaseTimeout)
 	multipartErr := c.objects.CleanupMultipart(phaseCtx, before)
 	cancel()
 
-	return errors.Join(tombstoneErr, multipartErr, c.cleanupOrphans(ctx, before))
+	return errors.Join(tombstoneErr, accountErr, multipartErr, c.cleanupOrphans(ctx, before))
 }
 
 // Keep a tombstone until both objects are removed so failures and restarts retry deletion.
@@ -69,6 +73,27 @@ func (c *Cleaner) cleanupTombstones(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (c *Cleaner) cleanupAccountMedia(ctx context.Context) error {
+	keys, err := c.q.ClaimAccountMediaDeletions(ctx)
+	if err != nil {
+		return err
+	}
+	var cleanupErr error
+	for _, key := range keys {
+		if ctx.Err() != nil {
+			return errors.Join(cleanupErr, ctx.Err())
+		}
+		if err := c.objects.Delete(ctx, key); err != nil {
+			cleanupErr = err
+			continue
+		}
+		if err := c.q.CompleteAccountMediaDeletion(ctx, key); err != nil {
+			return errors.Join(cleanupErr, err)
+		}
+	}
+	return cleanupErr
 }
 
 func (c *Cleaner) cleanupOrphans(ctx context.Context, before time.Time) error {
