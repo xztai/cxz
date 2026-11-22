@@ -21,6 +21,7 @@ const verificationKey = 'etheyl.verification';
 export class Session {
 	user = $state.raw<User | null>(null);
 	profile = $state.raw<Profile | null | undefined>();
+	profileIssue = $state(false);
 	ready = $state(false);
 	loggingOut = $state(false);
 	refreshIssue = $state.raw<unknown>();
@@ -122,6 +123,7 @@ export class Session {
 			this.#profileRequest?.abort();
 			this.#profileRequest = undefined;
 			this.profile = undefined;
+			this.profileIssue = false;
 			this.readerFeed.setOwner(user?.id);
 			this.resetReaderCache();
 			this.#lastStudioRecoveryOwner = undefined;
@@ -138,17 +140,24 @@ export class Session {
 	}
 
 	async #loadProfile(userId: string) {
+		this.#profileRequest?.abort();
 		const request = new AbortController();
 		this.#profileRequest = request;
+		this.profileIssue = false;
 		try {
 			const { ownerId, profile } = await api.ownProfile({ signal: request.signal });
-			if (!request.signal.aborted && ownerId === userId && (!profile || profile.id === userId))
-				this.profile = profile;
+			if (request.signal.aborted) return;
+			if (ownerId === userId && (!profile || profile.id === userId)) this.profile = profile;
+			else this.profileIssue = true;
 		} catch {
-			// Profile details are optional for the header.
+			if (!request.signal.aborted) this.profileIssue = true;
 		} finally {
 			if (this.#profileRequest === request) this.#profileRequest = undefined;
 		}
+	}
+
+	retryProfile() {
+		if (this.user) return this.#loadProfile(this.user.id);
 	}
 
 	async #mutateProfile(mutate: () => Promise<{ profile: Profile }>) {
@@ -157,6 +166,7 @@ export class Session {
 		if (this.#accountRevision === account && this.user?.id === profile.id) {
 			this.#profileRequest?.abort();
 			this.profile = profile;
+			this.profileIssue = false;
 			if (this.user.nickname !== profile.nickname) {
 				// A /me read started before the write can still have the previous nickname.
 				this.#revision++;
@@ -181,13 +191,18 @@ export class Session {
 		this.loggingOut = true;
 		try {
 			await api.logout();
-			this.verification = null;
-			this.saveVerification();
-			this.setUser(null);
+			this.clearAccount();
 			await navigateHome();
 		} finally {
 			this.loggingOut = false;
 		}
+	}
+
+	clearAccount() {
+		if (!this.user) this.resetReaderCache();
+		this.verification = null;
+		this.saveVerification();
+		this.setUser(null);
 	}
 
 	resetReaderCache() {

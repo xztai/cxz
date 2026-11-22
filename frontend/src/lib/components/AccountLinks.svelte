@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { errorMessage, type Profile, type User } from '#lib/api/client.js';
 	import { getNotice } from '#lib/moderation/feedback.js';
 	import Avatar from './Avatar.svelte';
@@ -53,6 +54,10 @@
 					: resolve(path)}
 				data-sveltekit-preload-data={path === '/admin' ? 'off' : undefined}
 				onclick={onNavigate}
+				aria-current={page.route.id === path &&
+				(path !== '/authors/[nickname]' || page.params.nickname === user.nickname)
+					? 'page'
+					: undefined}
 			>
 				<Icon name={icon} size={18} />
 				{label}
@@ -102,6 +107,7 @@
 	}
 
 	a:hover,
+	a[aria-current='page'],
 	button:hover:not([aria-disabled='true']) {
 		background: var(--surface);
 	}

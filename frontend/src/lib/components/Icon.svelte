@@ -27,6 +27,7 @@
 		comment: 'M5 5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-6 3v-3a2 2 0 0 1-1-2V7a2 2 0 0 1 2-2Z',
 		analytics: 'M4 3v17h17M9 16v-4m5 4V8m5 8V4',
 		menu: 'M4 6h16M4 12h16M4 18h16',
+		settings: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
 		chevron: 'm6 9 6 6 6-6',
 		grip: 'M9 5.5v1m6-1v1m-6 5v1m6-1v1m-6 5v1m6-1v1',
 		warning: 'M12 3 2.5 20h19L12 3Zm0 6v4m0 3v.5',

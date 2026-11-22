@@ -40,6 +40,7 @@ export function accountNavigation(user: User, profile: Profile | null | undefine
 			: []),
 		{ path: '/(reader)/subscriptions', label: 'Мои подписки', icon: 'users' },
 		{ path: '/(reader)/payments', label: 'Платежи', icon: 'wallet' },
+		{ path: '/settings', label: 'Настройки', icon: 'settings' },
 		...(user.isAdmin ? [{ path: '/admin', label: 'Админка', icon: 'lock' } as const] : [])
 	] as const;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { Profile, User } from '#lib/api/client.js';
 	import AccountLinks from './AccountLinks.svelte';
 	import Avatar from './Avatar.svelte';
@@ -51,7 +52,15 @@
 	onfocusout={closeOutside}
 >
 	<button
-		class="trigger"
+		class={[
+			'trigger',
+			{
+				current:
+					page.route.id === '/settings' ||
+					page.route.id === '/(reader)/subscriptions' ||
+					page.route.id === '/(reader)/payments'
+			}
+		]}
 		{@attach (element) => {
 			trigger = element;
 		}}
@@ -102,6 +111,9 @@
 	.trigger:hover,
 	.trigger[aria-expanded='true'] {
 		background: var(--surface);
+	}
+	.trigger.current {
+		border-color: var(--blue);
 	}
 
 	.nickname {

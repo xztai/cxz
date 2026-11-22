@@ -61,7 +61,7 @@ it('supports keyboard disclosure, Tab exit, Escape focus return and outside clic
 	await userEvent.keyboard('{Enter}');
 	await expect.element(page.getByRole('link', { name: 'Админка' })).toBeVisible();
 	await expect.element(page.getByRole('banner').getByText(user.email)).not.toBeInTheDocument();
-	await userEvent.keyboard('{Tab}{Tab}{Tab}{Tab}{Tab}');
+	await userEvent.keyboard('{Tab}{Tab}{Tab}{Tab}{Tab}{Tab}');
 	const outside = page.getByRole('button', { name: 'Содержание' });
 	await expect.element(outside).toHaveFocus();
 	await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');

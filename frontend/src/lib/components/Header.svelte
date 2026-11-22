@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { getSession } from '#lib/session.svelte.js';
+	import { goHome } from '#lib/auth/navigation.js';
 	import AccountLinks from './AccountLinks.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 	import MobileNavigation from './MobileNavigation.svelte';
@@ -12,7 +12,7 @@
 	const links = $derived(primaryNavigation(session.user, session.profile, page.route.id));
 
 	function logout() {
-		return session.logout(() => goto(resolve('/'), { replace: true, refreshAll: true }));
+		return session.logout(goHome);
 	}
 
 	function skipToMain(event: MouseEvent) {

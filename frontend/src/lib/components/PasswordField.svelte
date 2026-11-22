@@ -2,62 +2,74 @@
 	import Icon from './Icon.svelte';
 	let {
 		value = $bindable(''),
+		label = 'Пароль',
+		name = 'password',
 		error = '',
 		autocomplete = 'new-password',
 		disabled = false,
-		hint = true
+		hint = true,
+		description
 	}: {
 		value?: string;
+		label?: string;
+		name?: string;
 		error?: string;
 		autocomplete?: 'new-password' | 'current-password';
 		disabled?: boolean;
 		hint?: boolean;
+		description?: string;
 	} = $props();
+	const id = $props.id();
+	const help = $derived(description ?? (hint ? 'Не менее 12 символов. Максимум 256 байт.' : ''));
 	let visible = $state(false);
 </script>
 
 <div class="field">
-	<label for="password">Пароль</label>
+	<label for={id}>{label}</label>
 	<div class="password-wrap">
 		<input
-			id="password"
-			name="password"
+			{id}
+			{name}
 			type={visible ? 'text' : 'password'}
 			bind:value
 			{autocomplete}
 			{disabled}
 			required
 			aria-invalid={!!error}
-			aria-describedby={error ? 'password-error' : hint ? 'password-hint' : undefined}
+			aria-describedby={error ? `${id}-error` : help ? `${id}-hint` : undefined}
 		/>
 		<button
 			class="password-toggle"
 			type="button"
 			onclick={() => (visible = !visible)}
-			aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
+			aria-label={label === 'Пароль'
+				? visible
+					? 'Скрыть пароль'
+					: 'Показать пароль'
+				: `${visible ? 'Скрыть' : 'Показать'} поле «${label}»`}
 			aria-pressed={visible}
 			{disabled}><Icon name={visible ? 'eye-off' : 'eye'} /></button
 		>
 	</div>
-	{#if error}<p class="field-error" id="password-error">{error}</p>
-	{:else if hint}<p class="field-hint" id="password-hint">
-			Не менее 12 символов. Максимум 256 байт.
-		</p>{/if}
+	<div aria-live="polite">
+		{#if error}<p class="field-error" id={`${id}-error`}>{error}</p>{/if}
+	</div>
+	{#if !error && help}<p class="field-hint" id={`${id}-hint`}>{help}</p>{/if}
 </div>
 
 <style>
 	.password-wrap {
 		position: relative;
 	}
-	input {
+	.password-wrap input {
 		padding-right: 52px;
 	}
 	.password-toggle {
 		position: absolute;
 		right: 4px;
-		top: 4px;
+		top: 3px;
 		width: 44px;
-		height: 42px;
+		height: 44px;
 		border: 0;
 		display: grid;
 		place-items: center;

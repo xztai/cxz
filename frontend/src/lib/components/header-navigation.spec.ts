@@ -34,7 +34,8 @@ describe('header navigation', () => {
 		]);
 		expect(accountNavigation(user, null).map((link) => link.label)).toEqual([
 			'Мои подписки',
-			'Платежи'
+			'Платежи',
+			'Настройки'
 		]);
 	});
 
@@ -47,7 +48,8 @@ describe('header navigation', () => {
 		expect(accountNavigation(user, profile).map((link) => link.path)).toEqual([
 			'/authors/[nickname]',
 			'/(reader)/subscriptions',
-			'/(reader)/payments'
+			'/(reader)/payments',
+			'/settings'
 		]);
 	});
 
@@ -56,9 +58,11 @@ describe('header navigation', () => {
 		expect(accountNavigation(admin, null).map((link) => link.label)).toEqual([
 			'Мои подписки',
 			'Платежи',
+			'Настройки',
 			'Админка'
 		]);
 		expect(primaryNavigation(admin, null, '/admin').some((link) => link.current)).toBe(false);
+		expect(primaryNavigation(admin, null, '/settings').some((link) => link.current)).toBe(false);
 	});
 
 	it.each([

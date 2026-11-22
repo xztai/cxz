@@ -19,7 +19,7 @@ export function readerReturn(next: string | null): ResolvedPathname | undefined 
 	// Accept only canonical application paths on this origin.
 	if (!next) return;
 	if (
-		!/^\/(?:feed|subscriptions|payments(?:\/[A-Za-z0-9_-]+)?|authors\/[a-z0-9_-]{3,30}(?:\/subscribe)?|posts\/[1-9]\d{0,18}|admin(?:\/(?:reports|audit)|\/(?:reports|posts|comments|accounts)\/[1-9]\d{0,18})?)(?:\?[^#]*)?$/.test(
+		!/^\/(?:feed|subscriptions|settings|payments(?:\/[A-Za-z0-9_-]+)?|authors\/[a-z0-9_-]{3,30}(?:\/subscribe)?|posts\/[1-9]\d{0,18}|admin(?:\/(?:reports|audit)|\/(?:reports|posts|comments|accounts)\/[1-9]\d{0,18})?)(?:\?[^#]*)?$/.test(
 			next
 		)
 	)

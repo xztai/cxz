@@ -1,6 +1,7 @@
 import type { components, operations } from './schema';
 
 export type User = components['schemas']['User'];
+export type AccountSession = components['schemas']['Session'];
 export type Profile = components['schemas']['Profile'];
 export type ProfileInput = components['schemas']['ProfileInput'];
 export type ProfileImageKind = operations['uploadProfileImage']['parameters']['path']['kind'];
@@ -222,6 +223,24 @@ const adminTargetPaths = { post: 'posts', comment: 'comments', account: 'account
 export const api = {
 	csrf: () => sharedCsrf(fetch),
 	me: () => request<Result<'me', 200>>('/me'),
+	changePassword: (body: components['schemas']['ChangePasswordInput']) =>
+		request<Result<'changePassword', 200>>('/me/password', { body }),
+	listSessions: (signal?: AbortSignal) =>
+		request<Result<'listSessions', 200>>('/me/sessions', { signal }),
+	revokeSession: (id: operations['revokeSession']['parameters']['path']['id']) =>
+		request<Result<'revokeSession', 200>>(`/me/sessions/${encodeURIComponent(id)}`, {
+			method: 'DELETE'
+		}),
+	revokeOtherSessions: () =>
+		request<Result<'revokeOtherSessions', 200>>('/me/sessions/revoke-others', { method: 'POST' }),
+	requestEmailChange: (body: components['schemas']['RequestEmailChangeInput']) =>
+		request<Result<'requestEmailChange', 202>>('/me/email', { body }),
+	confirmEmailChange: (token: string) =>
+		request<Result<'confirmEmailChange', 200>>('/auth/confirm-email-change', { body: { token } }),
+	cancelEmailChange: () =>
+		request<Result<'cancelEmailChange', 200>>('/me/email-change', { method: 'DELETE' }),
+	deleteAccount: (body: components['schemas']['DeleteAccountInput']) =>
+		request<Result<'deleteAccount', 200>>('/me', { body, method: 'DELETE' }),
 	logout: () => request<Result<'logout', 200>>('/auth/logout', { body: {} }),
 	register: (input: RegisterInput) =>
 		request<Result<'register', 202>>('/auth/register', { body: input }),
@@ -516,6 +535,12 @@ export function errorMessage(error: unknown): string {
 		email_already_verified: 'Этот email уже подтверждён. Войдите в аккаунт.',
 		invalid_token: 'Ссылка недействительна или срок её действия истёк. Запросите новое письмо.',
 		password_unchanged: 'Придумайте пароль, который отличается от текущего.',
+		current_password_invalid: 'Неверный текущий пароль.',
+		email_unchanged: 'Укажите адрес, который отличается от текущего.',
+		email_taken: 'Этот адрес уже используется.',
+		confirmation_mismatch: 'Введите ваш ник из настроек аккаунта.',
+		pending_payments: 'Есть незавершённые платежи. Дождитесь их обработки и повторите.',
+		admin_cannot_delete: 'Администратор не может удалить аккаунт самостоятельно.',
 		validation: 'Проверьте заполненные поля и попробуйте снова.',
 		invalid_nickname: 'Никнейм: от 3 до 30 латинских букв, цифр, знаков _ или -.',
 		tier_limit: 'Можно создать не более 50 активных уровней.',

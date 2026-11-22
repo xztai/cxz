@@ -4,10 +4,12 @@
 	let {
 		issue,
 		retry,
+		polite = false,
 		waiting = $bindable(false)
 	}: {
 		issue: RequestIssue;
 		retry?: () => void;
+		polite?: boolean;
 		waiting?: boolean;
 	} = $props();
 
@@ -25,7 +27,13 @@
 </script>
 
 <div class="reader-issue" {@attach waitForRetry}>
-	<p class="feedback error-feedback" role="alert">{text}</p>
+	<p
+		class="feedback error-feedback"
+		role={polite ? undefined : 'alert'}
+		aria-live={polite ? 'polite' : undefined}
+	>
+		{text}
+	</p>
 	{#if retry}
 		<button class="button button-outline" type="button" disabled={waiting} onclick={retry}>
 			Повторить

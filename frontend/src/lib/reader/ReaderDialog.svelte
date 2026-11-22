@@ -18,6 +18,7 @@
 	function open(element: HTMLDialogElement) {
 		dialog = element;
 		element.showModal();
+		element.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus();
 		return () => {
 			if (element.open) element.close();
 		};

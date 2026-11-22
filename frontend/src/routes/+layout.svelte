@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { studioAccountFailure } from '#lib/api/client.js';
+	import { isActionLinkRoute, isEmailChangeRoute } from '#lib/auth/navigation.js';
 	import Header from '#lib/components/Header.svelte';
 	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
 	import '@fontsource-variable/manrope';
@@ -22,7 +23,13 @@
 		},
 		() => {
 			const route = page.route.id;
-			if (route?.startsWith('/(reader)/') || route === '/admin' || route?.startsWith('/admin/'))
+			if (
+				isActionLinkRoute(route) ||
+				route === '/settings' ||
+				route?.startsWith('/(reader)/') ||
+				route === '/admin' ||
+				route?.startsWith('/admin/')
+			)
 				return;
 			void goto(resolve('/login'), { replace: true });
 		}
@@ -54,6 +61,6 @@
 </svelte:head>
 
 <ModerationNotice>
-	{#if !page.error}<Header />{/if}
+	{#if !page.error && !isEmailChangeRoute(page.route.id)}<Header />{/if}
 	{@render children()}
 </ModerationNotice>

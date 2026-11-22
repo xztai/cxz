@@ -43,11 +43,151 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Blocked accounts are anonymous and return user null. */
+		/** @description Blocked and deleted accounts return user null. A signed-in owner sees the pending email, or null. */
 		get: operations['me'];
 		put?: never;
 		post?: never;
+		/**
+		 * @description Requires the current password and case-insensitive nickname confirmation. Administrators and accounts with
+		 *     unresolved payments cannot self-delete. Unsent queued automatic renewals with no provider ID are canceled
+		 *     in the same transaction. Other queued payments, pending payments and payments in review block deletion.
+		 *     Deletes public content and reactions, stops incoming and outgoing renewals, releases the email, reserves the
+		 *     nickname and revokes all sessions and action tokens. Financial and moderation records are retained.
+		 *     Paid periods are not refunded. The session cookie is cleared on success and the old address is notified.
+		 */
+		delete: operations['deleteAccount'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/password': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * @description Keeps the current session, revokes all other sessions and action tokens and cancels a pending email change.
+		 *     The current address is notified.
+		 */
+		post: operations['changePassword'];
 		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/sessions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Active sessions of the signed-in account, newest first. Activity timestamps are updated at most once every five minutes. */
+		get: operations['listSessions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/sessions/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** @description Revokes one active session. Revoking the current session clears the session cookie and signs the caller out. */
+		delete: operations['revokeSession'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/sessions/revoke-others': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Revokes every other active session and keeps the caller signed in. */
+		post: operations['revokeOtherSessions'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/email': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * @description Replaces the previous pending change with a 24-hour request. The response and pending email are the same
+		 *     whether the normalized address is available or already registered. A confirmation is queued only for an
+		 *     available new address and the current address gets a security notice, subject to the mail limits.
+		 *     Confirmation and request notices each have a quota of three per recipient per 15 minutes. At most three
+		 *     accepted requests per IP and new address per 15 minutes, regardless of address availability.
+		 */
+		post: operations['requestEmailChange'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/auth/confirm-email-change': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * @description Accepts a one-time confirmation token from the new address. Works in a different browser with CSRF
+		 *     and the exact Origin. Updates the verified email, revokes every session and other action token and
+		 *     notifies the previous address. No session is created. Sign in with the new address after success.
+		 */
+		post: operations['confirmEmailChange'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/email-change': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** @description Cancels the pending email change and invalidates its confirmation token. */
+		delete: operations['cancelEmailChange'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -213,7 +353,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description An existing valid token can reset a blocked account password. No session is created. */
+		/** @description An existing valid token can reset a blocked account password. Revokes all sessions and cancels a pending email change. No session is created. */
 		post: operations['resetPassword'];
 		delete?: never;
 		options?: never;
@@ -1167,7 +1307,7 @@ export interface components {
 			periodStart: string | null;
 			/** Format: date-time */
 			periodEnd: string | null;
-			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. */
+			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal. */
 			failureCode: string;
 		};
 		PaymentHistory: {
@@ -1185,7 +1325,7 @@ export interface components {
 			periodStart: string | null;
 			/** Format: date-time */
 			periodEnd: string | null;
-			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. */
+			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal. */
 			failureCode: string;
 			nickname: string;
 			displayName: string;
@@ -1299,6 +1439,44 @@ export interface components {
 			nickname: components['schemas']['Nickname'];
 			emailVerified: boolean;
 			isAdmin: boolean;
+			/**
+			 * Format: email
+			 * @description Returned only by GET /me for the signed-in owner. Null if there is no unexpired request.
+			 */
+			pendingEmail?: string | null;
+		};
+		/**
+		 * Format: uuid
+		 * @description Random public identifier, independent of the session cookie and its hash.
+		 */
+		SessionID: string;
+		Session: {
+			id: components['schemas']['SessionID'];
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: date-time */
+			lastUsedAt: string;
+			/** @description Browser and/or platform inferred from the User-Agent when recognized. */
+			device?: string;
+			current: boolean;
+		};
+		/** @description Existing password as entered, at most 256 UTF-8 bytes, without trimming or normalization. */
+		CurrentPassword: string;
+		ChangePasswordInput: {
+			currentPassword: components['schemas']['CurrentPassword'];
+			newPassword: components['schemas']['Password'];
+		};
+		RequestEmailChangeInput: {
+			/**
+			 * Format: email
+			 * @description Trimmed and lowercased using registration rules, with at most 254 UTF-8 bytes after normalization.
+			 */
+			newEmail: string;
+			currentPassword: components['schemas']['CurrentPassword'];
+		};
+		DeleteAccountInput: {
+			password: components['schemas']['CurrentPassword'];
+			nickname: components['schemas']['Nickname'];
 		};
 		Email: {
 			/** Format: email */
@@ -1371,7 +1549,7 @@ export interface components {
 			hidden: true;
 		};
 		/**
-		 * @description Empty when there is no recorded stop reason. The two moderation reasons persist after unblocking.
+		 * @description Empty when there is no recorded stop reason. Moderation reasons persist after unblocking. author_deleted and account_deleted record closure of the author or subscriber account.
 		 * @enum {string}
 		 */
 		SubscriptionStoppedReason:
@@ -1381,7 +1559,9 @@ export interface components {
 			| 'payment_canceled'
 			| 'provider_rejected'
 			| 'author_blocked'
-			| 'account_blocked';
+			| 'account_blocked'
+			| 'author_deleted'
+			| 'account_deleted';
 		AdminReporter: {
 			id: components['schemas']['ModerationID'];
 			/** @description Null if the reporting account no longer exists. */
@@ -1529,6 +1709,14 @@ export interface components {
 			error: {
 				/**
 				 * @description Machine-readable error code. Operations document the codes applicable to their responses.
+				 * @example current_password_invalid
+				 * @example password_unchanged
+				 * @example email_unchanged
+				 * @example email_taken
+				 * @example email_change_not_pending
+				 * @example confirmation_mismatch
+				 * @example pending_payments
+				 * @example admin_cannot_delete
 				 * @example account_changed
 				 * @example tier_order_locked
 				 * @example price_changed
@@ -1550,6 +1738,48 @@ export interface components {
 		};
 	};
 	responses: {
+		/** @description Account operation accepted or completed, as indicated by the status code. */
+		AccountMessage: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Message'];
+			};
+		};
+		/** @description unauthorized for a missing, expired or revoked session, including blocked or deleted accounts. */
+		AccountUnauthorized: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'];
+			};
+		};
+		/** @description csrf when the exact Origin or matching CSRF cookie and header are missing or invalid. */
+		AccountCSRF: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'];
+			};
+		};
+		/** @description rate_limit for a request quota or the shared limit on invalid current passwords. */
+		AccountRateLimited: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				/** @description Seconds until the oldest current-password failure leaves the window, or 900 for the existing request quotas. */
+				'Retry-After'?: number;
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'];
+			};
+		};
 		/** @description Report accepted. The same response is returned if the reporter already has an open report for the visible target. */
 		ReportAccepted: {
 			headers: {
@@ -1946,9 +2176,10 @@ export interface components {
 				};
 			};
 		};
-		/** @description API error. Examples include invalid or expired tokens (400), credentials (401), CSRF or forbidden requests (403), conflicts such as email_exists, nickname_exists, tier_order_locked or price_changed (409), unsupported content type (415), validation, password_unchanged or invalid_price (422), rate limits (429), internal errors (500), and temporary unavailability (503). */
+		/** @description API error. Examples include invalid or expired tokens (400), credentials (401), CSRF or forbidden requests (403), not_found or email_change_not_pending (404), conflicts such as email_exists, email_taken, nickname_exists, pending_payments, admin_cannot_delete, tier_order_locked or price_changed (409), unsupported content type (415), validation, current_password_invalid, password_unchanged, email_unchanged, confirmation_mismatch or invalid_price (422), rate limits (429), internal errors (500), and temporary unavailability (503). */
 		Error: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2032,6 +2263,7 @@ export interface operations {
 			/** @description Current user or null for an anonymous/expired/revoked session */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2040,6 +2272,261 @@ export interface operations {
 					};
 				};
 			};
+			default: components['responses']['Error'];
+		};
+	};
+	deleteAccount: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DeleteAccountInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['AccountMessage'];
+			401: components['responses']['AccountUnauthorized'];
+			403: components['responses']['AccountCSRF'];
+			/** @description pending_payments or admin_cannot_delete. */
+			409: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			/** @description current_password_invalid, confirmation_mismatch or validation. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			429: components['responses']['AccountRateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	changePassword: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ChangePasswordInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['AccountMessage'];
+			401: components['responses']['AccountUnauthorized'];
+			403: components['responses']['AccountCSRF'];
+			/** @description current_password_invalid, password_unchanged or validation. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			429: components['responses']['AccountRateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	listSessions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Active sessions */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': {
+						sessions: components['schemas']['Session'][];
+					};
+				};
+			};
+			401: components['responses']['AccountUnauthorized'];
+			default: components['responses']['Error'];
+		};
+	};
+	revokeSession: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['schemas']['SessionID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['AccountMessage'];
+			401: components['responses']['AccountUnauthorized'];
+			403: components['responses']['AccountCSRF'];
+			/** @description not_found for an unknown, expired, revoked or other account's session. */
+			404: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			429: components['responses']['AccountRateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	revokeOtherSessions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Number of other active sessions revoked */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': {
+						revokedCount: number;
+					};
+				};
+			};
+			401: components['responses']['AccountUnauthorized'];
+			403: components['responses']['AccountCSRF'];
+			429: components['responses']['AccountRateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	requestEmailChange: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RequestEmailChangeInput'];
+			};
+		};
+		responses: {
+			202: components['responses']['AccountMessage'];
+			401: components['responses']['AccountUnauthorized'];
+			403: components['responses']['AccountCSRF'];
+			/** @description current_password_invalid, email_unchanged or validation. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			429: components['responses']['AccountRateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	confirmEmailChange: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Token'];
+			};
+		};
+		responses: {
+			200: components['responses']['AccountMessage'];
+			/** @description invalid_token for an invalid, consumed, canceled or expired token. */
+			400: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			403: components['responses']['AccountCSRF'];
+			/** @description email_taken if another account already uses the address. */
+			409: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			/** @description validation for a malformed JSON body. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			429: components['responses']['AccountRateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	cancelEmailChange: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['AccountMessage'];
+			401: components['responses']['AccountUnauthorized'];
+			403: components['responses']['AccountCSRF'];
+			/** @description email_change_not_pending for a missing or expired request. */
+			404: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'];
+				};
+			};
+			429: components['responses']['AccountRateLimited'];
 			default: components['responses']['Error'];
 		};
 	};

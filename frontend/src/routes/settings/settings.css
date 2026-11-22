@@ -1,0 +1,186 @@
+.settings-workspace {
+	--settings-control-line: #818ba2;
+	min-height: calc(100svh - var(--header-height));
+	background: var(--surface);
+}
+
+.settings-workspace .field input:not(:focus, [aria-invalid='true']),
+.settings-workspace .button-outline:not(:disabled, :hover) {
+	border-color: var(--settings-control-line);
+}
+
+.settings-page {
+	width: min(720px, calc(100% - 40px));
+	padding-block: clamp(28px, 6vw, 56px) 64px;
+	color: var(--ink);
+	font-size: 14px;
+	line-height: 1.55;
+	overflow-wrap: anywhere;
+}
+
+.settings-page h1 {
+	margin: 0 0 24px;
+	font-size: clamp(32px, 4vw, 44px);
+	font-weight: 800;
+	letter-spacing: -0.035em;
+	line-height: 1.15;
+}
+
+.settings-card {
+	padding: clamp(16px, 3.4vw, 26px);
+	margin-bottom: 14px;
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	background: var(--white);
+}
+
+.settings-card h2 {
+	margin: 0 0 14px;
+	font-size: 20px;
+	font-weight: 800;
+	letter-spacing: -0.02em;
+	line-height: 1.25;
+}
+
+.settings-subsection h3 {
+	margin: 0 0 10px;
+	font-size: 16px;
+	font-weight: 800;
+}
+
+.settings-subsection + .settings-subsection {
+	margin-top: 18px;
+	padding-top: 18px;
+	border-top: 1px solid var(--line);
+}
+
+.settings-muted,
+.settings-dialog-intro {
+	color: var(--muted);
+}
+
+.settings-dialog-intro {
+	margin: 0 0 16px;
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.settings-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 4px 16px;
+	min-height: 62px;
+	padding-block: 10px;
+	border-top: 1px solid var(--line);
+}
+
+.settings-label {
+	font-weight: 800;
+}
+
+.settings-link,
+.settings-destination {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	color: var(--blue-hover);
+	font-weight: 750;
+	cursor: pointer;
+}
+
+.settings-link {
+	text-align: start;
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+
+.settings-link:hover:not(:disabled, [aria-disabled='true']) {
+	color: var(--blue);
+}
+
+.settings-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 14px;
+}
+
+.settings-actions .button,
+.settings-small {
+	min-height: 44px;
+	padding: 9px 14px;
+	font-size: 14px;
+}
+
+.settings-destination {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 10px 0;
+	border-top: 1px solid var(--line);
+	text-decoration: none;
+}
+
+.settings-destination:hover strong {
+	text-decoration: underline;
+}
+
+.settings-destination svg {
+	flex: none;
+}
+
+.settings-destination span span {
+	display: block;
+	font-weight: 400;
+}
+
+.settings-status:not(:empty) {
+	margin-block: 10px;
+	color: var(--blue-hover);
+}
+
+.author-action {
+	margin-top: 10px;
+}
+
+.danger-zone {
+	margin-top: 28px;
+	margin-bottom: 0;
+	border-color: #eac4ca;
+}
+
+.danger-zone h2 {
+	color: var(--error);
+}
+
+.danger-zone > .button {
+	margin-top: 12px;
+}
+
+.settings-destructive-outline {
+	min-height: 44px;
+	padding: 9px 14px;
+	border-color: var(--error);
+	background: var(--white);
+	color: var(--error);
+}
+
+.settings-destructive-outline:hover {
+	background: #fff5f6;
+}
+
+.settings-destructive {
+	background: var(--error);
+	color: var(--white);
+}
+
+.settings-destructive:hover:not(:disabled) {
+	background: #8e1e2c;
+}
+
+@media (max-width: 520px) {
+	.settings-row {
+		flex-wrap: wrap;
+	}
+}

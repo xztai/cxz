@@ -4,12 +4,15 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, errorMessage, type User } from '#lib/api/client.js';
+	import { readActionToken } from '#lib/auth/action-token.js';
+	import { getNotice } from '#lib/moderation/feedback.js';
 	import { blockedVerification } from '#lib/moderation/labels.js';
 	import { emailError, passwordError } from '#lib/validation.js';
 	import PasswordField from './PasswordField.svelte';
 	import Icon from './Icon.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	const session = getSession();
+	const notify = getNotice();
 	let {
 		mode,
 		returnAuthor,
@@ -45,18 +48,14 @@
 				? mode === 'verify'
 					? 'Email подтверждён'
 					: 'Вы вошли в аккаунт'
-				: mode === 'reset'
-					? 'Пароль обновлён'
-					: 'Проверьте почту'
+				: 'Проверьте почту'
 			: titles[mode]
 	);
 	onMount(() => {
 		hydrated = true;
 		if (mode !== 'verify' && mode !== 'reset') return;
-		token = new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '';
-		// Keep the action token out of browser history, URLs and referrers after reading it.
-		window.history.replaceState(window.history.state, '', window.location.pathname);
-		if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+		token = readActionToken();
+		if (!token) {
 			message = 'В ссылке нет корректного кода. Запросите новое письмо.';
 			return;
 		}
@@ -107,7 +106,7 @@
 				session.setUser((await api.login({ email: email.trim(), password })).user);
 				if (returnReader) {
 					// The login route validates this return path against its route allowlist.
-					await goto(returnReader, { replaceState: true });
+					await goto(returnReader, { replace: true });
 				}
 			} else if (mode === 'verify') {
 				confirmedUser = (await api.verify(token)).user;
@@ -115,12 +114,32 @@
 			} else if (mode === 'forgot') await api.forgot(email.trim());
 			else {
 				await api.reset(token, password);
-				session.setUser(null);
+				password = '';
+				token = '';
+				ready = false;
+				session.clearAccount();
+				await session.refresh();
+				await goto(resolve('/login'), { replace: true, refreshAll: true });
+				notify('Пароль изменён. Войдите заново');
+				return;
 			}
 			success = true;
 			password = '';
 			token = '';
 		} catch (error) {
+			if (mode === 'reset' && error instanceof ApiError) {
+				if (error.code === 'password_unchanged') {
+					errors.password = errorMessage(error);
+					return;
+				}
+				if (error.status === 400) {
+					password = '';
+					token = '';
+					ready = false;
+					message = 'Ссылка устарела или уже использована.';
+					return;
+				}
+			}
 			if (mode === 'login' && error instanceof ApiError && error.code === 'email_unverified') {
 				password = '';
 				session.setVerification(email);
@@ -146,8 +165,7 @@
 <div class="auth-panel">
 	<noscript><p class="feedback">Для работы с аккаунтом включите JavaScript в браузере.</p></noscript
 	>
-	{#if complete}<span class="auth-symbol"
-			><Icon name={user || mode === 'reset' ? 'check' : 'mail'} size={30} /></span
+	{#if complete}<span class="auth-symbol"><Icon name={user ? 'check' : 'mail'} size={30} /></span
 		>{/if}
 	<h1>{title}</h1>
 	<div aria-live="polite">
@@ -170,8 +188,6 @@
 							: 'Найти авторов'}
 					<Icon name="arrow" /></a
 				>
-			{:else if mode === 'reset'}<p class="intro">Используйте новый пароль для входа в аккаунт.</p>
-				<a class="button button-primary" href={resolve('/login')}>Войти</a>
 			{:else}<p class="intro">
 					Если адрес подходит для этого действия, мы отправили письмо. Проверьте почту и папку
 					«Спам».
