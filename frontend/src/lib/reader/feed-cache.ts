@@ -1,9 +1,9 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { api, type FeedPost } from '#lib/api/client.js';
+import { api, type FeedPost, type Profile } from '#lib/api/client.js';
 import type { RequestIssue } from './requests.js';
 
 const feedLifetime = 5 * 60_000;
-const tierRequestLimit = 3;
+const authorRequestLimit = 3;
 
 export type TierNames = ReadonlyMap<string, string>;
 export type SavedFeed = {
@@ -21,8 +21,10 @@ export class FeedCache {
 	#saved?: SavedFeed;
 	#revision = 0;
 	#tierNames = new SvelteMap<string, TierNames>();
-	#requestedAuthors = new Set<string>();
-	#authorQueue: string[] = [];
+	#avatarMetadata = new Map<string, Profile['avatar']>();
+	#avatars = new SvelteMap<string, Profile['avatar']>();
+	#loadingAuthors = new Set<string>();
+	#authorQueue = new Map<string, (() => boolean) | undefined>();
 	#authorRequests = new AbortController();
 	#activeAuthorRequests = 0;
 
@@ -34,11 +36,20 @@ export class FeedCache {
 		if (this.#ownerId === ownerId) return;
 		this.#ownerId = ownerId;
 		this.clear();
-		this.#authorQueue = [];
-		this.#requestedAuthors.clear();
+		this.stopAuthorLoads();
 		this.#tierNames.clear();
+	}
+
+	stopAuthorLoads() {
+		this.#authorQueue.clear();
+		this.#loadingAuthors.clear();
 		this.#authorRequests.abort();
 		this.#authorRequests = new AbortController();
+		this.#avatarMetadata.clear();
+		for (const avatar of this.#avatars.values()) {
+			if (avatar) URL.revokeObjectURL(avatar.url);
+		}
+		this.#avatars.clear();
 	}
 
 	clear() {
@@ -61,35 +72,70 @@ export class FeedCache {
 		return this.#tierNames.get(nickname);
 	}
 
-	loadTierNames(nickname: string) {
-		if (!this.#ownerId || this.#requestedAuthors.has(nickname)) return;
-		this.#requestedAuthors.add(nickname);
-		this.#authorQueue.push(nickname);
+	avatar(nickname: string) {
+		return this.#avatars.get(nickname) ?? null;
+	}
+
+	loadAuthor(nickname: string, isVisible?: () => boolean) {
+		if (!this.#ownerId || this.#loadingAuthors.has(nickname)) return;
+		if (this.#avatars.has(nickname)) return;
+		if (!isVisible && (this.#tierNames.has(nickname) || this.#avatarMetadata.has(nickname))) return;
+		this.#authorQueue.set(nickname, isVisible);
 		this.#loadQueuedAuthors();
 	}
 
 	#loadQueuedAuthors() {
-		while (this.#activeAuthorRequests < tierRequestLimit) {
-			const nickname = this.#authorQueue.shift();
-			if (nickname === undefined) return;
+		for (const [nickname, isVisible] of this.#authorQueue) {
+			if (this.#activeAuthorRequests >= authorRequestLimit) return;
+			this.#authorQueue.delete(nickname);
+			if (isVisible && !isVisible()) continue;
+			this.#loadingAuthors.add(nickname);
 			this.#activeAuthorRequests++;
 			const { signal } = this.#authorRequests;
-			void api
-				.author(nickname, signal)
-				.then(
-					({ tiers }) => {
-						if (!signal.aborted) {
-							this.#tierNames.set(nickname, new Map(tiers.map(({ id, name }) => [id, name])));
-						}
-					},
-					() => {
-						// Access remains readable with the fallback label for this session.
-					}
-				)
-				.finally(() => {
-					this.#activeAuthorRequests--;
-					this.#loadQueuedAuthors();
-				});
+			void this.#loadAuthor(nickname, signal, isVisible).finally(() => {
+				if (!signal.aborted) this.#loadingAuthors.delete(nickname);
+				this.#activeAuthorRequests--;
+				this.#loadQueuedAuthors();
+			});
+		}
+	}
+
+	async #loadAuthor(nickname: string, signal: AbortSignal, isVisible?: () => boolean) {
+		if (!this.#avatarMetadata.has(nickname)) {
+			try {
+				const { profile, tiers } = await api.author(nickname, signal);
+				if (signal.aborted) return;
+				this.#tierNames.set(nickname, new Map(tiers.map(({ id, name }) => [id, name])));
+				this.#avatarMetadata.set(nickname, profile.avatar);
+			} catch {
+				if (!signal.aborted) this.#avatarMetadata.set(nickname, null);
+			}
+		}
+
+		if (signal.aborted || !isVisible?.()) return;
+		const avatar = this.#avatarMetadata.get(nickname);
+		if (!avatar) {
+			this.#avatars.set(nickname, null);
+			return;
+		}
+
+		try {
+			const response = await fetch(avatar.url, {
+				credentials: 'same-origin',
+				cache: 'no-store',
+				signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
+			});
+			if (signal.aborted) return;
+			if (!response.ok) {
+				this.#avatars.set(nickname, null);
+				return;
+			}
+			const blob = await response.blob();
+			if (!signal.aborted) {
+				this.#avatars.set(nickname, { ...avatar, url: URL.createObjectURL(blob) });
+			}
+		} catch {
+			if (!signal.aborted) this.#avatars.set(nickname, null);
 		}
 	}
 }

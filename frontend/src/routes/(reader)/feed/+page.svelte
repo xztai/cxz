@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { navigating } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { api, ApiError } from '#lib/api/client.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
@@ -124,28 +125,55 @@
 
 	onMount(() => {
 		if (!restored) void load();
-		return () => request?.abort();
+		return () => {
+			request?.abort();
+			authorObserver?.disconnect();
+			authorObserver = undefined;
+			cache.stopAuthorLoads();
+		};
 	});
 
 	const authorTargets = new WeakMap<Element, string>();
+	const visibleAuthors = new SvelteMap<string, SvelteSet<Element>>();
 	let authorObserver: IntersectionObserver | undefined;
 
-	function observeAuthor(element: HTMLElement, nickname: string) {
+	function hideAuthor(element: Element, nickname: string) {
+		const cards = visibleAuthors.get(nickname);
+		cards?.delete(element);
+		if (cards?.size === 0) visibleAuthors.delete(nickname);
+	}
+
+	function observeAuthor(element: HTMLElement, nickname: string, hasTier: boolean) {
 		if (typeof IntersectionObserver === 'undefined') {
-			cache.loadTierNames(nickname);
+			if (hasTier) cache.loadAuthor(nickname);
 			return;
 		}
 		authorObserver ??= new IntersectionObserver((entries, observer) => {
-			for (const entry of entries) {
-				if (!entry.isIntersecting) continue;
-				observer.unobserve(entry.target);
-				const author = authorTargets.get(entry.target);
-				if (author) cache.loadTierNames(author);
+			if (observer !== authorObserver || ownerId !== session.user?.id) return;
+			const entering = new SvelteSet<string>();
+			for (const { target, isIntersecting } of entries) {
+				const author = authorTargets.get(target);
+				if (!author) continue;
+				if (isIntersecting) {
+					let cards = visibleAuthors.get(author);
+					if (!cards) visibleAuthors.set(author, (cards = new SvelteSet()));
+					cards.add(target);
+					entering.add(author);
+				} else {
+					hideAuthor(target, author);
+				}
+			}
+			for (const author of entering) {
+				cache.loadAuthor(author, () => visibleAuthors.has(author));
 			}
 		});
 		authorTargets.set(element, nickname);
 		authorObserver.observe(element);
-		return () => authorObserver?.unobserve(element);
+		return () => {
+			authorObserver?.unobserve(element);
+			authorTargets.delete(element);
+			hideAuthor(element, nickname);
+		};
 	}
 
 	function observeNext(element: HTMLElement) {
@@ -176,11 +204,14 @@
 			<li
 				data-post-id={post.id}
 				style:--post-height={height === undefined ? undefined : height + 'px'}
-				{@attach post.minimumTierId === null
-					? undefined
-					: (element) => observeAuthor(element, post.authorNickname)}
+				{@attach (element) =>
+					observeAuthor(element, post.authorNickname, post.minimumTierId !== null)}
 			>
-				<FeedCard {post} tiers={cache.tierNames(post.authorNickname)} />
+				<FeedCard
+					{post}
+					tiers={cache.tierNames(post.authorNickname)}
+					avatar={cache.avatar(post.authorNickname)}
+				/>
 			</li>
 		{/each}
 	</ul>

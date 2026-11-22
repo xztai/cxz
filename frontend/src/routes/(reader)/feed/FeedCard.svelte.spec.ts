@@ -16,6 +16,17 @@ const post: FeedPost = {
 	canRead: false
 };
 
+it('keeps the original ISO date and the full date and time on the time element', () => {
+	const { container } = render(FeedCard, { post });
+	const time = container.querySelector('time');
+	expect(time?.getAttribute('datetime')).toBe(post.publishedAt);
+	expect(time?.title).toBe(
+		new Intl.DateTimeFormat('ru', { dateStyle: 'long', timeStyle: 'short' }).format(
+			new Date(post.publishedAt!)
+		)
+	);
+});
+
 it('clamps the full title and plain text teaser to two lines', async () => {
 	const title = 'С'.repeat(200);
 	const teaser = '<b>Тизер</b>\n\n' + 'Т'.repeat(1986);

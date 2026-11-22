@@ -1,10 +1,9 @@
 import type { FeedPost } from '#lib/api/client.js';
 import type { TierNames } from '#lib/reader/feed-cache.js';
 
-const minute = 60_000;
-const hour = 60 * minute;
-const day = 24 * hour;
+const day = 86_400_000;
 const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'always' });
+const todayOrYesterday = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
 const monthDay = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' });
 const yearMonthDay = new Intl.DateTimeFormat('ru', {
 	day: 'numeric',
@@ -13,21 +12,19 @@ const yearMonthDay = new Intl.DateTimeFormat('ru', {
 });
 const dateTime = new Intl.DateTimeFormat('ru', { dateStyle: 'long', timeStyle: 'short' });
 
+function calendarDay(date: Date) {
+	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / day;
+}
+
 export function formatFeedDate(value: FeedPost['publishedAt'], now = new Date()) {
 	if (value === null) return;
 	const date = new Date(value);
-	const elapsed = now.getTime() - date.getTime();
+	const daysAgo = calendarDay(now) - calendarDay(date);
 	let text: string;
-	if (elapsed < 0 || elapsed >= 7 * day) {
+	if (daysAgo < 0 || daysAgo >= 7) {
 		text = (date.getFullYear() === now.getFullYear() ? monthDay : yearMonthDay).format(date);
-	} else if (elapsed < minute) {
-		text = 'Только что';
-	} else if (elapsed < hour) {
-		text = relative.format(-Math.floor(elapsed / minute), 'minute');
-	} else if (elapsed < day) {
-		text = relative.format(-Math.floor(elapsed / hour), 'hour');
 	} else {
-		text = relative.format(-Math.floor(elapsed / day), 'day');
+		text = (daysAgo <= 1 ? todayOrYesterday : relative).format(-daysAgo, 'day');
 	}
 	return { text, title: dateTime.format(date) };
 }

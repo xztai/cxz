@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { ApiError, api, type FeedPost } from '#lib/api/client.js';
+import { ApiError, api, type FeedPost, type Profile } from '#lib/api/client.js';
 import { FeedCache } from '#lib/reader/feed-cache.js';
 import Feed from './+page.svelte';
 import '../../layout.css';
@@ -23,8 +23,8 @@ const first: FeedPost = {
 };
 const next = { ...first, id: '2', title: 'Следующая публикация' };
 
-function setup() {
-	vi.stubGlobal('IntersectionObserver', undefined);
+function setup(observe = false) {
+	if (!observe) vi.stubGlobal('IntersectionObserver', undefined);
 	const readerFeed = new FeedCache();
 	readerFeed.setOwner('1');
 	getSession.mockReturnValue({ user: { id: '1' }, readerFeed });
@@ -36,6 +36,117 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
+
+const avatarMetadata = {
+	url: '/api/v1/authors/garden/images/avatar?v=test',
+	contentType: 'image/png',
+	sizeBytes: 68,
+	width: 1,
+	height: 1
+};
+
+function mockAuthor(avatar: Profile['avatar']) {
+	return vi.spyOn(api, 'author').mockImplementation(async (nickname) => ({
+		profile: {
+			id: '2',
+			nickname,
+			displayName: first.authorName,
+			description: '',
+			avatar: nickname === first.authorNickname ? avatar : null,
+			cover: null
+		},
+		tiers: [
+			{
+				id: '3',
+				name: 'Мастерская',
+				description: '',
+				priceKopecks: 100,
+				used: true,
+				archived: false,
+				position: 1
+			}
+		]
+	}));
+}
+
+function cardAvatar(container: HTMLElement, post: FeedPost) {
+	return container.querySelector<HTMLElement>(`[data-post-id="${post.id}"] .avatar`);
+}
+
+it('loads one image for the visible author and shares the profile with tier labels', async () => {
+	await page.viewport(900, 600);
+	const offscreen = { ...first, id: '99', authorNickname: 'lake', authorName: 'Лесное озеро' };
+	const posts = [
+		first,
+		{ ...next, minimumTierId: '3' },
+		...Array.from({ length: 16 }, (_, index) => ({ ...first, id: String(index + 3) })),
+		offscreen
+	];
+	setup(true).mockResolvedValue({ posts, nextCursor: null });
+	const author = mockAuthor(avatarMetadata);
+	const download = Promise.withResolvers<Response>();
+	const fetchAvatar = vi.spyOn(window, 'fetch').mockReturnValue(download.promise);
+	const { container, unmount } = render(Feed);
+	await expect.element(page.getByText('Мастерская', { exact: true })).toBeVisible();
+	const firstAvatar = cardAvatar(container, first)!;
+	const secondAvatar = cardAvatar(container, next)!;
+	expect(firstAvatar.textContent.trim()).toBe('ТС');
+	const size = firstAvatar.getBoundingClientRect().width;
+	const png = Uint8Array.from(
+		atob(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRVEAAAAASUVORK5CYII='
+		),
+		(char) => char.charCodeAt(0)
+	);
+	download.resolve(new Response(png, { headers: { 'Content-Type': 'image/png' } }));
+	await vi.waitFor(() => {
+		const source = firstAvatar.querySelector('img.loaded')?.getAttribute('src');
+		expect(source).toMatch(/^blob:/);
+		expect(secondAvatar.querySelector('img.loaded')?.getAttribute('src')).toBe(source);
+	});
+	const source = firstAvatar.querySelector('img')?.getAttribute('src');
+	expect(firstAvatar.getBoundingClientRect().width).toBe(size);
+	expect(author.mock.calls.map(([nickname]) => nickname)).toEqual(['garden']);
+	expect(fetchAvatar.mock.calls.map(([url]) => url)).toEqual([avatarMetadata.url]);
+
+	container.querySelector('[data-post-id="99"]')?.scrollIntoView();
+	await vi.waitFor(() =>
+		expect(author.mock.calls.map(([nickname]) => nickname)).toEqual(['garden', 'lake'])
+	);
+	expect(cardAvatar(container, offscreen)?.textContent.trim()).toBe('ЛО');
+	expect(fetchAvatar).toHaveBeenCalledTimes(1);
+	const revoke = vi.spyOn(URL, 'revokeObjectURL');
+	await unmount();
+	expect(revoke).toHaveBeenCalledWith(source);
+});
+
+it.each([404, 503, 200])(
+	'keeps initials for all cards when the avatar fails (%i)',
+	async (status) => {
+		await page.viewport(900, 600);
+		setup(true).mockResolvedValue({ posts: [first, next], nextCursor: null });
+		const author = mockAuthor(avatarMetadata);
+		const download = Promise.withResolvers<Response>();
+		const fetchAvatar = vi.spyOn(window, 'fetch').mockReturnValue(download.promise);
+		const { container } = render(Feed);
+		await vi.waitFor(() => expect(fetchAvatar).toHaveBeenCalledTimes(1));
+		const decodeError =
+			status === 200
+				? new Promise<Event>((resolve) =>
+						container.addEventListener('error', resolve, { capture: true, once: true })
+					)
+				: undefined;
+		download.resolve(
+			new Response('invalid image', { status, headers: { 'Content-Type': 'image/png' } })
+		);
+		await decodeError;
+		await vi.waitFor(() => expect(container.querySelector('.avatar img')).toBeNull());
+		expect(cardAvatar(container, first)?.textContent.trim()).toBe('ТС');
+		expect(cardAvatar(container, next)?.textContent.trim()).toBe('ТС');
+		expect(author).toHaveBeenCalledTimes(1);
+		expect(fetchAvatar).toHaveBeenCalledTimes(1);
+	}
+);
 
 it('deduplicates pages and focuses the first new post after the button is pressed', async () => {
 	const feed = setup();

@@ -1,12 +1,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { FeedPost } from '#lib/api/client.js';
+	import type { FeedPost, Profile } from '#lib/api/client.js';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import type { TierNames } from '#lib/reader/feed-cache.js';
 	import { accessLabel, formatFeedDate } from './format.js';
 
-	let { post, tiers }: { post: FeedPost; tiers?: TierNames } = $props();
+	let {
+		post,
+		tiers,
+		avatar = null
+	}: { post: FeedPost; tiers?: TierNames; avatar?: Profile['avatar'] } = $props();
 	const date = $derived(formatFeedDate(post.publishedAt));
 	const access = $derived(accessLabel(post, tiers));
 	const accessId = $derived(`feed-access-${post.id}`);
@@ -21,8 +25,7 @@
 				href={resolve('/authors/[nickname]', { nickname: post.authorNickname })}
 				title={post.authorName}
 			>
-				<!-- Initials avoid private, no-store image requests for repeated authors in the feed. -->
-				<Avatar image={null} name={post.authorName} nickname={post.authorNickname} size={26} />
+				<Avatar image={avatar} name={post.authorName} nickname={post.authorNickname} size={26} />
 				<span>{post.authorName}</span>
 			</a>
 			{#if date && post.publishedAt}
