@@ -12,6 +12,9 @@
 		type PostInput,
 		type Tier
 	} from '#lib/api/client.js';
+	import HiddenPostNotice from '#lib/moderation/HiddenPostNotice.svelte';
+	import ReaderDialog from '#lib/reader/ReaderDialog.svelte';
+	import { hiddenPostPublishNote } from '#lib/moderation/labels.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 	import PostAttachments from './PostAttachments.svelte';
@@ -25,13 +28,16 @@
 	const isActive = studioEditorIsActive(ownerId);
 	const initial = untrack(() => initialPost);
 	let post = $state.raw(initial);
+	let hidden = $derived(post?.moderation?.hidden);
 	let fields = $state<PostInput>({
 		title: initial?.title ?? '',
 		teaser: initial?.teaser ?? '',
 		bodyMarkdown: initial?.bodyMarkdown ?? '',
 		minimumTierId: initial?.minimumTierId ?? null
 	});
-	let operation = $state<'save' | 'publish' | 'unpublish'>();
+	let operation = $state<'save' | 'publish' | 'unpublish' | 'delete'>();
+	let deleting = $state(false);
+	let deleteError = $state('');
 	let feedback = $state<App.PageState['postEditorFeedback']>(
 		untrack(() => page.state.postEditorFeedback)
 	);
@@ -63,6 +69,7 @@
 		event.preventDefault();
 		if (operation || attachmentsBusy || !isActive()) return;
 		const publish = (event.submitter as HTMLButtonElement | null)?.value === 'publish';
+		if (publish && hidden) return;
 		const input = { ...fields };
 		operation = publish ? 'publish' : 'save';
 		feedback = undefined;
@@ -76,16 +83,18 @@
 			fields.title = post.title;
 			feedback = { text: 'Изменения сохранены.' };
 
-			if (publish) {
+			if (publish && !post.moderation?.hidden) {
 				try {
 					const result = await api.publishPost(ownerId, post.id);
 					if (!isActive()) return;
 					post = result.post;
-					feedback = { text: 'Пост опубликован.' };
-				} catch {
+					feedback = {
+						text: post.moderation?.hidden ? hiddenPostPublishNote : 'Пост опубликован.'
+					};
+				} catch (error) {
 					if (!isActive()) return;
 					feedback = {
-						text: 'Черновик сохранён. Не удалось опубликовать пост. Повторите попытку.',
+						text: `Черновик сохранён. ${errorMessage(error)}`,
 						error: true
 					};
 				}
@@ -106,17 +115,36 @@
 	}
 
 	async function unpublish() {
-		if (operation || attachmentsBusy || !post?.publishedAt || !isActive()) return;
+		if (operation || attachmentsBusy || hidden || !post?.publishedAt || !isActive()) return;
 		operation = 'unpublish';
 		feedback = undefined;
 		try {
 			const result = await api.unpublishPost(ownerId, post.id);
 			if (!isActive()) return;
 			post = result.post;
-			feedback = { text: 'Пост снят с публикации.' };
+			feedback = {
+				text: post.moderation?.hidden ? hiddenPostPublishNote : 'Пост снят с публикации.'
+			};
 			await invalidate('studio:overview');
 		} catch (error) {
 			if (isActive()) feedback = { text: errorMessage(error), error: true };
+		} finally {
+			operation = undefined;
+		}
+	}
+	async function removePost(event: SubmitEvent) {
+		event.preventDefault();
+		if (!post || operation || attachmentsBusy || !isActive()) return;
+		operation = 'delete';
+		deleteError = '';
+		try {
+			await api.deletePost(ownerId, post.id);
+			if (isActive()) {
+				await invalidate('studio:overview');
+				if (isActive()) await goto(resolve('/studio/posts'), { replaceState: true });
+			}
+		} catch (error) {
+			if (isActive()) deleteError = errorMessage(error);
 		} finally {
 			operation = undefined;
 		}
@@ -147,7 +175,8 @@
 				<button
 					type="button"
 					class="button button-outline"
-					disabled={!!operation || attachmentsBusy}
+					disabled={!!operation || attachmentsBusy || hidden}
+					title={hidden ? hiddenPostPublishNote : undefined}
 					onclick={unpublish}
 				>
 					{operation === 'unpublish' ? 'Снимаем…' : 'Снять'}
@@ -157,7 +186,8 @@
 					type="submit"
 					form="post-editor-form"
 					class="button button-primary"
-					disabled={!!operation || attachmentsBusy}
+					disabled={!!operation || attachmentsBusy || hidden}
+					title={hidden ? hiddenPostPublishNote : undefined}
 					value="publish"
 				>
 					{operation === 'publish' ? 'Публикуем…' : 'Опубликовать'}
@@ -172,6 +202,47 @@
 		<p class="feedback" role="status">{feedback?.text ?? ''}</p>
 	{/if}
 </header>
+
+{#if hidden}
+	<HiddenPostNotice />
+	<button
+		type="button"
+		class="button button-outline remove-hidden"
+		aria-haspopup="dialog"
+		disabled={!!operation || attachmentsBusy}
+		onclick={() => {
+			deleteError = '';
+			deleting = true;
+		}}
+	>
+		Удалить пост
+	</button>
+	{#if deleting}
+		<ReaderDialog
+			title="Удалить пост?"
+			busy={operation === 'delete'}
+			onClose={() => (deleting = false)}
+		>
+			{#snippet children(close)}
+				<form onsubmit={removePost}>
+					<p>Пост <strong>«{post?.title}»</strong> будет удалён безвозвратно.</p>
+					<p class="feedback error-feedback" role="alert">{deleteError}</p>
+					<div class="delete-actions">
+						<button
+							type="button"
+							class="button button-outline"
+							disabled={operation === 'delete'}
+							onclick={close}>Отмена</button
+						>
+						<button type="submit" class="button button-danger" disabled={operation === 'delete'}>
+							{operation === 'delete' ? 'Удаляем…' : 'Удалить'}
+						</button>
+					</div>
+				</form>
+			{/snippet}
+		</ReaderDialog>
+	{/if}
+{/if}
 
 <div class="editor-layout">
 	<form
@@ -268,6 +339,25 @@
 </div>
 
 <style>
+	.remove-hidden {
+		margin-bottom: 16px;
+		color: var(--error);
+	}
+	.delete-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: end;
+		gap: 8px;
+		margin-top: 14px;
+	}
+	.button-danger {
+		color: var(--white);
+		background: var(--error);
+	}
+	.button-danger:hover:not(:disabled) {
+		background: #842031;
+	}
+
 	.editor-header {
 		margin-block-end: 24px;
 	}

@@ -1,25 +1,42 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { Profile } from '#lib/api/client.js';
 
 	let {
 		profile,
-		publicPage = false
+		publicPage = false,
+		profileAction
 	}: {
 		profile: Pick<Profile, 'cover' | 'avatar' | 'displayName' | 'nickname' | 'description'>;
 		publicPage?: boolean;
+		profileAction?: Snippet;
 	} = $props();
+	let failedAvatar = $state<string>();
+	let failedCover = $state<string>();
 	let initial = $derived(Array.from(profile.displayName.trim())[0]?.toLocaleUpperCase('ru-RU'));
 </script>
 
 <div class={{ 'public-profile': publicPage }}>
-	{#if profile.cover}
-		<img class="cover" src={profile.cover.url} alt="Обложка страницы автора" />
+	{#if profile.cover && profile.cover.url !== failedCover}
+		<img
+			class="cover"
+			src={profile.cover.url}
+			alt="Обложка страницы автора"
+			onerror={() => (failedCover = profile.cover?.url)}
+		/>
 	{:else if publicPage}
 		<div class="cover cover-placeholder" aria-hidden="true"></div>
 	{/if}
 	<div class="profile-heading">
-		{#if profile.avatar}
-			<img class="avatar" src={profile.avatar.url} alt="" width="88" height="88" />
+		{#if profile.avatar && profile.avatar.url !== failedAvatar}
+			<img
+				class="avatar"
+				src={profile.avatar.url}
+				alt=""
+				width="88"
+				height="88"
+				onerror={() => (failedAvatar = profile.avatar?.url)}
+			/>
 		{:else if publicPage}
 			<span class="avatar avatar-placeholder" aria-hidden="true">{initial}</span>
 		{/if}
@@ -27,6 +44,7 @@
 			<h1>{profile.displayName}</h1>
 			{#if profile.nickname}<p class="nickname">@{profile.nickname}</p>{/if}
 		</div>
+		{#if profileAction}<div class="profile-action">{@render profileAction()}</div>{/if}
 	</div>
 	{#if profile.description}<p class="description">{profile.description}</p>{/if}
 </div>
@@ -44,6 +62,10 @@
 		align-items: center;
 		gap: 24px;
 		overflow-wrap: anywhere;
+	}
+	.profile-action {
+		margin: 30px 0 0 auto;
+		flex: none;
 	}
 	.profile-heading h1 {
 		margin-bottom: 10px;

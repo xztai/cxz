@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { api, ApiError, errorMessage, type Post, type Profile } from '#lib/api/client.js';
+	import ReportTrigger from '#lib/moderation/ReportTrigger.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import { formatPostDate } from '#lib/studio/format.js';
@@ -15,6 +17,7 @@
 	let post = $state.raw<Post | null>(null);
 	let profile = $state.raw<Profile | null>(null);
 	let missing = $state(false);
+	let unavailable = $state(false);
 	let message = $state('');
 	let mediaAccessLost = $state(false);
 	let recheckingAccess = $state(false);
@@ -27,14 +30,19 @@
 	async function loadPost() {
 		message = '';
 		missing = !/^[1-9]\d{0,18}$/.test(id);
-		if (missing) return;
+		if (missing) {
+			void goto(resolve('/404'), { replaceState: true });
+			return;
+		}
 		let opened: Post;
 		try {
 			({ post: opened } = await api.post(id, signal));
 		} catch (error) {
 			if (signal.aborted) return;
-			if (error instanceof ApiError && error.status === 404) missing = true;
-			else message = errorMessage(error);
+			if (error instanceof ApiError && error.status === 404) {
+				missing = true;
+				void goto(resolve('/404'), { replaceState: true });
+			} else message = errorMessage(error);
 			return;
 		}
 		if (signal.aborted) return;
@@ -49,6 +57,12 @@
 
 	function updateAccess(status: number) {
 		if (status === 401) void session.refresh();
+		if (status === 404) {
+			post = null;
+			profile = null;
+			missing = true;
+			unavailable = true;
+		}
 		if (status === 403 && post && post.minimumTierId) {
 			post = {
 				...post,
@@ -70,7 +84,7 @@
 		} catch (error) {
 			if (signal.aborted) return;
 			post = null;
-			if (error instanceof ApiError && error.status === 404) missing = true;
+			if (error instanceof ApiError && error.status === 404) updateAccess(404);
 			else message = errorMessage(error);
 		} finally {
 			if (!signal.aborted) recheckingAccess = false;
@@ -114,6 +128,13 @@
 					{:else if post.publishedAt}
 						<span class="access-label">Публично</span>
 					{/if}
+					{#if post.publishedAt}
+						<ReportTrigger
+							target={{ type: 'post', id: post.id }}
+							own={session.user?.nickname === post.authorNickname}
+							onMissing={() => updateAccess(404)}
+						/>
+					{/if}
 				</div>
 			</header>
 
@@ -156,10 +177,9 @@
 			/>
 		{/if}
 	{:else if missing || message}
-		{#if mediaAccessLost}
-			<p class="feedback error-feedback" role="status">Доступ закончился</p>
-		{/if}
-		<h1>{missing ? 'Пост не найден' : 'Не удалось открыть пост'}</h1>
+		<h1>
+			{unavailable ? 'Материал недоступен' : missing ? 'Пост не найден' : 'Не удалось открыть пост'}
+		</h1>
 		{#if missing}
 			<a class="button button-outline" href={resolve('/authors')}>Найти авторов</a>
 		{:else}

@@ -11,6 +11,8 @@
 	import TierPicker from '#lib/reader/TierPicker.svelte';
 	import {
 		billingError,
+		checkoutUnavailable,
+		unavailableCheckout,
 		checkoutResult,
 		priceChanged,
 		priceError,
@@ -54,6 +56,7 @@
 	let sending = $state(false);
 	let loading = $state(true);
 	let needsAuthor = $state(true);
+	let unavailable = $state(false);
 	let issue = $state.raw<RequestIssue | null>(null);
 	let waiting = $state(false);
 	let priceToRefresh = $state<string>();
@@ -93,6 +96,13 @@
 			}
 			return;
 		}
+		if (unavailableCheckout(error)) {
+			unavailable = true;
+			author = undefined;
+			openPayment = undefined;
+			issue = { text: checkoutUnavailable, retryAt: 0 };
+			return;
+		}
 		if (error instanceof ApiError) {
 			if (error.code === 'payments_disabled') {
 				session.readerPaymentsEnabled = false;
@@ -127,7 +137,7 @@
 	}
 
 	function resetOnReturn(event: PageTransitionEvent) {
-		if (!event.persisted) return;
+		if (!event.persisted || unavailable) return;
 		sending = false;
 		autoRenew = false;
 		issue = null;
@@ -231,7 +241,7 @@
 		{#if issue}<ReaderIssue
 				{issue}
 				bind:waiting
-				retry={needsAuthor ? () => void loadAuthor(priceToRefresh) : undefined}
+				retry={needsAuthor && !unavailable ? () => void loadAuthor(priceToRefresh) : undefined}
 			/>{/if}
 		{#if current || activeSubscription}
 			<p class="hint">
@@ -270,7 +280,7 @@
 				<a class="button button-outline" href={resolve('/(reader)/payments')}>К платежам</a>
 				<button class="button button-outline" type="button" onclick={close}>Закрыть</button>
 			</div>
-		{:else if !needsAuthor}
+		{:else if !needsAuthor && !unavailable}
 			<form onsubmit={checkout} aria-busy={sending}>
 				<TierPicker
 					{tiers}
@@ -316,7 +326,7 @@
 				</div>
 			</form>
 		{/if}
-		{#if needsAuthor && !sending}
+		{#if (needsAuthor || unavailable) && !sending}
 			<div class="actions">
 				<button class="button button-outline" type="button" onclick={close}>Закрыть</button>
 			</div>

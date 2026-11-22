@@ -83,3 +83,20 @@ describe('subscription card', () => {
 		await expect.element(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();
 	});
 });
+
+it('offers a new checkout after the author regains access', async () => {
+	card({ active: true, autoRenew: false, stoppedReason: 'author_blocked' });
+	await expect
+		.element(page.getByText('Автор был заблокирован. Продления остановлены'))
+		.toBeVisible();
+	await expect
+		.element(page.getByRole('link', { name: 'Оформить снова' }))
+		.toHaveAttribute('href', '/authors/quiet-garden/subscribe?tier=2');
+});
+
+it('offers a new checkout for a recovered subscriber and keeps the paid date', async () => {
+	card({ active: true, autoRenew: false, stoppedReason: 'account_blocked' });
+	await expect.element(page.getByText('Продления остановлены')).toBeVisible();
+	await expect.element(page.getByText(/Оплачено до/)).toBeVisible();
+	await expect.element(page.getByRole('link', { name: 'Оформить снова' })).toBeVisible();
+});

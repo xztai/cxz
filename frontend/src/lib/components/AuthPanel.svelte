@@ -4,6 +4,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, errorMessage, type User } from '#lib/api/client.js';
+	import { blockedVerification } from '#lib/moderation/labels.js';
 	import { emailError, passwordError } from '#lib/validation.js';
 	import PasswordField from './PasswordField.svelte';
 	import Icon from './Icon.svelte';
@@ -72,7 +73,10 @@
 			email = (await api.preview(token)).email;
 			ready = true;
 		} catch (error) {
-			message = errorMessage(error);
+			message =
+				mode === 'verify' && error instanceof ApiError && error.code === 'account_blocked'
+					? blockedVerification
+					: errorMessage(error);
 		} finally {
 			busy = false;
 		}
@@ -102,7 +106,7 @@
 			if (mode === 'login') {
 				session.setUser((await api.login({ email: email.trim(), password })).user);
 				if (returnReader) {
-					// The login route validates this return path against its reader route allowlist.
+					// The login route validates this return path against its route allowlist.
 					await goto(returnReader, { replaceState: true });
 				}
 			} else if (mode === 'verify') {
@@ -123,7 +127,10 @@
 				await goto(resolve('/auth/check-email'));
 				return;
 			}
-			message = errorMessage(error);
+			message =
+				mode === 'verify' && error instanceof ApiError && error.code === 'account_blocked'
+					? blockedVerification
+					: errorMessage(error);
 		} finally {
 			busy = false;
 		}

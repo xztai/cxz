@@ -41,7 +41,7 @@ describe('reader formatting', () => {
 		expect(failureLabel('secret_backend_code')).toBe('Оплата не прошла.');
 		expect(stoppedLabel('canceled')).toBe('Вы отменили автопродление.');
 		expect(stoppedLabel('tier_archived')).toBe('Уровень подписки архивирован.');
-		expect(stoppedLabel('account_blocked')).toBe('Аккаунт недоступен.');
+		expect(stoppedLabel('account_blocked')).toBe('Продления остановлены');
 		expect(stoppedLabel('payment_canceled')).toBe('Оплата не прошла. Автопродление отключено.');
 		expect(stoppedLabel('secret_backend_code')).toBe('Автопродление отключено.');
 		expect(stoppedLabel('')).toBe('');

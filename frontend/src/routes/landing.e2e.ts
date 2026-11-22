@@ -456,6 +456,7 @@ test('check-email and email correction fit narrow screens with long addresses', 
 });
 
 test('discovery searches real API results and opens the public profile', async ({ page }) => {
+	await mockAuthorSections(page);
 	const profile = {
 		id: '2',
 		nickname: 'studio',
@@ -484,9 +485,12 @@ const authorImage = Buffer.from(
 	'base64'
 );
 
-async function mockAuthorImages(page: Page) {
+async function mockAuthorSections(page: Page) {
 	await page.route('**/api/v1/authors/*/images/*', (route) =>
 		route.fulfill({ contentType: 'image/png', body: authorImage })
+	);
+	await page.route('**/api/v1/authors/*/posts?*', (route) =>
+		route.fulfill({ json: { posts: [], hasMore: false } })
 	);
 }
 
@@ -537,13 +541,13 @@ async function expectAuthorProfile(page: Page, profile: ReturnType<typeof author
 		profile.cover.url
 	);
 	await expect(page).toHaveTitle(`${profile.displayName} — etheyl`);
-	await expect(page.locator('main [aria-live="polite"]')).toHaveAttribute('aria-busy', 'false');
+	await expect(page.getByText('Пока нет публикаций')).toBeVisible();
 }
 
 test('author nickname navigation updates the public profile and browser history', async ({
 	page
 }) => {
-	await mockAuthorImages(page);
+	await mockAuthorSections(page);
 	for (const profile of [firstAuthor, secondAuthor]) {
 		await page.route(`**/api/v1/authors/${profile.nickname}`, (route) =>
 			route.fulfill({ json: { profile, tiers: [] } })
@@ -561,7 +565,7 @@ test('author nickname navigation updates the public profile and browser history'
 test('author nickname navigation discards a superseded profile response', async ({ page }) => {
 	const releaseFirst = Promise.withResolvers<void>();
 	const firstHandled = Promise.withResolvers<void>();
-	await mockAuthorImages(page);
+	await mockAuthorSections(page);
 	await page.route(`**/api/v1/authors/${firstAuthor.nickname}`, async (route) => {
 		await releaseFirst.promise;
 		try {
@@ -580,7 +584,10 @@ test('author nickname navigation discards a superseded profile response', async 
 	try {
 		await page.goto(`/authors/${firstAuthor.nickname}`);
 		await firstRequest;
-		await expect(page.getByText('Загружаем страницу…')).toBeVisible();
+		await expect(page.getByRole('main').getByRole('status')).toHaveText(
+			'Загружаем страницу автора…'
+		);
+		await expect(page.locator('main [aria-busy="true"]')).toBeVisible();
 		await navigateToSecondAuthor(page);
 		await expectAuthorProfile(page, secondAuthor);
 	} finally {
@@ -592,7 +599,7 @@ test('author nickname navigation discards a superseded profile response', async 
 
 test('author nickname navigation retries the current profile after an error', async ({ page }) => {
 	const requestedNicknames: string[] = [];
-	await mockAuthorImages(page);
+	await mockAuthorSections(page);
 	await page.route('**/api/v1/authors/*', (route) => {
 		const nickname = new URL(route.request().url()).pathname.split('/').at(-1)!;
 		requestedNicknames.push(nickname);
@@ -600,7 +607,10 @@ test('author nickname navigation retries the current profile after an error', as
 			return route.fulfill({ json: { profile: firstAuthor, tiers: [] } });
 		}
 		if (requestedNicknames.length === 2) {
-			return route.fulfill({ status: 404, json: { error: 'not_found' } });
+			return route.fulfill({
+				status: 503,
+				json: { error: { code: 'busy', message: 'Сервис временно недоступен.' } }
+			});
 		}
 		return route.fulfill({ json: { profile: secondAuthor, tiers: [] } });
 	});
@@ -608,11 +618,13 @@ test('author nickname navigation retries the current profile after an error', as
 	await page.goto(`/authors/${firstAuthor.nickname}`);
 	await expectAuthorProfile(page, firstAuthor);
 	await navigateToSecondAuthor(page);
-	await expect(page.getByRole('heading', { name: 'Не удалось открыть страницу' })).toBeVisible();
-	await expect(page.getByText('Страница автора не найдена.')).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: 'Не удалось открыть страницу автора' })
+	).toBeVisible();
+	await expect(page.getByText(/Сервис временно недоступен/)).toBeVisible();
 	await expect(page.locator('main img')).toHaveCount(0);
 	await expect(page).toHaveTitle('Страница автора — etheyl');
-	await page.getByRole('button', { name: 'Попробовать ещё раз' }).click();
+	await page.getByRole('button', { name: 'Повторить' }).click();
 	await expectAuthorProfile(page, secondAuthor);
 	expect(requestedNicknames).toEqual([
 		firstAuthor.nickname,

@@ -18,9 +18,9 @@ const viewer: User = {
 	isAdmin: false
 };
 const tiers: Tier[] = [
-	{ id: '1', name: 'Семена', priceKopecks: 20000, position: 1 },
 	{ id: '2', name: 'Оранжерея', priceKopecks: 45050, position: 3 },
-	{ id: '3', name: 'Гербарий', priceKopecks: 70000, position: 2 }
+	{ id: '3', name: 'Гербарий', priceKopecks: 70000, position: 2 },
+	{ id: '1', name: 'Семена', priceKopecks: 20000, position: 1 }
 ].map((tier) => ({ ...tier, description: 'Заметки и новые эскизы', used: true, archived: false }));
 
 function post(id: string, title: string, minimumTierName: string | null): PostListItem {
@@ -67,7 +67,9 @@ test('author profile shows the current tier by position and appends public and l
 		const first = new URL(route.request().url()).searchParams.get('offset') === '0';
 		return route.fulfill({
 			json: {
-				subscriptions: first ? [{ ...subscription, authorId: '4' }] : [subscription],
+				subscriptions: first
+					? [{ ...subscription, nickname: 'another-author' }]
+					: [{ ...subscription, nickname: profile.nickname.toUpperCase() }],
 				hasMore: first,
 				paymentsEnabled: true
 			}
@@ -83,7 +85,13 @@ test('author profile shows the current tier by position and appends public and l
 		}
 		expect(offset).toBe('1');
 		if (nextAttempts++ === 0) return route.fulfill({ status: 503, json: {} });
-		return route.fulfill({ json: { posts: [post('4', 'Начало сезона', null)], hasMore: false } });
+		const newPost = post('4', 'Начало сезона', null);
+		return route.fulfill({
+			json: {
+				posts: [post('5', 'Зимние эскизы', 'Архивный клуб'), newPost, newPost],
+				hasMore: false
+			}
+		});
 	});
 
 	await page.goto(routePath);
@@ -95,19 +103,24 @@ test('author profile shows the current tier by position and appends public and l
 	]);
 	const current = plans.getByRole('listitem').filter({ hasText: 'Гербарий' });
 	await expect(current.getByText('Ваш уровень')).toBeVisible();
+	await expect(current.getByRole('link', { name: 'Управлять подпиской' })).toHaveAttribute(
+		'href',
+		'/subscriptions'
+	);
 	await expect(
 		plans.getByRole('button', { name: /Подписаться на уровень «Семена»/ })
 	).toBeDisabled();
 	const posts = page.getByRole('region', { name: 'Публикации' });
-	await expect(posts.getByText('Архивный клуб')).toBeVisible();
+	await expect(posts.getByText('Закрытый уровень', { exact: false })).toBeVisible();
 	await posts.getByRole('button', { name: 'Показать ещё' }).click();
 	await expect(posts.getByRole('alert')).toBeVisible();
-	await posts.getByRole('button', { name: 'Попробовать ещё раз' }).click();
+	await posts.getByRole('button', { name: 'Повторить' }).press('Enter');
 	await expect(posts.getByRole('heading', { level: 3 })).toHaveText([
 		'Зимние эскизы',
 		'Начало сезона'
 	]);
 	await expect(posts.getByText('Публично')).toBeVisible();
+	await expect(posts.getByRole('link', { name: /Начало сезона/ })).toBeFocused();
 	await expect(posts.getByRole('button')).toHaveCount(0);
 });
 
@@ -213,4 +226,122 @@ test('a guest returns to checkout with the chosen tier after signing in', async 
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
 	await expect(page).toHaveURL(`${routePath}/subscribe?tier=1`);
 	await expect(page.getByRole('radio', { name: /Семена/ })).toBeChecked();
+});
+
+test('the mobile CTA and sticky links reach their sections with keyboard focus', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await mockProfile(page, null);
+	await page.route(`**/api/v1${routePath}`, (route) =>
+		route.fulfill({
+			json: { profile: { ...profile, description: profile.description.repeat(60) }, tiers }
+		})
+	);
+	await page.goto(routePath);
+
+	const cta = page.getByRole('link', { name: 'Подписаться', exact: true });
+	const report = page.getByLabel(/Действия: /);
+	await expect(cta).toBeInViewport();
+	await expect(report).toBeInViewport();
+	const ctaBounds = (await cta.boundingBox())!;
+	const reportBounds = (await report.boundingBox())!;
+	expect(reportBounds.height).toBeGreaterThanOrEqual(44);
+	expect(reportBounds.width).toBeGreaterThanOrEqual(44);
+	expect(reportBounds.y).toBeLessThan(ctaBounds.y + ctaBounds.height);
+	await cta.press('Enter');
+	const levels = page.getByRole('heading', { name: 'Уровни подписки' });
+	await expect(levels).toBeFocused();
+	await expect(levels).toBeInViewport();
+
+	const navigation = page.getByRole('navigation', { name: 'Разделы страницы автора' });
+	await navigation.getByRole('link', { name: 'Публикации' }).press('Enter');
+	const posts = page.getByRole('heading', { name: 'Публикации' });
+	await expect(posts).toBeInViewport();
+	await expect(posts).toBeFocused();
+	await expect(navigation).toBeInViewport();
+	await page.reload();
+	await expect(posts).toBeFocused();
+	await expect(posts).toBeInViewport();
+});
+
+test('the owner sees the edit action for a case-insensitive nickname', async ({ page }) => {
+	await mockProfile(page, { ...viewer, nickname: profile.nickname.toUpperCase() });
+	await page.goto(routePath);
+	await expect(page.getByRole('link', { name: 'Редактировать профиль' })).toHaveAttribute(
+		'href',
+		'/studio/profile'
+	);
+	await expect(page.getByRole('link', { name: /Подписаться/ })).toHaveCount(0);
+});
+
+test('profile requests respect the retry window and a blocked author uses the common 404', async ({
+	page
+}) => {
+	await mockProfile(page, null);
+	let attempts = 0;
+	await page.route(`**/api/v1${routePath}`, (route) =>
+		attempts++ === 0
+			? route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: {} })
+			: route.fulfill({ status: 404, json: {} })
+	);
+	await page.goto(routePath);
+	const retry = page.getByRole('button', { name: 'Повторить' });
+	await expect(retry).toBeDisabled();
+	await expect(retry).toBeEnabled();
+	await retry.click();
+	await expect(page.getByRole('heading', { name: /404 Страница не найдена/ })).toBeVisible();
+});
+
+test('subscription discovery stops after five pages and leaves checkout available', async ({
+	page
+}) => {
+	await mockProfile(page, viewer);
+	const offsets: (string | null)[] = [];
+	await page.route('**/api/v1/me/subscriptions?*', (route) => {
+		offsets.push(new URL(route.request().url()).searchParams.get('offset'));
+		return route.fulfill({
+			json: {
+				subscriptions: [{ nickname: 'another-author', active: true }],
+				hasMore: true,
+				paymentsEnabled: true
+			}
+		});
+	});
+	await page.goto(routePath);
+	await expect.poll(() => offsets).toEqual(['0', '1', '2', '3', '4']);
+	await expect(page.getByText('Ваш уровень')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /Подписаться на уровень «Семена»/ })).toBeEnabled();
+});
+
+test('a profile that becomes unavailable while loading posts uses the common 404', async ({
+	page
+}) => {
+	await mockProfile(page, null);
+	await page.route(`**/api/v1${routePath}/posts?*`, (route) =>
+		route.fulfill({ status: 404, json: {} })
+	);
+	await page.goto(routePath);
+	await expect(page.getByRole('heading', { name: /404 Страница не найдена/ })).toBeVisible();
+});
+
+test('a failed post request leaves plans visible and subscription lookup errors stay silent', async ({
+	page
+}) => {
+	await mockProfile(page, viewer);
+	await page.route('**/api/v1/me/subscriptions?*', (route) =>
+		route.fulfill({ status: 503, json: {} })
+	);
+	await page.route(`**/api/v1${routePath}/posts?*`, (route) =>
+		route.fulfill({ status: 503, json: {} })
+	);
+	await page.goto(routePath);
+	const posts = page.getByRole('region', { name: 'Публикации' });
+	await expect(posts.getByRole('alert')).toHaveText(/Сервис временно недоступен/);
+	await expect(posts.getByRole('button', { name: 'Повторить' })).toBeEnabled();
+	const plans = page.getByRole('region', { name: 'Уровни подписки' });
+	await expect(plans.getByRole('heading', { name: 'Оранжерея' })).toBeVisible();
+	await expect(plans.getByRole('alert')).toHaveCount(0);
+	await expect(plans.getByText('Ваш уровень')).toHaveCount(0);
 });

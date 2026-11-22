@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { tick, untrack } from 'svelte';
 	import { api, errorMessage, type OwnPostStatus, type OwnPostSummary } from '#lib/api/client.js';
+	import HiddenPostNotice from '#lib/moderation/HiddenPostNotice.svelte';
+	import { hiddenPostPublishNote } from '#lib/moderation/labels.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 	import { formatPostDate } from '#lib/studio/format.js';
@@ -112,7 +114,7 @@
 	}
 
 	async function runAction(action: PostAction, post: OwnPostSummary) {
-		if (pending || !isActive()) return;
+		if (pending || !isActive() || (action !== 'delete' && post.moderation?.hidden)) return;
 		const { status, pageNumber, listing } = data;
 		const onSamePage = () => data.status === status && data.pageNumber === pageNumber;
 		const detail = actions[action];
@@ -218,6 +220,7 @@
 							<div class="post-row" role="row" data-post-id={post.id}>
 								<div role="rowheader" class="post-title">
 									<a href={editHref}>{post.title}</a>
+									{#if post.moderation?.hidden}<HiddenPostNotice badge />{/if}
 								</div>
 								<div role="cell" class="access">{post.minimumTierName ?? 'Для всех'}</div>
 								<div role="cell" class="date">
@@ -231,7 +234,8 @@
 										<button
 											class="row-action publish-action"
 											type="button"
-											aria-disabled={!!pending}
+											aria-disabled={!!pending || !!post.moderation?.hidden}
+											title={post.moderation?.hidden ? hiddenPostPublishNote : undefined}
 											onclick={() => runAction(transition, post)}
 										>
 											{pending?.id === post.id && pending.action === transition

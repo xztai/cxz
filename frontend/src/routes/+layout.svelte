@@ -3,6 +3,7 @@
 	import { afterNavigate, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { studioAccountFailure } from '#lib/api/client.js';
+	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
 	import '@fontsource-variable/manrope';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
@@ -44,4 +45,4 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+<ModerationNotice>{@render children()}</ModerationNotice>

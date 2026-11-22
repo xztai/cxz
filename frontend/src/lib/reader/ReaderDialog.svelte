@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	let {
 		title,
 		busy = false,
@@ -25,12 +26,46 @@
 	function close() {
 		if (!busy) dialog.close();
 	}
+
+	function trapFocus(event: KeyboardEvent) {
+		if (event.key !== 'Tab') return;
+		const controls = Array.from(
+			dialog.querySelectorAll<HTMLElement>(
+				'a[href], button, input, select, textarea, summary, [tabindex]'
+			)
+		).filter(
+			(element) =>
+				element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length
+		);
+		const radios = new SvelteMap<string, HTMLInputElement>();
+		for (const control of controls) {
+			if (
+				control instanceof HTMLInputElement &&
+				control.type === 'radio' &&
+				control.name &&
+				(control.checked || !radios.has(control.name))
+			)
+				radios.set(control.name, control);
+		}
+		const tabbable = controls.filter(
+			(control) =>
+				!(control instanceof HTMLInputElement && control.type === 'radio' && control.name) ||
+				radios.get(control.name) === control
+		);
+		const first = tabbable[0];
+		const last = tabbable.at(-1);
+		if (first && last && event.target === (event.shiftKey ? first : last)) {
+			event.preventDefault();
+			(event.shiftKey ? last : first).focus();
+		}
+	}
 </script>
 
 <dialog
 	{@attach open}
 	aria-labelledby={titleId}
 	onclose={onClose}
+	onkeydown={trapFocus}
 	oncancel={(event) => {
 		if (busy) event.preventDefault();
 	}}

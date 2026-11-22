@@ -20,7 +20,8 @@ const failureReasons = new Map([
 const stoppedReasons = new Map([
 	['canceled', 'Вы отменили автопродление.'],
 	['tier_archived', 'Уровень подписки архивирован.'],
-	['account_blocked', 'Аккаунт недоступен.'],
+	['author_blocked', 'Автор заблокирован. Продления остановлены'],
+	['account_blocked', 'Продления остановлены'],
 	['payment_canceled', 'Оплата не прошла. Автопродление отключено.'],
 	['provider_rejected', 'Оплата не прошла. Автопродление отключено.']
 ]);
@@ -43,6 +44,15 @@ const billingErrors = new Map([
 	['forbidden', 'Аккаунт недоступен.'],
 	['payments_disabled', paymentsUnavailable]
 ]);
+
+export const checkoutUnavailable = 'Оформление недоступно';
+
+export function unavailableCheckout(error: unknown) {
+	return (
+		error instanceof ApiError &&
+		(error.status === 404 || (error.status === 409 && error.code === 'payment_in_progress'))
+	);
+}
 
 export function billingError(error: unknown) {
 	return error instanceof ApiError

@@ -43,6 +43,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** @description Blocked accounts are anonymous and return user null. */
 		get: operations['me'];
 		put?: never;
 		post?: never;
@@ -77,6 +78,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description A blocked account retains its nickname. */
 		post: operations['register'];
 		delete?: never;
 		options?: never;
@@ -93,7 +95,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Correct credentials for an unverified email return 403 email_unverified without creating a session. */
+		/** @description Correct credentials for a blocked account return 403 account_blocked, and for an unverified account 403 email_unverified. Incorrect credentials return 401 credentials. The server sets a session cookie only on success. */
 		post: operations['login'];
 		delete?: never;
 		options?: never;
@@ -126,6 +128,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description A valid token for a blocked account returns 403 account_blocked. Email verification and session creation are atomic. */
 		post: operations['verifyEmail'];
 		delete?: never;
 		options?: never;
@@ -142,7 +145,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Returns the email for a valid verification token without consuming it or signing in. */
+		/** @description Returns the email for a valid verification token without consuming it or signing in. A token for a blocked account returns 400 invalid_token. */
 		post: operations['previewVerification'];
 		delete?: never;
 		options?: never;
@@ -159,6 +162,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description The generic response also applies to blocked accounts, for which no email is queued. */
 		post: operations['resendVerification'];
 		delete?: never;
 		options?: never;
@@ -192,6 +196,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description The generic response also applies to blocked accounts, for which no email is queued. */
 		post: operations['forgotPassword'];
 		delete?: never;
 		options?: never;
@@ -208,7 +213,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Revokes all sessions and clears failed-login limits for the requesting IP/email pair and account risk on success. Rejects the current password with 422 password_unchanged; the action token, existing sessions and failed-login limits remain valid for a corrected submission. */
+		/** @description An existing valid token can reset a blocked account password. No session is created. */
 		post: operations['resetPassword'];
 		delete?: never;
 		options?: never;
@@ -259,6 +264,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** @description Blocked authors are excluded from the catalog and search results. */
 		get: operations['listAuthors'];
 		put?: never;
 		post?: never;
@@ -275,6 +281,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** @description A blocked author is indistinguishable from a missing author and returns 404 not_found. */
 		get: operations['publicAuthor'];
 		put?: never;
 		post?: never;
@@ -291,6 +298,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** @description Images of a blocked author return 404 not_found. Administrators can use the dedicated account image operation. */
 		get: operations['publicProfileImage'];
 		put?: never;
 		post?: never;
@@ -376,7 +384,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Filters by status before applying the offset. Drafts are ordered by last update and published posts by publication date, newest first, with descending ID as a tie-breaker. Omitting status lists all posts by descending ID. */
+		/** @description Filters by status before applying the offset. Drafts are ordered by last update and published posts by publication date, newest first, with descending ID as a tie-breaker. Omitting status lists all posts by descending ID. Explicitly hidden posts include moderation.hidden. */
 		get: operations['ownPosts'];
 		put?: never;
 		post: operations['createPost'];
@@ -395,9 +403,12 @@ export interface paths {
 			};
 			cookie?: never;
 		};
+		/** @description Includes explicitly hidden posts with moderation.hidden and no internal reason. */
 		get: operations['ownPost'];
+		/** @description Editing remains available for explicitly hidden posts and leaves their moderation state unchanged. */
 		put: operations['updatePost'];
 		post?: never;
+		/** @description An author may delete an explicitly hidden post. Reports, evidence and moderation audit history are preserved. */
 		delete: operations['deletePost'];
 		options?: never;
 		head?: never;
@@ -415,6 +426,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description Publishing is immediate. If the post is explicitly hidden, publishing leaves the moderation state unchanged. */
 		post: operations['publishPost'];
 		delete?: never;
 		options?: never;
@@ -433,6 +445,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description Changes publication status independently of explicit moderation hiding. */
 		post: operations['unpublishPost'];
 		delete?: never;
 		options?: never;
@@ -491,7 +504,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Published summaries with titles, explicit public teasers and minimum tier names; never contains body or media. */
+		/** @description Published summaries include titles, public teasers and minimum tier names. Moderation-hidden posts are excluded. A blocked author returns 404 not_found. */
 		get: operations['authorPosts'];
 		put?: never;
 		post?: never;
@@ -510,12 +523,7 @@ export interface paths {
 			};
 			cookie?: never;
 		};
-		/**
-		 * @description Drafts are visible only to their author. Published posts are public or require an
-		 *     active subscription of at least the minimum tier, for the same author. Tier order,
-		 *     not price, defines access. Archived tiers retain grants. A locked response omits
-		 *     bodyMarkdown, bodyHtml and media entirely; teaser is never derived from the body.
-		 */
+		/** @description Drafts are visible to their author. Published posts can require an active subscription of the minimum tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations. */
 		get: operations['getPost'];
 		put?: never;
 		post?: never;
@@ -539,17 +547,13 @@ export interface paths {
 			};
 			cookie?: never;
 		};
-		/**
-		 * @description Authorizes the parent post before serving bytes or conditional responses.
-		 *     Cache-Control no-store, Vary Cookie, no public URLs. Attachments always have
-		 *     Content-Disposition attachment and application/octet-stream. No ETag is issued.
-		 */
+		/** @description Authorizes the parent before serving bytes, including Range and conditional requests. Moderation-hidden media returns 404 not_found except for authenticated administrators. An otherwise visible post that requires a subscription returns 403 subscription_required for bytes. Streams from private storage with Cache-Control no-store and Vary Cookie. Attachments use Content-Disposition attachment and application/octet-stream. */
 		get: operations['getPostMedia'];
 		put?: never;
 		post?: never;
 		delete?: never;
 		options?: never;
-		/** @description Same authorization and headers as GET, without body. */
+		/** @description Same authorization and headers as GET, without a response body. Moderation applies to HEAD and Range requests. */
 		head: operations['headPostMedia'];
 		patch?: never;
 		trace?: never;
@@ -563,7 +567,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Confirm the current tier price in kopecks. The server checks it against the stored price before creating a payment or considering reuse. It returns an open payment only for a manual checkout with the same tier, amount and original auto-renew consent. */
+		/** @description Confirm the current tier price in kopecks. The server checks it against the stored price before creating a payment or considering reuse. It returns an open payment only for a manual checkout with the same tier, amount and original auto-renew consent. When payments are enabled, a blocked author returns 404 tier_unavailable. An attempt held by moderation returns 409 payment_in_progress, including after unblocking. */
 		post: operations['checkout'];
 		delete?: never;
 		options?: never;
@@ -666,7 +670,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Server-to-server only, rejects Cookie and Origin. Event is a hint: authenticated GET verifies test, recipient, currency, amount and metadata. No user endpoint bypasses CSRF. */
+		/** @description Server-to-server only, rejects Cookie and Origin. Event is a hint: authenticated GET verifies test, recipient, currency, amount and metadata. Verified captures held by moderation are saved in review without granting access or extending paidUntil. No user endpoint bypasses CSRF. */
 		post: operations['yooKassaWebhook'];
 		delete?: never;
 		options?: never;
@@ -681,6 +685,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** @description Published posts from subscribed authors. Moderation-hidden posts and posts by blocked authors are excluded. */
 		get: operations['feed'];
 		put?: never;
 		post?: never;
@@ -697,7 +702,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Owner only. Inclusive UTC dates, 1–366 days. Confirmed succeeded payments by completed_at, no provider IDs or PII. Active subscriptions are a current snapshot including canceled renewals with paid access. */
+		/** @description Owner only. Inclusive UTC dates, 1–366 days. Confirmed succeeded payments by completed_at, no provider IDs or PII. Active subscriptions are a current snapshot including canceled renewals with paid access. Captures in review are excluded from confirmed payment totals and blocked subscribers from active grants. */
 		get: operations['analytics'];
 		put?: never;
 		post?: never;
@@ -716,6 +721,7 @@ export interface paths {
 			};
 			cookie?: never;
 		};
+		/** @description Requires access to the published post. An explicitly hidden post or a blocked author returns 404 not_found. Hidden comments and interactions by blocked accounts are excluded from results and counts. */
 		get: operations['discussion'];
 		put?: never;
 		post?: never;
@@ -754,6 +760,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** @description Adds a plain-text comment to a readable published post. Moderation-hidden posts return 404 not_found. */
 		post: operations['createComment'];
 		delete?: never;
 		options?: never;
@@ -774,8 +781,314 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** @description Owner may delete their own comment even after losing paid access; response never discloses text. */
+		/** @description The owner may delete their own visible comment after paid access expires or the parent is unpublished. A moderation-hidden comment or parent returns 404 not_found. The response never discloses text. */
 		delete: operations['deleteComment'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/posts/{id}/report': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Report a visible published post. Readers of the public teaser may also report a paywalled post. */
+		post: operations['reportPost'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/posts/{id}/comments/{commentID}/report': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Report a visible comment on a published post readable by the caller. */
+		post: operations['reportComment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/authors/{nickname}/report': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Report a visible public creator profile for the account identified by its nickname. */
+		post: operations['reportAuthor'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/reports': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Administrator queue ordered by creation time and ID, oldest first. Returns up to 24 reports. */
+		get: operations['adminReports'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/reports/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Administrator-only report snapshot, current target data, related reports and audit. The current target may have been deleted. */
+		get: operations['adminReport'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/reports/{id}/resolve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Close the selected open report as resolved. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged. */
+		post: operations['adminResolveReport'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/reports/{id}/dismiss': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Close the selected open report as dismissed. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged. */
+		post: operations['adminDismissReport'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/posts/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Administrator-only current post data, including moderation state, related reports and audit. */
+		get: operations['adminPost'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/posts/{id}/hide': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Explicitly hide the post. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically. */
+		post: operations['adminHidePost'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/posts/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically. */
+		post: operations['adminRestorePost'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/comments/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Administrator-only current comment data, including moderation state, related reports and audit. */
+		get: operations['adminComment'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/comments/{id}/hide': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Explicitly hide the comment. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically. */
+		post: operations['adminHideComment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/comments/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically. */
+		post: operations['adminRestoreComment'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/accounts/{userId}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Administrator-only current account data, including moderation state, related reports and audit. */
+		get: operations['adminAccount'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/accounts/{userId}/block': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Block the account, revoke sessions and stop renewals in both billing roles. Unsent payments are canceled and in-flight payments may require review. A supplied reportId must be an open report about this target and is resolved atomically. */
+		post: operations['adminBlockAccount'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/accounts/{userId}/unblock': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** @description Unblock the account and lift derived content hiding. Sessions and automatic renewals stay revoked or stopped. A supplied reportId must be an open report about this target and is resolved atomically. */
+		post: operations['adminUnblockAccount'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/accounts/{userId}/images/{kind}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Read the current profile image from private storage, including for blocked authors. */
+		get: operations['adminAccountImage'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/admin/audit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description Administrator-only append-only audit, ordered newest first by creation time and ID. Returns up to 24 entries. */
+		get: operations['adminModerationAudit'];
+		put?: never;
+		post?: never;
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -854,6 +1167,7 @@ export interface components {
 			periodStart: string | null;
 			/** Format: date-time */
 			periodEnd: string | null;
+			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. */
 			failureCode: string;
 		};
 		PaymentHistory: {
@@ -871,6 +1185,7 @@ export interface components {
 			periodStart: string | null;
 			/** Format: date-time */
 			periodEnd: string | null;
+			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. */
 			failureCode: string;
 			nickname: string;
 			displayName: string;
@@ -890,7 +1205,8 @@ export interface components {
 			nextTierId: string | null;
 			nextPriceKopecks: number | null;
 			nextTierName: string;
-			stoppedReason: string;
+			stoppedReason: components['schemas']['SubscriptionStoppedReason'];
+			/** @description Whether the paid grant is currently usable. A blocked author temporarily makes it unusable without shortening paidUntil. */
 			active: boolean;
 		};
 		PostInput: {
@@ -918,9 +1234,11 @@ export interface components {
 		OwnPostSummary: components['schemas']['PostListItem'] & {
 			/** Format: date-time */
 			updatedAt: string;
+			moderation?: components['schemas']['PostModeration'];
 		};
 		Post: components['schemas']['PostListItem'] & {
 			canRead: boolean;
+			moderation?: components['schemas']['PostModeration'];
 			/** @description Only present with access */
 			bodyMarkdown?: string;
 			/** @description Safe server-rendered Markdown */
@@ -1002,6 +1320,211 @@ export interface components {
 		Message: {
 			message: string;
 		};
+		ModerationID: string;
+		NullableModerationID: string | null;
+		/**
+		 * Format: date-time
+		 * @description UTC timestamp
+		 */
+		ModerationTimestamp: string;
+		/**
+		 * Format: date-time
+		 * @description UTC timestamp
+		 */
+		NullableModerationTimestamp: string | null;
+		/** @enum {string} */
+		ModerationTargetType: 'post' | 'comment' | 'account';
+		/**
+		 * @description Visible means eligible for the ordinary read rules. Hidden includes explicit hiding of a parent post. Blocked includes the author of a parent post. Unavailable covers drafts, unverified accounts and accounts without public profiles.
+		 * @enum {string}
+		 */
+		ModerationTargetState: 'visible' | 'hidden' | 'blocked' | 'deleted' | 'unavailable';
+		/** @enum {string} */
+		ReportReason:
+			'spam' | 'harassment' | 'illegal_content' | 'explicit_content' | 'impersonation' | 'other';
+		/** @enum {string} */
+		ReportStatus: 'open' | 'resolved' | 'dismissed';
+		ReportInput: {
+			reason: components['schemas']['ReportReason'];
+			/** @description Plain text. For other the comment must be non-empty after trimming whitespace. */
+			comment?: string;
+		};
+		/** @description Internal plain-text justification, validated after trimming whitespace. Include no email addresses, credentials, tokens or private content. */
+		ModerationReason: string;
+		CloseReportInput: {
+			reason: components['schemas']['ModerationReason'];
+			/** @default false */
+			closeAllForTarget: boolean;
+		};
+		ModerationActionInput: {
+			reason: components['schemas']['ModerationReason'];
+			reportId?: components['schemas']['NullableModerationID'];
+		};
+		CloseReportResult: {
+			closedCount: number;
+		};
+		PostModeration: {
+			/**
+			 * @description Present in the author studio when the post is explicitly hidden.
+			 * @constant
+			 */
+			hidden: true;
+		};
+		/**
+		 * @description Empty when there is no recorded stop reason. The two moderation reasons persist after unblocking.
+		 * @enum {string}
+		 */
+		SubscriptionStoppedReason:
+			| ''
+			| 'canceled'
+			| 'tier_archived'
+			| 'payment_canceled'
+			| 'provider_rejected'
+			| 'author_blocked'
+			| 'account_blocked';
+		AdminReporter: {
+			id: components['schemas']['ModerationID'];
+			/** @description Null if the reporting account no longer exists. */
+			nickname: string | null;
+		};
+		AdminReport: {
+			id: components['schemas']['ModerationID'];
+			targetType: components['schemas']['ModerationTargetType'];
+			targetId: components['schemas']['ModerationID'];
+			reporter: components['schemas']['AdminReporter'];
+			reason: components['schemas']['ReportReason'];
+			/** @description Untrusted plain text. May be empty. */
+			comment: string;
+			status: components['schemas']['ReportStatus'];
+			closedBy: components['schemas']['NullableModerationID'];
+			closedAt: components['schemas']['NullableModerationTimestamp'];
+			closeReason: string | null;
+			createdAt: components['schemas']['ModerationTimestamp'];
+		};
+		AdminEvidence:
+			| {
+					title: string;
+					teaser: string;
+					bodyMarkdown: string;
+			  }
+			| {
+					body: string;
+			  }
+			| {
+					nickname: string;
+					displayName: string;
+			  };
+		AdminReportWithEvidence: components['schemas']['AdminReport'] & {
+			evidence: components['schemas']['AdminEvidence'];
+		};
+		AdminTargetCard: {
+			type: components['schemas']['ModerationTargetType'];
+			id: components['schemas']['ModerationID'];
+			ownerId: components['schemas']['NullableModerationID'];
+			nickname: string | null;
+			/** @description Live post title */
+			label: string | null;
+			postId: components['schemas']['NullableModerationID'];
+			state: components['schemas']['ModerationTargetState'];
+		};
+		AdminReportQueueItem: components['schemas']['AdminReport'] & {
+			target: components['schemas']['AdminTargetCard'];
+			openCount: number;
+		};
+		AdminReportQueue: {
+			reports: components['schemas']['AdminReportQueueItem'][];
+			hasMore: boolean;
+		};
+		/** @enum {string} */
+		ModerationAuditAction:
+			| 'report_resolved'
+			| 'report_dismissed'
+			| 'content_hidden'
+			| 'content_restored'
+			| 'account_blocked'
+			| 'account_unblocked';
+		AdminAuditEntry: {
+			id: components['schemas']['ModerationID'];
+			actorId: components['schemas']['ModerationID'];
+			action: components['schemas']['ModerationAuditAction'];
+			targetType: components['schemas']['ModerationTargetType'];
+			targetId: components['schemas']['ModerationID'];
+			reportId: components['schemas']['NullableModerationID'];
+			reason: components['schemas']['ModerationReason'];
+			/** @description Identifiers or counters only. */
+			details: {
+				[key: string]: number;
+			};
+			createdAt: components['schemas']['ModerationTimestamp'];
+		};
+		AdminAuditPage: {
+			audit: components['schemas']['AdminAuditEntry'][];
+			hasMore: boolean;
+		};
+		AdminContentModeration: {
+			hiddenAt: components['schemas']['NullableModerationTimestamp'];
+			hiddenBy: components['schemas']['NullableModerationID'];
+			hiddenReason: string | null;
+		};
+		AdminPostData: components['schemas']['PostListItem'] & {
+			authorId: components['schemas']['ModerationID'];
+			/** @description Raw Markdown including paywalled or draft text. */
+			bodyMarkdown: string;
+			media: components['schemas']['PostFile'][];
+			createdAt: components['schemas']['ModerationTimestamp'];
+			updatedAt: components['schemas']['ModerationTimestamp'];
+			moderation: components['schemas']['AdminContentModeration'];
+		};
+		AdminCommentData: {
+			id: components['schemas']['ModerationID'];
+			postId: components['schemas']['ModerationID'];
+			userId: components['schemas']['ModerationID'];
+			nickname: string;
+			/** @description Untrusted plain text. */
+			body: string;
+			createdAt: components['schemas']['ModerationTimestamp'];
+			moderation: components['schemas']['AdminContentModeration'];
+		};
+		AdminAccountData: {
+			id: components['schemas']['ModerationID'];
+			nickname: string;
+			displayName: string | null;
+			description: string | null;
+			emailVerified: boolean;
+			isAdmin: boolean;
+			createdAt: components['schemas']['ModerationTimestamp'];
+			blockedAt: components['schemas']['NullableModerationTimestamp'];
+			blockedBy: components['schemas']['NullableModerationID'];
+			blockReason: string | null;
+			images: {
+				avatar?: components['schemas']['ImageMetadata'];
+				cover?: components['schemas']['ImageMetadata'];
+			};
+		};
+		AdminTargetHistory: {
+			target: components['schemas']['AdminTargetCard'];
+			/** @description All reports for this target ordered oldest first. Each evidence snapshot is available from its report detail. */
+			reports: components['schemas']['AdminReport'][];
+			/** @description All audit entries for this target ordered newest first. */
+			audit: components['schemas']['AdminAuditEntry'][];
+		};
+		AdminPostDetail: components['schemas']['AdminTargetHistory'] & {
+			live: components['schemas']['AdminPostData'];
+		};
+		AdminCommentDetail: components['schemas']['AdminTargetHistory'] & {
+			live: components['schemas']['AdminCommentData'];
+		};
+		AdminAccountDetail: components['schemas']['AdminTargetHistory'] & {
+			live: components['schemas']['AdminAccountData'];
+		};
+		AdminReportDetail: components['schemas']['AdminTargetHistory'] & {
+			report: components['schemas']['AdminReportWithEvidence'];
+			live:
+				| components['schemas']['AdminPostData']
+				| components['schemas']['AdminCommentData']
+				| components['schemas']['AdminAccountData']
+				| null;
+		};
 		Error: {
 			error: {
 				/**
@@ -1010,6 +1533,16 @@ export interface components {
 				 * @example tier_order_locked
 				 * @example price_changed
 				 * @example invalid_price
+				 * @example account_blocked
+				 * @example already_hidden
+				 * @example already_blocked
+				 * @example not_hidden
+				 * @example not_blocked
+				 * @example reason_required
+				 * @example cannot_block_admin
+				 * @example report_self
+				 * @example report_closed
+				 * @example report_target_mismatch
 				 */
 				code: string;
 				message: string;
@@ -1017,6 +1550,270 @@ export interface components {
 		};
 	};
 	responses: {
+		/** @description Report accepted. The same response is returned if the reporter already has an open report for the visible target. */
+		ReportAccepted: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Message'];
+			};
+		};
+		/** @description Validated image streamed from private storage */
+		AdminImage: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'image/png': string;
+				'image/jpeg': string;
+			};
+		};
+		/** @description A valid, unblocked session is required. */
+		ModerationUnauthorized: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'unauthorized';
+					};
+				};
+			};
+		};
+		/** @description Administrator rights are required. Writes also require matching Origin and CSRF. */
+		ModerationForbidden: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'forbidden' | 'csrf';
+					};
+				};
+			};
+		};
+		/** @description Report writes require matching Origin and CSRF. */
+		ReportForbidden: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'csrf';
+					};
+				};
+			};
+		};
+		/** @description The target or report is missing or unavailable through this operation. */
+		ModerationNotFound: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'not_found';
+					};
+				};
+			};
+		};
+		/** @description The request body must be JSON. */
+		ModerationContentType: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'content_type';
+					};
+				};
+			};
+		};
+		/** @description The request is invalid or the trimmed reason length is outside 10–1000 characters. */
+		ModerationValidation: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'validation' | 'reason_required';
+					};
+				};
+			};
+		};
+		/** @description The report body is invalid or the target belongs to the caller. */
+		ReportValidation: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'validation' | 'report_self';
+					};
+				};
+			};
+		};
+		/** @description A filter or offset is invalid. */
+		ModerationFilter: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'validation';
+					};
+				};
+			};
+		};
+		/** @description Write limit reached. The shared limit is 60 requests per IP in 15 minutes. The report limit is 20 new reports per account in a rolling hour. */
+		ModerationLimited: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				/** @description Seconds until retry. The shared IP limiter returns 900. */
+				'Retry-After'?: number;
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'rate_limit';
+					};
+				};
+			};
+		};
+		/** @description The selected report has already been closed. */
+		ReportClosed: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'report_closed';
+					};
+				};
+			};
+		};
+		/** @description Content is already explicitly hidden, or the linked report is closed or about another target. */
+		HideConflict: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'already_hidden' | 'report_closed' | 'report_target_mismatch';
+					};
+				};
+			};
+		};
+		/** @description Content is not explicitly hidden, or the linked report is closed or about another target. */
+		RestoreConflict: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'not_hidden' | 'report_closed' | 'report_target_mismatch';
+					};
+				};
+			};
+		};
+		/** @description The account is already blocked, belongs to an administrator, or the linked report is closed or about another target. */
+		BlockConflict: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?:
+							'already_blocked' | 'cannot_block_admin' | 'report_closed' | 'report_target_mismatch';
+					};
+				};
+			};
+		};
+		/** @description The account is not blocked, or the linked report is closed or about another target. */
+		UnblockConflict: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'not_blocked' | 'report_closed' | 'report_target_mismatch';
+					};
+				};
+			};
+		};
+		/** @description Authentication or verification refused. The blocked-account code requires valid credentials or a valid verification token. */
+		LoginForbidden: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'csrf' | 'email_unverified' | 'account_blocked';
+					};
+				};
+			};
+		};
+		/** @description The tier is unavailable, including when its author is blocked. */
+		CheckoutTierUnavailable: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'tier_unavailable';
+					};
+				};
+			};
+		};
 		/** @description The expected Studio account did not match the authenticated session. */
 		AccountChanged: {
 			headers: {
@@ -1160,6 +1957,12 @@ export interface components {
 		};
 	};
 	parameters: {
+		ReportID: components['schemas']['ModerationID'];
+		UserID: components['schemas']['ModerationID'];
+		CommentID: components['schemas']['ModerationID'];
+		AdminCommentID: components['schemas']['ModerationID'];
+		AuthorNickname: string;
+		ProfileImageKind: 'avatar' | 'cover';
 		/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 		ExpectedUserId: string;
 		PostID: string;
@@ -1173,7 +1976,10 @@ export interface components {
 			};
 		};
 	};
-	headers: never;
+	headers: {
+		/** @description Private response */
+		NoStore: 'no-store';
+	};
 	pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -1299,7 +2105,7 @@ export interface operations {
 				};
 			};
 			401: components['responses']['Error'];
-			403: components['responses']['Error'];
+			403: components['responses']['LoginForbidden'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -1340,6 +2146,7 @@ export interface operations {
 					};
 				};
 			};
+			403: components['responses']['LoginForbidden'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -1602,6 +2409,7 @@ export interface operations {
 					};
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -1627,6 +2435,7 @@ export interface operations {
 					'image/jpeg': string;
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -1969,6 +2778,7 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Posts'];
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -1984,6 +2794,7 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Post'];
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2006,6 +2817,7 @@ export interface operations {
 			200: components['responses']['MediaBytes'];
 			206: components['responses']['MediaBytes'];
 			403: components['responses']['Error'];
+			404: components['responses']['ModerationNotFound'];
 			412: components['responses']['Error'];
 			416: components['responses']['Error'];
 			default: components['responses']['Error'];
@@ -2028,7 +2840,11 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['MediaBytes'];
+			206: components['responses']['MediaBytes'];
 			403: components['responses']['Error'];
+			404: components['responses']['ModerationNotFound'];
+			412: components['responses']['Error'];
+			416: components['responses']['Error'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2051,7 +2867,8 @@ export interface operations {
 		};
 		responses: {
 			202: components['responses']['Payment'];
-			/** @description price_changed if the tier price differs from the confirmed price, checkout_terms_conflict if an open payment is an automatic renewal or has different confirmed terms, own_subscription for the subscriber's own tier, or subscription_active if the subscription is already paid. */
+			404: components['responses']['CheckoutTierUnavailable'];
+			/** @description price_changed if the tier price differs from the confirmed price, checkout_terms_conflict if an open payment is an automatic renewal or has different confirmed terms, own_subscription for the subscriber's own tier, subscription_active if the subscription is already paid, or payment_in_progress for an attempt held for moderation. */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -2064,7 +2881,8 @@ export interface operations {
 								| 'price_changed'
 								| 'checkout_terms_conflict'
 								| 'own_subscription'
-								| 'subscription_active';
+								| 'subscription_active'
+								| 'payment_in_progress';
 						};
 					};
 				};
@@ -2292,6 +3110,7 @@ export interface operations {
 					};
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2317,6 +3136,7 @@ export interface operations {
 					};
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2342,6 +3162,7 @@ export interface operations {
 					};
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2374,6 +3195,7 @@ export interface operations {
 					};
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2398,6 +3220,500 @@ export interface operations {
 					'application/json': components['schemas']['Message'];
 				};
 			};
+			404: components['responses']['ModerationNotFound'];
+			default: components['responses']['Error'];
+		};
+	};
+	reportPost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['PostID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReportInput'];
+			};
+		};
+		responses: {
+			202: components['responses']['ReportAccepted'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ReportForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ReportValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	reportComment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['PostID'];
+				commentID: components['parameters']['CommentID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReportInput'];
+			};
+		};
+		responses: {
+			202: components['responses']['ReportAccepted'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ReportForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ReportValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	reportAuthor: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				nickname: components['parameters']['AuthorNickname'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReportInput'];
+			};
+		};
+		responses: {
+			202: components['responses']['ReportAccepted'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ReportForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ReportValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminReports: {
+		parameters: {
+			query?: {
+				offset?: components['parameters']['PostOffset'];
+				status?: 'open' | 'resolved' | 'dismissed';
+				targetType?: components['schemas']['ModerationTargetType'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdminReportQueue'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			422: components['responses']['ModerationFilter'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminReport: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['ReportID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdminReportDetail'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminResolveReport: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['ReportID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CloseReportInput'];
+			};
+		};
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CloseReportResult'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ReportClosed'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminDismissReport: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['ReportID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CloseReportInput'];
+			};
+		};
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CloseReportResult'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ReportClosed'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminPost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['PostID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdminPostDetail'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminHidePost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['PostID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModerationActionInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['Message'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['HideConflict'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminRestorePost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['PostID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModerationActionInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['Message'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['RestoreConflict'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminComment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['AdminCommentID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdminCommentDetail'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminHideComment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['AdminCommentID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModerationActionInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['Message'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['HideConflict'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminRestoreComment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: components['parameters']['AdminCommentID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModerationActionInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['Message'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['RestoreConflict'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminAccount: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				userId: components['parameters']['UserID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdminAccountDetail'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminBlockAccount: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				userId: components['parameters']['UserID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModerationActionInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['Message'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['BlockConflict'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminUnblockAccount: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				userId: components['parameters']['UserID'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ModerationActionInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['Message'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['UnblockConflict'];
+			415: components['responses']['ModerationContentType'];
+			422: components['responses']['ModerationValidation'];
+			429: components['responses']['ModerationLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminAccountImage: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				userId: components['parameters']['UserID'];
+				kind: components['parameters']['ProfileImageKind'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['AdminImage'];
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			default: components['responses']['Error'];
+		};
+	};
+	adminModerationAudit: {
+		parameters: {
+			query?: {
+				offset?: components['parameters']['PostOffset'];
+				actorId?: components['schemas']['ModerationID'];
+				action?: components['schemas']['ModerationAuditAction'];
+				targetType?: components['schemas']['ModerationTargetType'];
+				targetId?: components['schemas']['ModerationID'];
+				/** @description Inclusive RFC 3339 UTC timestamp */
+				from?: string;
+				/** @description Exclusive RFC 3339 UTC timestamp */
+				to?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Private moderation response */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AdminAuditPage'];
+				};
+			};
+			401: components['responses']['ModerationUnauthorized'];
+			403: components['responses']['ModerationForbidden'];
+			422: components['responses']['ModerationFilter'];
 			default: components['responses']['Error'];
 		};
 	};

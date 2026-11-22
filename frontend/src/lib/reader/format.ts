@@ -23,9 +23,17 @@ export function formatMoney(kopecks: number) {
 		.join('');
 }
 
-export function formatDate(value: string | null, withTime = false) {
+const utcDateTime = new Intl.DateTimeFormat('ru-RU', {
+	dateStyle: 'medium',
+	timeStyle: 'short',
+	timeZone: 'UTC'
+});
+
+export function formatDate(value: string | null, withTime = false, timeZone?: 'UTC') {
 	if (value === null) return '—';
-	return (withTime ? localDateTime : localDate).format(new Date(value));
+	return (timeZone === 'UTC' ? utcDateTime : withTime ? localDateTime : localDate).format(
+		new Date(value)
+	);
 }
 
 const statuses: Record<Payment['status'], string> = {

@@ -23,6 +23,33 @@ export type OwnPostStatus = Required<
 >['status'];
 export type Analytics = components['schemas']['Analytics'];
 export type RegisterInput = components['schemas']['Register'];
+export type ReportInput = components['schemas']['ReportInput'];
+export type ModerationActionInput = components['schemas']['ModerationActionInput'];
+export type CloseReportInput = components['schemas']['CloseReportInput'];
+export type AdminReportsQuery = NonNullable<operations['adminReports']['parameters']['query']>;
+export type AdminAuditQuery = NonNullable<
+	operations['adminModerationAudit']['parameters']['query']
+>;
+export type ReportTarget =
+	| { type: 'post'; id: string }
+	| { type: 'comment'; postId: string; id: string }
+	| { type: 'account'; nickname: string };
+export type AdminTargetRef = {
+	type: components['schemas']['ModerationTargetType'];
+	id: string;
+};
+export type AdminMutation =
+	| { action: 'resolve' | 'dismiss'; id: string; body: CloseReportInput }
+	| {
+			action: 'hide' | 'restore';
+			target: AdminTargetRef & { type: 'post' | 'comment' };
+			body: ModerationActionInput;
+	  }
+	| {
+			action: 'block' | 'unblock';
+			target: AdminTargetRef & { type: 'account' };
+			body: ModerationActionInput;
+	  };
 type Result<K extends keyof operations, S extends number> = operations[K] extends {
 	responses: Record<S, { content: { 'application/json': infer T } }>;
 }
@@ -175,6 +202,16 @@ async function request<T>(
 		throw new ApiError('unavailable');
 	}
 }
+
+function withQuery(path: string, params: AdminReportsQuery | AdminAuditQuery) {
+	const query = new URLSearchParams();
+	for (const [key, value] of Object.entries(params)) {
+		if (value !== undefined) query.set(key, String(value));
+	}
+	return query.size ? `${path}?${query}` : path;
+}
+
+const adminTargetPaths = { post: 'posts', comment: 'comments', account: 'accounts' } as const;
 
 export const api = {
 	me: () => request<Result<'me', 200>>('/me'),
@@ -359,6 +396,61 @@ export const api = {
 			`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
 			{ method: 'DELETE', signal }
 		),
+	report: (target: ReportTarget, body: ReportInput, signal: AbortSignal) => {
+		const options = { body, signal };
+		switch (target.type) {
+			case 'account':
+				return request<Result<'reportAuthor', 202>>(
+					`/authors/${encodeURIComponent(target.nickname)}/report`,
+					options
+				);
+			case 'post':
+				return request<Result<'reportPost', 202>>(
+					`/posts/${encodeURIComponent(target.id)}/report`,
+					options
+				);
+			case 'comment':
+				return request<Result<'reportComment', 202>>(
+					`/posts/${encodeURIComponent(target.postId)}/comments/${encodeURIComponent(target.id)}/report`,
+					options
+				);
+		}
+	},
+	adminStatus: (signal: AbortSignal) =>
+		request<Result<'adminStatus', 200>>('/admin/status', { signal }),
+	adminReports: (query: AdminReportsQuery, signal: AbortSignal) =>
+		request<Result<'adminReports', 200>>(withQuery('/admin/reports', query), { signal }),
+	adminReport: (id: string, signal: AbortSignal) =>
+		request<Result<'adminReport', 200>>(`/admin/reports/${encodeURIComponent(id)}`, { signal }),
+	adminPost: (id: string, signal: AbortSignal) =>
+		request<Result<'adminPost', 200>>(`/admin/posts/${encodeURIComponent(id)}`, { signal }),
+	adminComment: (id: string, signal: AbortSignal) =>
+		request<Result<'adminComment', 200>>(`/admin/comments/${encodeURIComponent(id)}`, { signal }),
+	adminAccount: (id: string, signal: AbortSignal) =>
+		request<Result<'adminAccount', 200>>(`/admin/accounts/${encodeURIComponent(id)}`, { signal }),
+	adminAudit: (query: AdminAuditQuery, signal: AbortSignal) =>
+		request<Result<'adminModerationAudit', 200>>(withQuery('/admin/audit', query), { signal }),
+	adminAction: (mutation: AdminMutation, signal: AbortSignal) => {
+		const { action, body } = mutation;
+		if ('id' in mutation) {
+			return request<Result<'adminResolveReport' | 'adminDismissReport', 200>>(
+				`/admin/reports/${encodeURIComponent(mutation.id)}/${action}`,
+				{ body, signal }
+			);
+		}
+		const { type, id } = mutation.target;
+		return request<
+			Result<
+				| 'adminHidePost'
+				| 'adminRestorePost'
+				| 'adminHideComment'
+				| 'adminRestoreComment'
+				| 'adminBlockAccount'
+				| 'adminUnblockAccount',
+				200
+			>
+		>(`/admin/${adminTargetPaths[type]}/${encodeURIComponent(id)}/${action}`, { body, signal });
+	},
 	feed: (cursor: string | null, signal: AbortSignal) =>
 		request<Result<'feed', 200>>(
 			cursor === null ? '/me/feed' : `/me/feed?${new URLSearchParams({ cursor })}`,
@@ -412,6 +504,8 @@ export function errorMessage(error: unknown): string {
 		nickname_exists: 'Этот никнейм уже занят. Попробуйте другой.',
 		credentials: 'Неверный email или пароль. Проверьте данные и попробуйте снова.',
 		email_unverified: 'Сначала подтвердите email. Если письмо не пришло, запросите новое.',
+		// No support address is configured for the application.
+		account_blocked: 'Аккаунт заблокирован. Если считаете это ошибкой, обратитесь в поддержку.',
 		email_already_verified: 'Этот email уже подтверждён. Войдите в аккаунт.',
 		invalid_token: 'Ссылка недействительна или срок её действия истёк. Запросите новое письмо.',
 		password_unchanged: 'Придумайте пароль, который отличается от текущего.',

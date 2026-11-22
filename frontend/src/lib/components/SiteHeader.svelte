@@ -32,6 +32,9 @@
 			{#if session.user}
 				<a href={resolve('/(reader)/feed')}>Лента</a>
 				<a href={resolve('/studio')}>Студия</a>
+				{#if session.user.isAdmin}<a href={resolve('/admin')} data-sveltekit-preload-data="off"
+						>Админка</a
+					>{/if}
 			{/if}
 		</nav>
 		<div class="account-menu">

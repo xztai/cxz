@@ -12,6 +12,7 @@ const verificationKey = 'etheyl.verification';
 export class Session {
 	user = $state.raw<User | null>(null);
 	ready = $state(false);
+	refreshIssue = $state.raw<unknown>();
 	verification = $state.raw<Verification | null>(null);
 	verified = $state(false);
 	readerPaymentsEnabled = $state<boolean>();
@@ -91,6 +92,7 @@ export class Session {
 		const reloadStudio =
 			initialStudioOwner === undefined ? changed : initialStudioOwner !== user?.id;
 		this.user = user;
+		this.refreshIssue = undefined;
 		this.verified = true;
 		this.ready = true;
 		if (user) {
@@ -149,8 +151,9 @@ export class Session {
 			const { user } = await api.me();
 			// A response started before login/logout must not replace the new session.
 			if (revision === this.#revision) this.setUser(user);
-		} catch {
+		} catch (error) {
 			if (revision === this.#revision) {
+				this.refreshIssue = error;
 				this.ready = true;
 				if (this.#studioRecovery) this.studioStatus = 'retry';
 			}

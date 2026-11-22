@@ -8,6 +8,10 @@
 		type Comment,
 		type InteractionSummary
 	} from '#lib/api/client.js';
+	import ReportTrigger from '#lib/moderation/ReportTrigger.svelte';
+	import { getSession } from '#lib/session.svelte.js';
+	import { handleUnauthorized, readerLogin } from '#lib/reader/requests.js';
+	import { goto } from '$app/navigation';
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatPostDate } from '#lib/studio/format.js';
 
@@ -22,6 +26,7 @@
 		signedIn: boolean;
 		onAccessLost: (status: number) => void;
 	} = $props();
+	const session = getSession();
 	let available = $derived(canRead && signedIn);
 	let loginQuery = $derived(new URLSearchParams({ post: postId }));
 	const limit = 2000;
@@ -49,6 +54,7 @@
 	async function run(action: Action, perform: () => Promise<void>) {
 		if (pending || !available) return;
 		issue = null;
+		const ownerId = session.user?.id;
 		pending = action;
 		try {
 			await perform();
@@ -56,15 +62,21 @@
 			if (signal.aborted) return;
 			const status = error instanceof ApiError ? error.status : 0;
 			const code = error instanceof ApiError ? error.code : '';
-			if (status === 401 || code === 'post_access_required') onAccessLost(status);
+			if (handleUnauthorized(error, session, ownerId)) {
+				void goto(readerLogin(resolve('/posts/[id]', { id: postId })), { replaceState: true });
+				return;
+			}
+			if (status === 404 && action !== 'delete') {
+				onAccessLost(status);
+				return;
+			}
+			if (code === 'post_access_required') onAccessLost(status);
 			issue = {
 				action,
 				text:
-					status === 401
-						? 'Войдите, чтобы продолжить обсуждение.'
-						: code === 'post_access_required'
-							? 'Для обсуждения нужен доступ к публикации.'
-							: errorMessage(error)
+					code === 'post_access_required'
+						? 'Для обсуждения нужен доступ к публикации.'
+						: errorMessage(error)
 			};
 		} finally {
 			if (!signal.aborted) pending = null;
@@ -118,7 +130,11 @@
 		if (!comment.own) return;
 		const index = comments.findIndex(({ id }) => id === comment.id);
 		await run('delete', async () => {
-			await api.deleteComment(postId, comment.id, signal);
+			try {
+				await api.deleteComment(postId, comment.id, signal);
+			} catch (error) {
+				if (!(error instanceof ApiError) || error.status !== 404) throw error;
+			}
 			signal.throwIfAborted();
 			const hadFocus = document.activeElement === trigger;
 			comments = comments.filter(({ id }) => id !== comment.id);
@@ -228,6 +244,18 @@
 								>
 									Удалить<span class="sr-only"> свой комментарий</span>
 								</button>
+							{:else}
+								<ReportTrigger
+									menu
+									target={{ type: 'comment', postId, id: comment.id }}
+									own={session.user?.nickname === comment.nickname}
+									onMissing={() => {
+										comments = comments.filter(({ id }) => id !== comment.id);
+										if (summary)
+											summary = { ...summary, commentCount: Math.max(0, summary.commentCount - 1) };
+										void tick().then(() => document.getElementById('comments')?.focus());
+									}}
+								/>
 							{/if}
 						</div>
 						<p>{comment.body}</p>
