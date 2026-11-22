@@ -1,19 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { onMount } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { api, type PaymentHistory } from '#lib/api/client.js';
+	import Icon from '#lib/components/Icon.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
-	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
-	import PaymentBadge from '#lib/reader/PaymentBadge.svelte';
-	import TestStore from '#lib/reader/TestStore.svelte';
-	import { formatDate, formatMoney, paymentType } from '#lib/reader/format.js';
 	import { PagedList } from '#lib/reader/paged-list.svelte.js';
 	import { handleUnauthorized, maxOffset } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { addedPayments } from './history.js';
+	import PaymentHistoryTable from './PaymentHistoryTable.svelte';
 
 	const session = getSession();
-	const ownerId = session.user?.id;
+	const ownerId = untrack(() => session.user?.id);
+	const authors = session.readerFeed;
+	let announcement = $state('');
+	let main: HTMLElement | undefined;
 	const list = new PagedList<PaymentHistory, number>(
 		0,
 		async (offset, signal) => {
@@ -23,6 +25,7 @@
 					session.readerPaymentHistory.set(id, { nickname, displayName, tierName });
 				}
 			}
+			// Advance by server records consumed, including any repeated IDs.
 			const next = offset + payments.length;
 			return {
 				items: payments,
@@ -34,175 +37,147 @@
 
 	onMount(() => {
 		void list.load();
-		return () => list.dispose();
+		return () => {
+			list.dispose();
+			authors.stopAuthorLoads();
+		};
 	});
+
+	function trackMain(element: HTMLElement) {
+		main = element;
+		return () => (main = undefined);
+	}
+
+	function focusPayment(id: string) {
+		main?.querySelector<HTMLAnchorElement>(`[data-payment-id="${CSS.escape(id)}"]`)?.focus();
+	}
+
+	async function loadMore() {
+		if (list.busy) return;
+		const previousCount = list.items.length;
+		announcement = '';
+		await list.load();
+		const first = list.items[previousCount];
+		if (first) announcement = addedPayments(list.items.length - previousCount);
+		await tick();
+		if (first) {
+			focusPayment(first.id);
+		} else if (list.issue) {
+			const feedback = main?.querySelector<HTMLElement>('.pagination-issue');
+			(feedback?.querySelector<HTMLButtonElement>('button:enabled') ?? feedback)?.focus();
+		} else if (list.done && previousCount) {
+			focusPayment(list.items[previousCount - 1].id);
+		}
+	}
 </script>
 
-<svelte:head><title>История платежей — etheyl</title></svelte:head>
+<svelte:head><title>Платежи — etheyl</title></svelte:head>
 
-<main id="main" class="shell simple-page reader-page">
-	<ReaderNav current="payments" title="История платежей" />
-	<TestStore test={list.items[0]?.test} />
+<main id="main" class="shell simple-page reader-page payments" {@attach trackMain}>
+	<ReaderNav current="payments" title="Платежи" />
 
+	{#if list.busy && !list.items.length}
+		<p class="sr-only" role="status">Загружаем платежи…</p>
+	{/if}
 	<div aria-busy={list.busy}>
-		{#if list.items.length}
-			<!-- svelte-ignore a11y_no_redundant_roles (Preserve mobile table semantics in Safari.) -->
-			<table role="table" aria-label="История платежей">
-				<thead>
-					<tr>
-						<th role="columnheader" scope="col">Дата</th>
-						<th role="columnheader" scope="col">Автор</th>
-						<th role="columnheader" scope="col">Уровень</th>
-						<th role="columnheader" scope="col">Сумма</th>
-						<th role="columnheader" scope="col">Тип</th>
-						<th role="columnheader" scope="col">Статус</th>
-					</tr>
-				</thead>
-				<!-- svelte-ignore a11y_no_redundant_roles (Preserve mobile table semantics in Safari.) -->
-				<tbody role="rowgroup">
-					{#each list.items as payment (payment.id)}
-						<!-- svelte-ignore a11y_no_redundant_roles (Preserve mobile table semantics in Safari.) -->
-						<tr role="row">
-							<td role="cell">
-								<span class="mobile-label" aria-hidden="true">Дата</span>
-								<a
-									class="reader-link payment-link"
-									href={resolve('/(reader)/payments/[id]', { id: payment.id })}
-								>
-									<span class="sr-only">Открыть платёж от </span>
-									<time datetime={payment.createdAt}>{formatDate(payment.createdAt, true)}</time>
-								</a>
-							</td>
-							<td role="cell">
-								<span class="mobile-label" aria-hidden="true">Автор</span>
-								<a
-									class="reader-link author"
-									href={resolve('/authors/[nickname]', { nickname: payment.nickname })}
-									>{payment.displayName}</a
-								>
-							</td>
-							<td role="cell"
-								><span class="mobile-label" aria-hidden="true">Уровень</span>{payment.tierName}</td
-							>
-							<td role="cell"
-								><span class="mobile-label" aria-hidden="true">Сумма</span><strong
-									class="reader-amount">{formatMoney(payment.amountKopecks)}</strong
-								></td
-							>
-							<td role="cell"
-								><span class="mobile-label" aria-hidden="true">Тип</span>{paymentType(
-									payment.renewal
-								)}</td
-							>
-							<td role="cell"
-								><span class="mobile-label" aria-hidden="true">Статус</span><PaymentBadge
-									status={payment.status}
-								/></td
-							>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-		{#if list.busy}
-			<ReaderSkeleton rows={list.items.length ? 1 : 3} label="Загружаем платежи…" />
+		{#if list.items.length || list.busy}
+			<PaymentHistoryTable items={list.items} loading={!list.items.length} {authors} />
 		{/if}
 	</div>
+
 	{#if list.issue}
-		<ReaderIssue issue={list.issue} retry={() => void list.load()} />
+		<div class="pagination-issue" tabindex="-1">
+			<ReaderIssue issue={list.issue} retry={() => void loadMore()} />
+		</div>
 	{:else if list.done && !list.items.length}
-		<p class="reader-panel reader-empty">Платежей пока нет</p>
+		<section class="reader-panel reader-empty" aria-labelledby="payments-empty">
+			<span class="empty-icon"><Icon name="wallet" size={24} /></span>
+			<h2 id="payments-empty">Платежей пока нет</h2>
+			<p>Здесь появятся оплаты подписок</p>
+			<div class="empty-actions">
+				<a class="button button-primary" href={resolve('/')}>Найти авторов</a>
+				<a class="reader-link" href={resolve('/(reader)/subscriptions')}>Мои подписки</a>
+			</div>
+		</section>
 	{:else if !list.done && list.items.length}
-		<button
-			class="button button-outline reader-pagination"
-			type="button"
-			disabled={list.busy}
-			onclick={() => void list.load()}>Показать ещё</button
-		>
+		<div class="pagination">
+			<button
+				class="button button-outline"
+				type="button"
+				aria-disabled={list.busy}
+				onclick={() => void loadMore()}>{list.busy ? 'Загружаем платежи…' : 'Показать ещё'}</button
+			>
+		</div>
 	{/if}
+	<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 </main>
 
 <style>
-	table {
-		width: 100%;
-		font-size: 14px;
-		text-align: left;
-		border-collapse: separate;
-		border-spacing: 0;
+	.payments {
+		width: min(720px, calc(100% - 48px));
+		padding-top: 30px;
 	}
-	th,
-	td {
-		padding: 12px;
-		border-bottom: 1px solid var(--line);
+
+	.reader-empty {
+		display: grid;
+		justify-items: center;
+		gap: 12px;
+		padding-block: 44px;
+		text-align: center;
 	}
-	th {
+
+	.reader-empty h2 {
+		margin: 0;
+		font-size: 22px;
+		font-weight: 800;
+	}
+
+	.reader-empty p {
+		margin: 0;
 		color: var(--muted);
-		font-size: 13px;
-		font-weight: 700;
+		font-size: 14px;
 	}
-	tbody tr {
-		position: relative;
+
+	.empty-icon {
+		display: grid;
+		place-items: center;
+		width: 52px;
+		height: 52px;
+		border-radius: 12px;
+		background: var(--blue-soft);
+		color: var(--blue-hover);
 	}
-	tbody tr:hover,
-	tbody tr:focus-within {
-		background: var(--surface);
+
+	.empty-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 4px 16px;
+		margin-top: 4px;
 	}
-	.author {
-		position: relative;
-		z-index: 1;
+
+	.empty-actions .reader-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		font-size: 14px;
 	}
-	.payment-link::after {
-		content: '';
-		position: absolute;
-		inset: 0;
+
+	.pagination {
+		display: grid;
+		justify-items: center;
+		margin-top: 16px;
 	}
-	.payment-link:focus-visible::after {
-		outline: 3px solid var(--blue);
-		outline-offset: -3px;
+
+	.pagination button[aria-disabled='true'] {
+		cursor: wait;
 	}
-	.mobile-label {
-		display: none;
-	}
-	@media (max-width: 760px) {
-		table,
-		tbody,
-		tr {
-			display: block;
-		}
-		thead {
-			position: absolute;
-			width: 1px;
-			height: 1px;
-			overflow: hidden;
-			clip-path: inset(50%);
-		}
-		tbody {
-			display: grid;
-			gap: 12px;
-		}
-		tbody tr {
-			border: 1px solid var(--line);
-			border-radius: 12px;
-			padding: 12px;
-		}
-		td {
-			display: grid;
-			grid-template-columns: 5rem minmax(0, 1fr);
-			align-items: baseline;
-			gap: 8px;
-			padding: 4px;
-			border: 0;
-			overflow-wrap: anywhere;
-		}
-		td > a {
-			justify-self: start;
-		}
-		.mobile-label {
-			display: block;
-			color: var(--muted);
-		}
-		.payment-link::after {
-			border-radius: 12px;
+
+	@media (max-width: 540px) {
+		.payments {
+			width: calc(100% - 32px);
+			padding-top: 18px;
 		}
 	}
 </style>

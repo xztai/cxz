@@ -7,7 +7,6 @@
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
-	import TestStore from '#lib/reader/TestStore.svelte';
 	import PaymentsUnavailable from '#lib/reader/PaymentsUnavailable.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import { confirmationLink, failureLabel, selectableTier } from '#lib/reader/billing.js';
@@ -175,7 +174,6 @@
 <main id="main" class="shell simple-page reader-page reader-narrow">
 	<ReaderNav current="payments" />
 	<h1>Статус платежа</h1>
-	<TestStore test={payment?.test} />
 
 	{#if !payment && !issue}
 		<ReaderSkeleton rows={2} label="Загружаем статус платежа…" />

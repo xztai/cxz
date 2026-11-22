@@ -177,6 +177,7 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 	await open.click();
 	const dialog = page.getByRole('dialog', { name: 'Оформить подписку' });
 	await expect(dialog.getByRole('radio', { name: /Семена/ })).toBeChecked();
+	await expect(dialog.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
 	await expect(dialog.getByRole('checkbox')).not.toBeChecked();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();

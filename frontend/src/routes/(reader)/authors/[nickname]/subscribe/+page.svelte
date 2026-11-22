@@ -18,6 +18,7 @@
 	<SubscribeDialog
 		nickname={data.nickname}
 		initialTierId={data.tier}
+		showTestStore={false}
 		onClose={() => void goto(authorLink, { replaceState: true })}
 	/>
 {/key}

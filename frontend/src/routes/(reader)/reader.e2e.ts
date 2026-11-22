@@ -375,7 +375,9 @@ test('subscription pagination honors Retry-After, preserves the order and focuse
 	expect(authorRequests).toBe(1);
 });
 
-test('reader navigation follows the heading and preserves the payment banner', async ({ page }) => {
+test('reader navigation follows the heading and history omits the test store banner', async ({
+	page
+}) => {
 	await mockSession(page);
 	await page.route('**/api/v1/me/feed', (route) =>
 		route.fulfill({ json: { posts: [], nextCursor: null } })
@@ -393,14 +395,15 @@ test('reader navigation follows the heading and preserves the payment banner', a
 	for (const [name, title] of [
 		['Лента', 'Лента'],
 		['Мои подписки', 'Мои подписки'],
-		['Платежи', 'История платежей']
+		['Платежи', 'Платежи']
 	]) {
 		const link = nav.getByRole('link', { name, exact: true });
 		await link.click();
 		await expect(header.getByRole('heading', { level: 1, name: title })).toBeVisible();
 		await expect(link).toHaveAttribute('aria-current', 'page');
 	}
-	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
+	await expect(page).toHaveTitle('Платежи — etheyl');
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
 });
 
 test('checkout handles a disabled selection and an existing invoice without redirecting', async ({
@@ -429,9 +432,9 @@ test('checkout handles a disabled selection and an existing invoice without redi
 		});
 	});
 	await page.goto(`${authorPath}/subscribe?tier=9`);
-	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
 	const submit = page.getByRole('button', { name: 'Перейти к оплате' });
 	await expect(page.getByRole('radio', { name: /Бесплатные заметки/ })).toBeDisabled();
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
 	await expect(submit).toBeDisabled();
 	await page.getByRole('radio', { name: /Оранжерея/ }).check();
 	await submit.click();
@@ -538,10 +541,10 @@ test('a successful payment invalidates the saved access labels in the feed', asy
 		.getByRole('navigation', { name: 'Раздел читателя' })
 		.getByRole('link', { name: 'Платежи' })
 		.click();
-	await page.getByRole('link', { name: /Открыть платёж от/ }).click();
+	await page.getByRole('link', { name: /Платёж от/ }).click();
 	await expect(page.getByRole('heading', { name: 'Оплачено' })).toBeVisible();
 	await page.goBack();
-	await expect(page.getByRole('heading', { name: 'История платежей' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Платежи' })).toBeVisible();
 	await page.goBack();
 	await expect(page.locator('article').getByText(tier.name, { exact: true })).toBeVisible();
 	expect(feedRequests).toBe(2);
@@ -552,6 +555,9 @@ test('payment history honors Retry-After, deduplicates offsets and opens a row o
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await mockSession(page);
+	await page.route(`**/api/v1${authorPath}`, (route) =>
+		route.fulfill({ json: { profile, tiers: [tier] } })
+	);
 	const record: PaymentHistory = {
 		...payment,
 		nickname: profile.nickname,
@@ -582,18 +588,20 @@ test('payment history honors Retry-After, deduplicates offsets and opens a row o
 	await expect(retry).toBeEnabled();
 	await retry.click();
 	await page.getByRole('button', { name: 'Показать ещё' }).click();
-	await expect(page.getByRole('link', { name: /Открыть платёж от/ })).toHaveCount(2);
+	await expect(page.getByRole('link', { name: /Платёж от/ })).toHaveCount(2);
+	await expect(page.locator('a[href="/payments/old-payment"]')).toBeFocused();
+	await expect(page.getByText('Загружено ещё 1 платёж')).toBeAttached();
 	const cell = page
 		.getByRole('row')
 		.filter({ has: page.locator(`a[href="${paymentPath}"]`) })
-		.getByRole('cell', { name: 'Первый платёж' });
+		.getByRole('cell', { name: '150,50 ₽', exact: true });
 	await cell.scrollIntoViewIfNeeded();
 	const box = (await cell.boundingBox())!;
-	// A pointer anywhere in the row hits the stretched payment link.
+	// The amount cell hits the stretched payment link.
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 	await expect(page).toHaveURL(paymentPath);
 	await expect(page.getByRole('heading', { name: 'На проверке' })).toBeVisible();
-	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Перейти к автору' })).toBeVisible();
 	expect(offsets).toEqual(['0', '0', '1']);
 });

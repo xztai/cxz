@@ -26,8 +26,8 @@ const stoppedReasons = new Map([
 	['provider_rejected', 'Оплата не прошла. Автопродление отключено.']
 ]);
 
-export function failureLabel(code: string) {
-	return failureReasons.get(code) ?? 'Оплата не прошла.';
+export function failureLabel(code: string, fallback = 'Оплата не прошла.') {
+	return failureReasons.get(code) ?? fallback;
 }
 
 export function stoppedLabel(code: string) {

@@ -35,6 +35,7 @@
 		initialAuthor,
 		current = false,
 		checking = false,
+		showTestStore = true,
 		onClose
 	}: {
 		nickname: string;
@@ -42,6 +43,7 @@
 		initialAuthor?: { profile: Profile; tiers: Tier[] };
 		current?: boolean;
 		checking?: boolean;
+		showTestStore?: boolean;
 		onClose: () => void;
 	} = $props();
 
@@ -236,7 +238,7 @@
 				</div>
 			</div>
 		{/if}
-		<TestStore />
+		{#if showTestStore}<TestStore />{/if}
 		{#if session.readerPaymentsEnabled === false}<PaymentsUnavailable />{/if}
 		{#if issue}<ReaderIssue
 				{issue}
