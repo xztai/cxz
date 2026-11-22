@@ -138,10 +138,9 @@ for (const observer of ['available', 'unavailable']) {
 		await expect(page.getByText('Анонс: Закрытый дневник')).toBeVisible();
 		if (observer === 'unavailable')
 			await page.getByRole('button', { name: 'Показать ещё' }).click();
-		await expect(page.getByRole('link', { name: 'Читать «Открытая заметка»' })).toHaveAttribute(
-			'href',
-			'/posts/3'
-		);
+		const openLink = page.getByRole('link', { name: 'Открытая заметка' });
+		await expect(openLink).toHaveAttribute('href', '/posts/3');
+		if (observer === 'available') await expect(openLink).not.toBeFocused();
 		await expect(page.getByRole('link', { name: 'Закрытый дневник' })).toHaveCount(1);
 		await expect(page.getByText('Вы дошли до конца')).toBeVisible();
 		expect(cursors).toEqual([null, 'next+cursor']);
@@ -149,11 +148,80 @@ for (const observer of ['available', 'unavailable']) {
 	});
 }
 
-test('subscription cancellation confirms retained access and reloads the list', async ({
+test('Back restores the loaded feed and its scroll position after opening a post', async ({
 	page
 }) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.setViewportSize({ width: 768, height: 700 });
+	await mockSession(page);
+	const posts = Array.from({ length: 24 }, (_, index) => ({
+		...post(String(index + 1), `Публикация ${index + 1}`, null),
+		teaser: index % 2 ? 'Длинный анонс для переменной высоты карточек. '.repeat(8) : ''
+	}));
+	const target = posts[17];
+	const cursors: (string | null)[] = [];
+	await page.route(/\/api\/v1\/me\/feed(?:\?|$)/, (route) => {
+		const cursor = new URL(route.request().url()).searchParams.get('cursor');
+		cursors.push(cursor);
+		return route.fulfill({
+			json:
+				cursor === null
+					? { posts: posts.slice(0, 12), nextCursor: 'second' }
+					: { posts: posts.slice(12), nextCursor: null }
+		});
+	});
+	await page.route(`**/api/v1/posts/${target.id}`, (route) =>
+		route.fulfill({
+			json: {
+				post: { ...target, minimumTierName: null, bodyHtml: '<p>Текст поста</p>', media: [] }
+			}
+		})
+	);
+	await page.route(`**/api/v1${authorPath}`, (route) =>
+		route.fulfill({ json: { profile, tiers: [] } })
+	);
+	await page.route(`**/api/v1/posts/${target.id}/discussion**`, (route) =>
+		route.fulfill({
+			json: {
+				summary: { liked: false, likeCount: 0, commentCount: 0 },
+				comments: [],
+				nextCursor: null
+			}
+		})
+	);
+
+	await page.goto('/feed');
+	const more = page.getByRole('button', { name: 'Показать ещё' });
+	await more.evaluate((node) => node.scrollIntoView({ behavior: 'instant' }));
+	const link = page.getByRole('link', { name: target.title });
+	await expect(link).toBeAttached();
+	await link.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+	const offset = await link.evaluate((node) => node.getBoundingClientRect().top);
+	const scroll = await page.evaluate(() => window.scrollY);
+	await link.click();
+	await expect(page.getByRole('heading', { name: target.title, level: 1 })).toBeVisible();
+	await page.goBack();
+	await expect(page).toHaveURL('/feed');
+	await expect(page.getByRole('list', { name: 'Публикации' }).locator('li')).toHaveCount(24);
+	await expect
+		.poll(() => link.evaluate((node) => node.getBoundingClientRect().top))
+		.toBeCloseTo(offset, 0);
+	expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(scroll, 0);
+	expect(cursors).toEqual([null, 'second']);
+	expect(
+		await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+	).not.toContain(target.title);
+});
+
+test('subscription cancellation reloads the list and clears the saved feed', async ({ page }) => {
 	await mockSession(page);
 	let canceled = false;
+	let feedRequests = 0;
+	const publication = post('1', 'Эскизы в саду', null);
+	await page.route('**/api/v1/me/feed', (route) => {
+		feedRequests++;
+		return route.fulfill({ json: { posts: [publication], nextCursor: null } });
+	});
 	await page.route('**/api/v1/me/subscriptions?offset=0', (route) =>
 		route.fulfill({
 			json: {
@@ -174,7 +242,12 @@ test('subscription cancellation confirms retained access and reloads the list', 
 		});
 	});
 
-	await page.goto('/subscriptions');
+	await page.goto('/feed');
+	await expect(page.getByRole('link', { name: publication.title })).toBeVisible();
+	await page
+		.getByRole('navigation', { name: 'Раздел читателя' })
+		.getByRole('link', { name: 'Мои подписки' })
+		.click();
 	await page.getByRole('button', { name: 'Отменить' }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText(/Доступ сохранится до/)).toBeVisible();
@@ -184,6 +257,9 @@ test('subscription cancellation confirms retained access and reloads the list', 
 	await expect(
 		page.getByText('Автопродление отключено. Оплаченный доступ сохранён.')
 	).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('link', { name: publication.title })).toBeVisible();
+	expect(feedRequests).toBe(2);
 });
 
 test('changing tiers loads the new price and waits for a second confirmation', async ({ page }) => {
@@ -337,6 +413,47 @@ test('checkout uses the protected payment detail on provider return and the form
 		authorPath
 	);
 	await expect(page.getByRole('link', { name: 'Открыть ленту' })).toHaveAttribute('href', '/feed');
+});
+
+test('a successful payment invalidates the saved access labels in the feed', async ({ page }) => {
+	await mockSession(page);
+	const locked = post('1', 'Садовый дневник', tier.id);
+	let feedRequests = 0;
+	await page.route('**/api/v1/me/feed', (route) => {
+		feedRequests++;
+		return route.fulfill({
+			json: { posts: [{ ...locked, canRead: feedRequests > 1 }], nextCursor: null }
+		});
+	});
+	await page.route(`**/api/v1${authorPath}`, (route) =>
+		route.fulfill({ json: { profile, tiers: [tier] } })
+	);
+	const history: PaymentHistory = {
+		...payment,
+		nickname: profile.nickname,
+		displayName: profile.displayName,
+		tierName: tier.name
+	};
+	await page.route('**/api/v1/me/payments?offset=0', (route) =>
+		route.fulfill({ json: { payments: [history], hasMore: false } })
+	);
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
+		route.fulfill({ json: { payment: { ...payment, status: 'succeeded' } } })
+	);
+
+	await page.goto('/feed');
+	await expect(page.getByText('Нужен уровень Оранжерея', { exact: true })).toBeVisible();
+	await page
+		.getByRole('navigation', { name: 'Раздел читателя' })
+		.getByRole('link', { name: 'Платежи' })
+		.click();
+	await page.getByRole('link', { name: /Открыть платёж от/ }).click();
+	await expect(page.getByRole('heading', { name: 'Оплачено' })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('heading', { name: 'История платежей' })).toBeVisible();
+	await page.goBack();
+	await expect(page.locator('article').getByText(tier.name, { exact: true })).toBeVisible();
+	expect(feedRequests).toBe(2);
 });
 
 test('payment history honors Retry-After, deduplicates offsets and opens a row on mobile', async ({

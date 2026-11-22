@@ -38,6 +38,7 @@
 	});
 
 	function saved(text: string) {
+		session.readerFeed.clear();
 		action = undefined;
 		message = text;
 		void list.reload();

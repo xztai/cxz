@@ -9,6 +9,7 @@ import {
 	type ProfileInput,
 	type User
 } from '#lib/api/client.js';
+import { FeedCache } from '#lib/reader/feed-cache.js';
 
 type Verification = {
 	email: string;
@@ -26,6 +27,7 @@ export class Session {
 	verification = $state.raw<Verification | null>(null);
 	verified = $state(false);
 	readerPaymentsEnabled = $state<boolean>();
+	readonly readerFeed = new FeedCache();
 	// Session-scoped metadata lets links in payment history keep ordinary navigation.
 	readerPaymentHistory = new SvelteMap<
 		string,
@@ -120,6 +122,7 @@ export class Session {
 			this.#profileRequest?.abort();
 			this.#profileRequest = undefined;
 			this.profile = undefined;
+			this.readerFeed.setOwner(user?.id);
 			this.resetReaderCache();
 			this.#lastStudioRecoveryOwner = undefined;
 			if (user) void this.#loadProfile(user.id);
@@ -188,6 +191,7 @@ export class Session {
 	}
 
 	resetReaderCache() {
+		this.readerFeed.clear();
 		this.readerPaymentsEnabled = undefined;
 		this.readerPaymentHistory.clear();
 	}

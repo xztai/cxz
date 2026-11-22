@@ -1,104 +1,160 @@
 <script lang="ts">
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { onMount, untrack } from 'svelte';
-	import { api, type FeedPost } from '#lib/api/client.js';
+	import { navigating } from '$app/state';
+	import { onMount, tick, untrack } from 'svelte';
+	import { api, ApiError } from '#lib/api/client.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
-	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
-	import { formatDate } from '#lib/reader/format.js';
-	import { PagedList } from '#lib/reader/paged-list.svelte.js';
-	import { handleUnauthorized } from '#lib/reader/requests.js';
+	import {
+		appendUnique,
+		handleUnauthorized,
+		requestIssue,
+		type RequestIssue
+	} from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
-	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import FeedCard from './FeedCard.svelte';
+	import FeedSkeleton from './FeedSkeleton.svelte';
 
 	const session = getSession();
-	const ownerId = session.user?.id;
-	const authorTiers = new SvelteMap<string, ReadonlyMap<string, string>>();
-	const queued = new SvelteSet<string>();
-	const queue: string[] = [];
-	let inFlight = 0;
-	const authors = new AbortController();
+	const ownerId = untrack(() => session.user?.id);
+	const cache = session.readerFeed;
+	const restored = untrack(() => (navigating.type === 'popstate' ? cache.restore() : undefined));
+	const revision = cache.revision;
 
-	function fetchNextAuthor() {
-		while (queue.length && inFlight < 3 && !authors.signal.aborted) {
-			const nickname = queue.shift()!;
-			inFlight++;
-			void api
-				.author(nickname, authors.signal)
-				.then(
-					({ tiers }) => {
-						if (!authors.signal.aborted)
-							authorTiers.set(nickname, new Map(tiers.map((tier) => [tier.id, tier.name])));
-					},
-					() => {
-						// Tier names are optional enrichment. Keep the teaser and access state.
-					}
-				)
-				.finally(() => {
-					inFlight--;
-					fetchNextAuthor();
-				});
+	let posts = $state.raw(restored?.posts ?? []);
+	let nextCursor = $state(restored?.nextCursor ?? null);
+	let loadedAt = $state(restored?.loadedAt);
+	let restoring = $state(!!restored);
+	let busy = $state(!restored);
+	let issue = $state.raw<RequestIssue | null>(restored?.issue ?? null);
+	let announcement = $state('');
+	let list: HTMLUListElement | undefined;
+	let request: AbortController | undefined;
+	const done = $derived(loadedAt !== undefined && nextCursor === null);
+	const plurals = new Intl.PluralRules('ru');
+
+	async function load(manual = false) {
+		if (request || done || (issue && Date.now() < issue.retryAt)) return;
+		const controller = new AbortController();
+		request = controller;
+		const cursor = nextCursor;
+		busy = true;
+		issue = null;
+		announcement = '';
+		let firstAdded: string | undefined;
+		try {
+			const page = await api.feed(cursor, controller.signal);
+			if (controller.signal.aborted || ownerId !== session.user?.id) return;
+			const previousCount = posts.length;
+			posts = appendUnique(posts, page.posts);
+			nextCursor = cursor === page.nextCursor ? null : page.nextCursor;
+			loadedAt ??= Date.now();
+			const count = posts.length - previousCount;
+			firstAdded = posts[previousCount]?.id;
+			if (cursor !== null && count) {
+				const plural = plurals.select(count);
+				const noun =
+					plural === 'one' ? 'публикация' : plural === 'few' ? 'публикации' : 'публикаций';
+				announcement = `Загружено ещё ${count} ${noun}`;
+			}
+		} catch (error) {
+			if (!controller.signal.aborted && !handleUnauthorized(error, session, ownerId)) {
+				const unavailable = error instanceof ApiError && error.status === 503;
+				issue = requestIssue(
+					error,
+					unavailable ? 'Лента временно недоступна. Попробуйте позже.' : undefined
+				);
+			}
+		} finally {
+			busy = false;
+			request = undefined;
+		}
+		if (manual && firstAdded) {
+			await tick();
+			findPost(firstAdded)?.querySelector<HTMLAnchorElement>('h2 a')?.focus();
 		}
 	}
 
-	function enqueue(nickname: string) {
-		if (queued.has(nickname)) return;
-		queued.add(nickname);
-		queue.push(nickname);
-		fetchNextAuthor();
+	function trackList(element: HTMLUListElement) {
+		list = element;
+		return () => (list = undefined);
 	}
+
+	function findPost(id: string) {
+		return list?.querySelector<HTMLLIElement>(`li[data-post-id="${CSS.escape(id)}"]`);
+	}
+
+	beforeNavigate(({ to, willUnload }) => {
+		if (willUnload || to?.route.id === '/(reader)/feed' || loadedAt === undefined || !list) return;
+		const itemHeights: Record<string, number> = Object.create(null);
+		let anchor: { id: string; top: number } | undefined;
+		for (const item of list.querySelectorAll<HTMLLIElement>('li[data-post-id]')) {
+			const id = item.dataset.postId;
+			if (!id) continue;
+			const { height, bottom, top } = item.getBoundingClientRect();
+			itemHeights[id] = height;
+			if (!anchor && bottom > 0) anchor = { id, top };
+		}
+		cache.save(revision, {
+			posts,
+			nextCursor,
+			loadedAt,
+			scrollY: window.scrollY,
+			anchor,
+			itemHeights,
+			issue
+		});
+	});
+
+	afterNavigate(({ type }) => {
+		if (type !== 'popstate' || !restoring || !restored) return;
+		const anchor = restored.anchor;
+		const item = anchor && findPost(anchor.id);
+		// SvelteKit restores the scroll offset first. Align to the same post even
+		// when previously skipped content or a viewport resize changes the layout.
+		const top =
+			item && anchor
+				? window.scrollY + item.getBoundingClientRect().top - anchor.top
+				: restored.scrollY;
+		window.scrollTo({ top, behavior: 'instant' });
+		restoring = false;
+	});
+
+	onMount(() => {
+		if (!restored) void load();
+		return () => request?.abort();
+	});
 
 	const authorTargets = new WeakMap<Element, string>();
 	let authorObserver: IntersectionObserver | undefined;
 
 	function observeAuthor(element: HTMLElement, nickname: string) {
-		if (untrack(() => queued.has(nickname))) return;
 		if (typeof IntersectionObserver === 'undefined') {
-			untrack(() => enqueue(nickname));
+			cache.loadTierNames(nickname);
 			return;
 		}
-		authorObserver ??= new IntersectionObserver(
-			(entries, observer) => {
-				for (const entry of entries) {
-					if (!entry.isIntersecting) continue;
-					observer.unobserve(entry.target);
-					const author = authorTargets.get(entry.target);
-					if (author) enqueue(author);
-				}
-			},
-			{ rootMargin: '160px' }
-		);
+		authorObserver ??= new IntersectionObserver((entries, observer) => {
+			for (const entry of entries) {
+				if (!entry.isIntersecting) continue;
+				observer.unobserve(entry.target);
+				const author = authorTargets.get(entry.target);
+				if (author) cache.loadTierNames(author);
+			}
+		});
 		authorTargets.set(element, nickname);
 		authorObserver.observe(element);
 		return () => authorObserver?.unobserve(element);
 	}
 
-	const list = new PagedList<FeedPost, string | null>(
-		null,
-		async (cursor, signal) => {
-			const result = await api.feed(cursor, signal);
-			return { items: result.posts, next: result.nextCursor === cursor ? null : result.nextCursor };
-		},
-		(error) => handleUnauthorized(error, session, ownerId)
-	);
-
-	onMount(() => {
-		void list.load();
-		return () => {
-			list.dispose();
-			authors.abort();
-			authorObserver?.disconnect();
-		};
-	});
-
 	function observeNext(element: HTMLElement) {
 		if (typeof IntersectionObserver === 'undefined') return;
 		const observer = new IntersectionObserver(
 			([entry]) => {
-				if (entry?.isIntersecting) void list.load();
+				if (entry?.isIntersecting && !element.matches(':focus-visible')) void load();
 			},
-			{ rootMargin: '160px' }
+			{ rootMargin: '400px' }
 		);
 		observer.observe(element);
 		return () => observer.disconnect();
@@ -107,140 +163,176 @@
 
 <svelte:head><title>Лента — etheyl</title></svelte:head>
 
-<main id="main" class="shell simple-page reader-page reader-narrow">
-	<ReaderNav current="feed" />
-	<h1>Лента</h1>
-	<div class="reader-list" aria-busy={list.busy}>
-		{#each list.items as post (post.id)}
-			{@const tiers = authorTiers.get(post.authorNickname)}
-			{@const tier = post.minimumTierId === null ? 'Публично' : tiers?.get(post.minimumTierId)}
-			<article
-				class="reader-panel post"
+<main id="main" class="shell simple-page feed-page">
+	<header class="feed-heading">
+		<h1>Лента</h1>
+		<ReaderNav current="feed" />
+	</header>
+
+	{#if busy && !posts.length}<FeedSkeleton />{/if}
+	<ul role="list" class="posts" {@attach trackList} aria-label="Публикации" aria-busy={busy}>
+		{#each posts as post (post.id)}
+			{@const height = restored?.itemHeights[post.id]}
+			<li
+				data-post-id={post.id}
+				style:--post-height={height === undefined ? undefined : height + 'px'}
 				{@attach post.minimumTierId === null
 					? undefined
 					: (element) => observeAuthor(element, post.authorNickname)}
 			>
-				<div class="metadata">
-					<a
-						class="reader-link author"
-						href={resolve('/authors/[nickname]', { nickname: post.authorNickname })}
-					>
-						{post.authorName}
-					</a>
-					<time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
-				</div>
-				<h2>
-					<a
-						class="post-link"
-						aria-label={post.canRead ? `Читать «${post.title}»` : undefined}
-						href={resolve('/posts/[id]', { id: post.id })}>{post.title}</a
-					>
-				</h2>
-				<p class="teaser">{post.teaser}</p>
-				<div class="post-footer">
-					{#if tier || tiers}<span class="tier">{tier ?? 'Закрытый уровень'}</span>{/if}
-					{#if post.canRead}
-						<span class="button button-outline read" aria-hidden="true"
-							>Читать <Icon name="arrow" size={16} /></span
-						>
-					{:else}
-						<span class="locked">
-							<Icon name="lock" size={16} />
-							{!tier || post.minimumTierId === null ? 'Закрытый пост' : `Нужен уровень ${tier}`}
-						</span>
-					{/if}
-				</div>
-			</article>
+				<FeedCard {post} tiers={cache.tierNames(post.authorNickname)} />
+			</li>
 		{/each}
-		{#if list.busy}
-			<ReaderSkeleton rows={list.items.length ? 1 : 3} label="Загружаем ленту…" />
+	</ul>
+
+	<div class="feed-footer">
+		{#if issue}
+			<ReaderIssue {issue} retry={() => void load(true)} />
+		{:else if done && !posts.length}
+			<section class="empty" aria-labelledby="feed-empty">
+				<span class="empty-icon"><Icon name="post" size={28} /></span>
+				<h2 id="feed-empty">Здесь появятся публикации ваших авторов</h2>
+				<div class="empty-actions">
+					<a class="button button-primary" href={resolve('/')}>Найти авторов</a>
+					<a class="button button-outline" href={resolve('/(reader)/subscriptions')}>Мои подписки</a
+					>
+				</div>
+			</section>
+		{:else if done}
+			<div class="feed-end">
+				<p>Вы дошли до конца</p>
+				<a class="reader-link" href={resolve('/authors')}>Найти авторов</a>
+			</div>
 		{/if}
+
+		<button
+			class="button button-outline more"
+			type="button"
+			hidden={done || !!issue || loadedAt === undefined}
+			aria-disabled={busy}
+			{@attach !restoring && !busy && !done && !issue && loadedAt !== undefined
+				? observeNext
+				: undefined}
+			onclick={() => void load(true)}
+		>
+			{#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+			<span>Показать ещё</span>
+		</button>
+		{#if busy && posts.length}<span class="sr-only" role="status">Загружаем публикации…</span>{/if}
 	</div>
-	{#if list.issue}
-		<ReaderIssue issue={list.issue} retry={() => void list.load()} />
-	{:else if list.done && !list.items.length}
-		<div class="reader-panel reader-empty">
-			<p>Подпишитесь на авторов</p>
-			<a class="button button-primary" href={resolve('authors')}>Найти авторов</a>
-		</div>
-	{:else if list.done}
-		<p class="reader-pagination reader-muted">Вы дошли до конца</p>
-	{:else if !list.busy || list.items.length}
-		<div class="reader-pagination" {@attach list.busy ? undefined : observeNext}>
-			<button
-				class="button button-outline"
-				type="button"
-				disabled={list.busy}
-				onclick={() => void list.load()}>Показать ещё</button
-			>
-		</div>
-	{/if}
+	<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 </main>
 
 <style>
-	.post {
-		position: relative;
+	.feed-page {
+		width: min(720px, calc(100% - 48px));
+		padding-top: 30px;
 	}
-	.post:hover,
-	.post:focus-within {
-		border-color: #bdc3d3;
-	}
-	.metadata,
-	.post-footer {
+	.feed-heading {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
 		justify-content: space-between;
-		gap: 8px 16px;
-		font-size: 14px;
+		align-items: baseline;
+		gap: 8px 24px;
+		margin-bottom: 16px;
+	}
+	.feed-heading h1 {
+		margin: 0;
+		font-size: clamp(1.875rem, 4.2vw, 2.25rem);
+	}
+	.posts {
+		display: grid;
+		gap: 10px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.posts > li {
+		content-visibility: auto;
+		/* Keep the saved layout while offscreen cards are still skipped on Back. */
+		contain-intrinsic-size: auto var(--post-height, 132px);
+	}
+	.feed-footer {
+		display: grid;
+		justify-items: center;
+		text-align: center;
+		margin-top: 16px;
+	}
+	.more[hidden] {
+		display: none;
+	}
+	.more[aria-disabled='true'] {
+		cursor: wait;
+	}
+	.spinner {
+		width: 16px;
+		height: 16px;
+		border: 2px solid var(--line);
+		border-top-color: var(--blue);
+		border-radius: 50%;
+		animation: spin 0.75s linear infinite;
+	}
+	.feed-end {
 		color: var(--muted);
 	}
-	.author {
-		position: relative;
-		z-index: 1;
+	.feed-end p {
+		margin: 0;
 	}
-	h2 {
-		font-size: 19px;
-		font-weight: 800;
-		margin: 10px 0 6px;
+	.feed-end a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
 	}
-	.post-link::after {
-		content: '';
-		position: absolute;
-		inset: 0;
+	.empty {
+		display: grid;
+		justify-items: center;
+		gap: 16px;
+		width: 100%;
+		padding: clamp(24px, 7vw, 56px) 16px;
 		border-radius: 16px;
+		background: var(--surface);
 	}
-	.post-link:focus-visible::after {
-		outline: 3px solid var(--blue);
-		outline-offset: 2px;
-	}
-	.post-link:hover {
-		text-decoration: underline;
-	}
-	.teaser {
-		margin: 0 0 14px;
-		color: var(--muted);
-		font-size: 14px;
-		white-space: pre-wrap;
-	}
-	.tier {
-		padding: 4px 9px;
-		border-radius: 8px;
+	.empty-icon {
+		display: grid;
+		width: 52px;
+		height: 52px;
+		place-items: center;
+		border-radius: 12px;
 		background: var(--blue-soft);
 		color: var(--blue-hover);
 	}
-	.read,
-	.locked {
-		margin-left: auto;
+	.empty h2 {
+		max-width: 390px;
+		margin: 0;
+		font-size: clamp(1.25rem, 3.3vw, 1.5rem);
+		font-weight: 800;
+		line-height: 1.35;
 	}
-	.read {
-		min-height: 36px;
-		padding: 4px 12px;
-		font-size: 14px;
+	.empty-actions {
+		display: flex;
+		justify-content: center;
+		flex-wrap: wrap;
+		gap: 8px;
 	}
-	.locked {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
+	@keyframes spin {
+		to {
+			transform: rotate(1turn);
+		}
+	}
+	@media (max-width: 540px) {
+		.feed-page {
+			width: calc(100% - 32px);
+			padding-top: 18px;
+		}
+		.feed-heading {
+			flex-direction: column;
+			align-items: stretch;
+			margin-bottom: 12px;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.spinner {
+			animation: none;
+		}
 	}
 </style>
