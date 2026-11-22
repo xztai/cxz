@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import { api, errorMessage, type Profile } from '#lib/api/client.js';
 	let query = $state('');
 	let activeQuery = $state('');
@@ -42,7 +41,6 @@
 		content="Найдите авторов на etheyl по имени, никнейму или описанию."
 	/></svelte:head
 >
-<SiteHeader />
 <main id="main" class="shell simple-page">
 	<h1>Найдите тех,<br />чьё творчество вам близко</h1>
 	<p class="simple-intro">Ищите по имени, никнейму или описанию страницы.</p>

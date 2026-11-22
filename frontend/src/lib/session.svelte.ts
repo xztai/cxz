@@ -1,6 +1,14 @@
 import { createContext, onDestroy } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
-import { api, type PaymentHistory, type User } from '#lib/api/client.js';
+import {
+	ApiError,
+	api,
+	type PaymentHistory,
+	type Profile,
+	type ProfileImageKind,
+	type ProfileInput,
+	type User
+} from '#lib/api/client.js';
 
 type Verification = {
 	email: string;
@@ -11,7 +19,9 @@ const verificationKey = 'etheyl.verification';
 
 export class Session {
 	user = $state.raw<User | null>(null);
+	profile = $state.raw<Profile | null | undefined>();
 	ready = $state(false);
+	loggingOut = $state(false);
 	refreshIssue = $state.raw<unknown>();
 	verification = $state.raw<Verification | null>(null);
 	verified = $state(false);
@@ -23,13 +33,17 @@ export class Session {
 	>();
 	studioStatus = $state<'ready' | 'pending' | 'retry'>('ready');
 	#revision = 0;
+	#accountRevision = 0;
+	#profileRequest?: AbortController;
+	#csrfBootstrap?: Promise<void>;
 	#studioRevision = 0;
 	#studioRecovery?: { ownerId: string | undefined };
 	#lastStudioRecoveryOwner?: string;
 
 	constructor(
 		private invalidateStudio: () => Promise<void>,
-		private loadedStudioOwner: () => string | undefined
+		private loadedStudioOwner: () => string | undefined,
+		private sessionExpired: () => void = () => {}
 	) {}
 
 	restoreVerification() {
@@ -102,8 +116,13 @@ export class Session {
 		const recovery = this.#studioRecovery;
 		this.#studioRecovery = undefined;
 		if (changed) {
+			this.#accountRevision++;
+			this.#profileRequest?.abort();
+			this.#profileRequest = undefined;
+			this.profile = undefined;
 			this.resetReaderCache();
 			this.#lastStudioRecoveryOwner = undefined;
+			if (user) void this.#loadProfile(user.id);
 		} else if (recovery) {
 			// A repeated rejection with the same verified account should offer a manual retry.
 			if (recovery.ownerId !== undefined && recovery.ownerId === this.#lastStudioRecoveryOwner) {
@@ -112,7 +131,60 @@ export class Session {
 			}
 			this.#lastStudioRecoveryOwner = recovery.ownerId;
 		}
-		if (reloadStudio || recovery) void this.#reloadStudio();
+		if (!this.loggingOut && (reloadStudio || recovery)) void this.#reloadStudio();
+	}
+
+	async #loadProfile(userId: string) {
+		const request = new AbortController();
+		this.#profileRequest = request;
+		try {
+			const { ownerId, profile } = await api.ownProfile({ signal: request.signal });
+			if (!request.signal.aborted && ownerId === userId && (!profile || profile.id === userId))
+				this.profile = profile;
+		} catch {
+			// Profile details are optional for the header.
+		} finally {
+			if (this.#profileRequest === request) this.#profileRequest = undefined;
+		}
+	}
+
+	async #mutateProfile(mutate: () => Promise<{ profile: Profile }>) {
+		const account = this.#accountRevision;
+		const { profile } = await mutate();
+		if (this.#accountRevision === account && this.user?.id === profile.id) {
+			this.#profileRequest?.abort();
+			this.profile = profile;
+			if (this.user.nickname !== profile.nickname) {
+				// A /me read started before the write can still have the previous nickname.
+				this.#revision++;
+				this.user = { ...this.user, nickname: profile.nickname };
+			}
+		}
+		return profile;
+	}
+
+	saveProfile(ownerId: string, input: ProfileInput) {
+		return this.#mutateProfile(() => api.saveProfile(ownerId, input));
+	}
+
+	changeProfileImage(ownerId: string, kind: ProfileImageKind, image?: Blob) {
+		return this.#mutateProfile(() =>
+			image ? api.uploadProfileImage(ownerId, kind, image) : api.removeProfileImage(ownerId, kind)
+		);
+	}
+
+	async logout(navigateHome: () => Promise<void>) {
+		if (this.loggingOut) return;
+		this.loggingOut = true;
+		try {
+			await api.logout();
+			this.verification = null;
+			this.saveVerification();
+			this.setUser(null);
+			await navigateHome();
+		} finally {
+			this.loggingOut = false;
+		}
 	}
 
 	resetReaderCache() {
@@ -132,6 +204,7 @@ export class Session {
 	}
 
 	recheckStudio(ownerId?: string) {
+		if (this.loggingOut) return;
 		if (this.verified && ownerId !== undefined && ownerId !== this.user?.id) return;
 		if (this.#studioRecovery && this.studioStatus === 'pending') return;
 		// A private request can fail while invalidation is still loading child data.
@@ -146,13 +219,29 @@ export class Session {
 	}
 
 	async refresh() {
+		if (this.loggingOut) return;
 		const revision = ++this.#revision;
 		try {
+			this.#csrfBootstrap ??= api.csrf().then(
+				() => undefined,
+				() => undefined
+			);
+			await this.#csrfBootstrap;
+			if (revision !== this.#revision || this.loggingOut) return;
 			const { user } = await api.me();
 			// A response started before login/logout must not replace the new session.
-			if (revision === this.#revision) this.setUser(user);
+			if (revision !== this.#revision || this.loggingOut) return;
+			const expired = this.user && !user && this.#studioRecovery;
+			this.setUser(user);
+			if (expired) this.sessionExpired();
 		} catch (error) {
-			if (revision === this.#revision) {
+			if (revision === this.#revision && !this.loggingOut) {
+				if (error instanceof ApiError && error.status === 401) {
+					const expired = this.user !== null;
+					this.setUser(null);
+					if (expired) this.sessionExpired();
+					return;
+				}
 				this.refreshIssue = error;
 				this.ready = true;
 				if (this.#studioRecovery) this.studioStatus = 'retry';

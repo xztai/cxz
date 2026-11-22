@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { api, type Subscription } from '#lib/api/client.js';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import PaymentsUnavailable from '#lib/reader/PaymentsUnavailable.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
@@ -46,7 +45,6 @@
 </script>
 
 <svelte:head><title>Мои подписки — etheyl</title></svelte:head>
-<SiteHeader />
 
 <main id="main" class="shell simple-page reader-page reader-narrow">
 	<ReaderNav current="subscriptions" />

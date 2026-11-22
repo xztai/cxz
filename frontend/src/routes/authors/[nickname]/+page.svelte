@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import ReportTrigger from '#lib/moderation/ReportTrigger.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import { selectableTier } from '#lib/reader/billing.js';
@@ -86,7 +85,6 @@
 	<title>{author?.profile.displayName ?? 'Страница автора'} — etheyl</title>
 </svelte:head>
 
-<SiteHeader />
 <main
 	id="main"
 	class="shell simple-page author-page"

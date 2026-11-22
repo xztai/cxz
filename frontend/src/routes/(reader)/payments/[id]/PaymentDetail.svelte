@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { api, ApiError, type Payment, type PaymentHistory } from '#lib/api/client.js';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
@@ -172,7 +171,6 @@
 	<title>Статус платежа — etheyl</title>
 	<meta name="referrer" content="no-referrer" />
 </svelte:head>
-<SiteHeader />
 
 <main id="main" class="shell simple-page reader-page reader-narrow">
 	<ReaderNav current="payments" />

@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Icon from '#lib/components/Icon.svelte';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import type { LayoutProps } from './$types';
 
@@ -48,7 +47,6 @@
 	</nav>
 {/snippet}
 
-<SiteHeader />
 <div class={previewingProfile ? 'profile-preview' : 'studio'}>
 	<div class="shell studio-shell">
 		{#if ownerId !== null && !previewingProfile}
@@ -95,7 +93,7 @@
 <style>
 	.studio {
 		background: var(--surface);
-		min-height: calc(100vh - 88px);
+		min-height: calc(100vh - var(--header-height));
 	}
 	.studio .studio-shell {
 		display: grid;
@@ -248,9 +246,6 @@
 		}
 	}
 	@media (max-width: 640px) {
-		.studio {
-			min-height: calc(100vh - 74px);
-		}
 		.studio :global(.studio-heading) {
 			font-size: 30px;
 		}

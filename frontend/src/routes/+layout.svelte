@@ -1,8 +1,10 @@
 <script lang="ts">
 	import './layout.css';
-	import { afterNavigate, invalidate } from '$app/navigation';
+	import { afterNavigate, goto, invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { studioAccountFailure } from '#lib/api/client.js';
+	import Header from '#lib/components/Header.svelte';
 	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
 	import '@fontsource-variable/manrope';
 	import favicon from '#lib/assets/favicon.svg';
@@ -17,6 +19,12 @@
 		() => {
 			const access: StudioAccess | undefined = page.data.access;
 			return access?.state === 'ready' ? access.ownerId : undefined;
+		},
+		() => {
+			const route = page.route.id;
+			if (route?.startsWith('/(reader)/') || route === '/admin' || route?.startsWith('/admin/'))
+				return;
+			void goto(resolve('/login'), { replace: true });
 		}
 	);
 	setSession(session);
@@ -45,4 +53,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<ModerationNotice>{@render children()}</ModerationNotice>
+<ModerationNotice>
+	{#if !page.error}<Header />{/if}
+	{@render children()}
+</ModerationNotice>

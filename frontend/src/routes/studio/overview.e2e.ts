@@ -91,6 +91,11 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	let savedProfile: Profile | null = null;
 	let savedPost: Post | null = null;
 	let tiers: Tier[] = [{ ...tier, id: '2', archived: true }];
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({
+			json: { user: { ...user, nickname: savedProfile?.nickname ?? user.nickname } }
+		})
+	);
 	await page.route('**/api/v1/me/profile', async (route) => {
 		const request = route.request();
 		if (request.method() === 'PUT') {
@@ -150,9 +155,18 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	const uploadCover = main.getByRole('button', { name: 'Загрузить обложку' });
 	await expect(uploadCover).toBeDisabled();
 	await page.getByLabel('Отображаемое имя').fill('Мастерская');
-	await page.getByLabel('Ник', { exact: true }).fill('artist');
+	await page.getByLabel('Ник', { exact: true }).fill('new-artist');
 	await main.getByRole('button', { name: 'Сохранить', exact: true }).click();
 	await expect(main.getByText('Сохранено', { exact: true })).toBeVisible();
+	const header = page.getByRole('banner');
+	const account = header.getByRole('button', { name: 'Аккаунт @new-artist' });
+	await account.click();
+	await expect(header.getByRole('strong')).toHaveText('Мастерская');
+	await expect(header.getByRole('link', { name: 'Мой профиль' })).toHaveAttribute(
+		'href',
+		'/authors/new-artist'
+	);
+	await account.press('Escape');
 	await expect(uploadCover).toBeEnabled();
 	await page
 		.getByRole('navigation', { name: 'Студия', exact: true })
@@ -162,7 +176,7 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	await expect(setup).toContainText('1 из 3');
 	await expect(main.getByRole('link', { name: 'Открыть профиль' })).toHaveAttribute(
 		'href',
-		'/authors/artist'
+		'/authors/new-artist'
 	);
 
 	await main.getByRole('link', { name: 'Новый пост' }).click();
@@ -751,6 +765,9 @@ test('Profile previews draft text and applies each image crop independently', as
 	await avatar.locator('input[type=file]').setInputFiles(file);
 	await apply.click();
 	await expect(avatar.getByRole('status')).toHaveText('Аватар обновлён.');
+	await expect(
+		page.getByRole('button', { name: 'Аккаунт @artist' }).locator('img')
+	).toHaveAttribute('src', '/artwork/garden.webp');
 
 	await page.getByRole('link', { name: 'Как это видят читатели' }).click();
 	await expect(page.getByRole('img', { name: 'Обложка страницы автора' })).toBeVisible();
@@ -764,6 +781,9 @@ test('Profile previews draft text and applies each image crop independently', as
 	await expect(cover.getByRole('status')).toHaveText('Обложка удалена.');
 	await expect(cover.getByRole('button', { name: 'Загрузить обложку' })).toBeFocused();
 	await expect(avatar.getByRole('img', { name: 'Аватар профиля' })).toBeVisible();
+	await avatar.getByRole('button', { name: 'Удалить аватар' }).click();
+	await expect(avatar.getByRole('status')).toHaveText('Аватар удалён.');
+	await expect(page.getByRole('button', { name: 'Аккаунт @artist' }).locator('img')).toHaveCount(0);
 });
 
 const secondUser: User = { ...user, id: '2', email: 'potter@example.com', nickname: 'potter' };
@@ -806,12 +826,20 @@ async function mockSharedAccounts(context: BrowserContext) {
 	return () => current;
 }
 
-async function signInAsSecondUser(page: Page) {
+async function logout(page: Page) {
+	await page.getByRole('button', { name: /^Аккаунт/ }).click();
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+	await expect(page).toHaveURL('/');
+}
+
+async function signInAsSecondUser(page: Page) {
+	await logout(page);
+	await page.getByRole('banner').getByRole('link', { name: 'Войти' }).click();
+	await expect(page).toHaveURL('/login');
 	await page.getByLabel('Email', { exact: true }).fill(secondUser.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('test-password');
 	await page.getByRole('main').getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page.getByText('@potter', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Аккаунт @potter' })).toBeVisible();
 }
 
 for (const scenario of ['second creator', 'second account without a profile', 'guest'] as const) {
@@ -877,7 +905,7 @@ for (const scenario of ['second creator', 'second account without a profile', 'g
 		await expect(description).toHaveValue('Несохранённый черновик первого автора');
 
 		if (scenario === 'guest') {
-			await otherTab.getByRole('button', { name: 'Выйти', exact: true }).click();
+			await logout(otherTab);
 			await expect(otherTab.getByRole('banner').getByText('@artist', { exact: true })).toHaveCount(
 				0
 			);
@@ -929,12 +957,6 @@ test('An image mutation delayed by CSRF retains its original account and is neve
 	const currentAccount = await mockSharedAccounts(context);
 	const enteredCSRF = Promise.withResolvers<void>();
 	const releaseCSRF = Promise.withResolvers<void>();
-	await context.route('**/api/v1/auth/csrf', async (route) => {
-		if (route.request().frame().page() !== page) return route.fallback();
-		enteredCSRF.resolve();
-		await releaseCSRF.promise;
-		await route.fallback();
-	});
 	await context.route('**/api/v1/me/profile', (route) => {
 		const current = currentAccount()!;
 		return route.fulfill({
@@ -954,7 +976,14 @@ test('An image mutation delayed by CSRF retains its original account and is neve
 	const otherTab = await context.newPage();
 	await otherTab.goto('/login');
 	await page.goto('/studio/profile');
-	await page.getByRole('button', { name: 'Удалить аватар' }).click();
+	const remove = page.getByRole('button', { name: 'Удалить аватар' });
+	await expect(remove).toBeEnabled();
+	await page.route('**/api/v1/auth/csrf', async (route) => {
+		enteredCSRF.resolve();
+		await releaseCSRF.promise;
+		await route.fallback();
+	});
+	await remove.click();
 	await enteredCSRF.promise;
 	try {
 		await signInAsSecondUser(otherTab);
@@ -1010,12 +1039,12 @@ test('A private read can restart session verification during an account reload',
 		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 		await enteredTiers.promise;
 		await expect(main.getByRole('status')).toHaveText('Загружаем…');
-		await otherTab.getByRole('button', { name: 'Выйти', exact: true }).click();
+		await logout(otherTab);
 		await expect(otherTab.getByRole('banner').getByText('@potter', { exact: true })).toHaveCount(0);
 	} finally {
 		releaseTiers.resolve();
 	}
-	await expect(main.getByRole('link', { name: 'Войти', exact: true })).toBeVisible();
+	await expect(page).toHaveURL('/login');
 	await expect(main.getByRole('heading', { name: tier.name })).toHaveCount(0);
 });
 

@@ -15,6 +15,7 @@
 	--line: #e4e6ef;
 	--error: #ad2738;
 	--radius: 12px;
+	--header-height: 72px;
 }
 * {
 	box-sizing: border-box;
@@ -168,7 +169,7 @@ input[aria-invalid='true'] {
 	display: none;
 }
 .skip-link {
-	position: absolute;
+	position: fixed;
 	z-index: 10;
 	left: 20px;
 	top: -100px;
@@ -179,6 +180,30 @@ input[aria-invalid='true'] {
 }
 .skip-link:focus {
 	top: 12px;
+}
+#main,
+#how-it-works {
+	scroll-margin-top: var(--header-height);
+}
+#registration {
+	scroll-margin-top: calc(var(--header-height) + 28px);
+}
+html:has(.site-navigation-dialog[open]) {
+	overflow: hidden;
+}
+.header-icon-button {
+	display: inline-grid;
+	min-width: 44px;
+	min-height: 44px;
+	place-items: center;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--white);
+	color: var(--ink);
+	cursor: pointer;
+}
+.header-icon-button:hover {
+	background: var(--surface);
 }
 .simple-page {
 	padding-block: 72px 100px;

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { asset, resolve } from '$app/paths';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import RegistrationForm from '#lib/components/RegistrationForm.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	function focusRegistration(event: MouseEvent) {
@@ -41,7 +40,6 @@
 	/>
 </svelte:head>
 
-<SiteHeader />
 <main id="main">
 	<section class="hero shell" aria-labelledby="hero-heading">
 		<div class="hero-offer">

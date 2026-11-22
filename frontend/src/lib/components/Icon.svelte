@@ -19,6 +19,7 @@
 		audio: 'M9 18V5l11-2v13M9 18c0 3-6 4-6 1s6-4 6-1Zm11-2c0 3-6 4-6 1s6-4 6-1Z',
 		video: 'M3 5h18v14H3zm7 4 5 3-5 3z',
 		close: 'm6 6 12 12M18 6 6 18',
+		'log-out': 'M10 4H5v16h5m4-12 4 4-4 4m-5-4h9',
 		upload: 'M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4',
 		download: 'M12 4v12m-5-5 5 5 5-5M4 16v4h16v-4',
 		heart:

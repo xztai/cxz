@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
 	import { adminLogin } from '#lib/moderation/admin.js';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
@@ -23,7 +22,7 @@
 	let owner = $derived(session.user?.isAdmin ? session.user.id : undefined);
 
 	function redirectUnauthorized() {
-		if (!session.verified) return;
+		if (!session.verified || session.loggingOut) return;
 		if (!session.user) void goto(adminLogin(), { replaceState: true });
 		else if (!session.user.isAdmin) void goto(resolve('/403'), { replaceState: true });
 	}
@@ -33,7 +32,6 @@
 	<meta name="robots" content="noindex" />
 	<meta name="referrer" content="no-referrer" />
 </svelte:head>
-<SiteHeader />
 <div class="admin-workspace" data-sveltekit-preload-data="off" {@attach redirectUnauthorized}>
 	<div class="shell admin-shell">
 		{#if owner}
@@ -70,7 +68,7 @@
 <style>
 	.admin-workspace {
 		background: var(--surface);
-		min-height: calc(100svh - 88px);
+		min-height: calc(100svh - var(--header-height));
 	}
 	.admin-shell {
 		display: grid;

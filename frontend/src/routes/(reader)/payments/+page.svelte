@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { api, type PaymentHistory } from '#lib/api/client.js';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
@@ -40,7 +39,6 @@
 </script>
 
 <svelte:head><title>История платежей — etheyl</title></svelte:head>
-<SiteHeader />
 
 <main id="main" class="shell simple-page reader-page">
 	<ReaderNav current="payments" />

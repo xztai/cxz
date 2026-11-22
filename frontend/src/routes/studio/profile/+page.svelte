@@ -5,7 +5,6 @@
 	import { tick, untrack } from 'svelte';
 	import {
 		ApiError,
-		api,
 		errorMessage,
 		type Profile,
 		type ProfileImageKind,
@@ -152,14 +151,13 @@
 
 		saving = true;
 		try {
-			const result = await api.saveProfile(ownerId, input);
+			const updated = await session.saveProfile(ownerId, input);
 			if (!isActive()) return;
-			profile = result.profile;
+			profile = updated;
 			nicknameDraft = profile.nickname;
 			displayName = profile.displayName;
 			description = profile.description;
 			saved = true;
-			void session.refresh();
 			void invalidate('studio:profile');
 		} catch (error) {
 			if (!isActive()) return;
@@ -205,11 +203,9 @@
 		changingImage = true;
 		imageStatus[kind] = { error: false, message: image ? 'Загружаем…' : 'Удаляем…' };
 		try {
-			const result = image
-				? await api.uploadProfileImage(ownerId, kind, image)
-				: await api.removeProfileImage(ownerId, kind);
+			const updated = await session.changeProfileImage(ownerId, kind, image);
 			if (!isActive()) return;
-			profile = result.profile;
+			profile = updated;
 			imageStatus[kind] = {
 				error: false,
 				message: image ? imageCopy[kind].saved : imageCopy[kind].removed

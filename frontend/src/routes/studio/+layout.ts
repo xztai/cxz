@@ -11,7 +11,7 @@ export type StudioAccess =
 export const load: LayoutLoad = async ({ depends, fetch }): Promise<{ access: StudioAccess }> => {
 	depends('studio:profile');
 	try {
-		const { ownerId, profile } = await api.ownProfile(fetch);
+		const { ownerId, profile } = await api.ownProfile({ fetcher: fetch, expectedUserId: null });
 		if (
 			typeof ownerId !== 'string' ||
 			!/^[1-9][0-9]*$/.test(ownerId) ||

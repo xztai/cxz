@@ -1,5 +1,4 @@
 <script lang="ts">
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import PostReader from './PostReader.svelte';
 	import type { PageProps } from './$types';
@@ -9,7 +8,6 @@
 	let viewer = $derived(session.user?.id);
 </script>
 
-<SiteHeader />
 {#if session.ready}
 	{#key `${data.id}:${viewer ?? ''}`}
 		<PostReader id={data.id} signedIn={viewer !== undefined} />

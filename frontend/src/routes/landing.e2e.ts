@@ -87,9 +87,11 @@ test('invalid fields focus the first error and reject short Unicode passwords be
 	page
 }) => {
 	let requests = 0;
-	await page.route('**/api/v1/auth/**', () => {
+	await page.route('**/api/v1/auth/**', (route) => {
 		requests++;
+		return route.abort();
 	});
+	await mockCsrf(page);
 	await page.goto('/');
 	await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 	await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
@@ -169,9 +171,10 @@ test('login uses CSRF and opens an authenticated success state', async ({ page }
 		page.locator('header').getByRole('link', { name: 'Войти', exact: true })
 	).toHaveCount(0);
 	await expect(page.locator('main form')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Аккаунт @artist' }).click();
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
-	await expect(page.getByLabel('Email', { exact: true })).toBeEnabled();
-	await expect(page.getByRole('link', { name: 'Забыли пароль?' })).toBeVisible();
+	await expect(page).toHaveURL('/');
+	await expect(page.getByRole('banner').getByRole('link', { name: 'Регистрация' })).toBeVisible();
 });
 
 test('restores the session on refresh and retries a failed logout without losing it', async ({
@@ -198,17 +201,15 @@ test('restores the session on refresh and retries a failed logout without losing
 	await expect(page.locator('main form')).toHaveCount(0);
 	await page.reload();
 	await expect(page.locator('header')).toContainText('@artist');
+	await page.getByRole('button', { name: 'Аккаунт @artist' }).click();
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
-	await expect(page.locator('header').getByRole('alert')).toContainText(
-		'Сервис временно недоступен'
-	);
+	await expect(page.getByText(/Сервис временно недоступен/)).toBeVisible();
 	await expect(page.locator('header')).toContainText('@artist');
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
 	await expect(
 		page.locator('header').getByRole('link', { name: 'Войти', exact: true })
 	).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'С возвращением' })).toBeVisible();
-	await expect(page.getByLabel('Email', { exact: true })).toBeEnabled();
+	await expect(page).toHaveURL('/');
 });
 
 test('a stale session response cannot overwrite a successful login', async ({ page }) => {

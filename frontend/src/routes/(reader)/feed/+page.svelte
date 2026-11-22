@@ -3,7 +3,6 @@
 	import { onMount, untrack } from 'svelte';
 	import { api, type FeedPost } from '#lib/api/client.js';
 	import Icon from '#lib/components/Icon.svelte';
-	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
@@ -107,7 +106,6 @@
 </script>
 
 <svelte:head><title>Лента — etheyl</title></svelte:head>
-<SiteHeader />
 
 <main id="main" class="shell simple-page reader-page reader-narrow">
 	<ReaderNav current="feed" />

@@ -117,13 +117,16 @@ function upload(
 	});
 }
 
-let pendingUploadCsrf: Promise<Result<'csrf', 200>> | undefined;
+const pendingCsrf = new WeakMap<typeof fetch, Promise<Result<'csrf', 200>>>();
 
-function uploadCsrf(fetcher: typeof fetch) {
-	// Concurrent uploads must share the token when the server issues a new cookie.
-	return (pendingUploadCsrf ??= request<Result<'csrf', 200>>('/auth/csrf', { fetcher }).finally(
-		() => (pendingUploadCsrf = undefined)
-	));
+function sharedCsrf(fetcher: typeof fetch) {
+	const pending = pendingCsrf.get(fetcher);
+	if (pending) return pending;
+	const response = request<Result<'csrf', 200>>('/auth/csrf', { fetcher }).finally(() => {
+		pendingCsrf.delete(fetcher);
+	});
+	pendingCsrf.set(fetcher, response);
+	return response;
 }
 
 function retryAfterSeconds(header: string | null) {
@@ -148,9 +151,12 @@ async function request<T>(
 	if (expectedUserId != null) headers.set('X-Expected-User-ID', expectedUserId);
 	const rawBody = body instanceof Blob ? body : undefined;
 	if (method !== 'GET') {
-		const csrf = onUploadProgress
-			? await uploadCsrf(fetcher)
-			: await request<Result<'csrf', 200>>('/auth/csrf', { fetcher, signal });
+		// Bootstrap and concurrent uploads can issue the first CSRF cookie for the tab.
+		const csrf =
+			onUploadProgress || pendingCsrf.has(fetcher)
+				? await sharedCsrf(fetcher)
+				: await request<Result<'csrf', 200>>('/auth/csrf', { fetcher, signal });
+		signal?.throwIfAborted();
 		headers.set('X-CSRF-Token', csrf.token);
 		if (body !== undefined) {
 			headers.set(
@@ -214,6 +220,7 @@ function withQuery(path: string, params: AdminReportsQuery | AdminAuditQuery) {
 const adminTargetPaths = { post: 'posts', comment: 'comments', account: 'accounts' } as const;
 
 export const api = {
+	csrf: () => sharedCsrf(fetch),
 	me: () => request<Result<'me', 200>>('/me'),
 	logout: () => request<Result<'logout', 200>>('/auth/logout', { body: {} }),
 	register: (input: RegisterInput) =>
@@ -234,8 +241,8 @@ export const api = {
 		request<Result<'verifyEmail', 200>>('/auth/verify-email', { body: { token } }),
 	reset: (token: string, password: string) =>
 		request<Result<'resetPassword', 200>>('/auth/reset-password', { body: { token, password } }),
-	ownProfile: (fetcher?: typeof fetch) =>
-		request<Result<'ownProfile', 200>>('/me/profile', { expectedUserId: null, fetcher }),
+	ownProfile: (options?: Pick<RequestOptions, 'fetcher' | 'expectedUserId' | 'signal'>) =>
+		request<Result<'ownProfile', 200>>('/me/profile', options),
 	saveProfile: (expectedUserId: string, input: ProfileInput) =>
 		request<Result<'saveProfile', 200>>('/me/profile', {
 			expectedUserId,

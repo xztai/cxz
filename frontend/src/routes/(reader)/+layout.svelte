@@ -27,7 +27,7 @@
 	<main
 		id="main"
 		class="shell simple-page reader-page"
-		{@attach session.ready ? redirectGuest : undefined}
+		{@attach session.ready && !session.loggingOut ? redirectGuest : undefined}
 	>
 		<ReaderSkeleton label="Проверяем вход…" />
 	</main>
