@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Tier } from '#lib/api/client.js';
-	import { formatMoney } from './format.js';
+	import { formatMoney, formatSubscriptionPrice } from './format.js';
 	import { minimumPriceNote, selectableTier } from './billing.js';
 
 	let {
@@ -19,6 +19,7 @@
 		rejected?: string;
 	} = $props();
 	const group = $props.id();
+	const changingTier = $derived(current !== undefined);
 </script>
 
 <fieldset disabled={busy}>
@@ -32,16 +33,22 @@
 						name={group}
 						value={tier.id}
 						checked={selected === tier.id}
-						disabled={!selectableTier(tier) || tier.id === rejected}
+						disabled={!selectableTier(tier) || tier.id === rejected || tier.id === current}
 						onchange={() => onSelect(tier.id)}
 					/>
 					<span class="tier">
 						<span class="heading">
 							<strong>{tier.name}</strong>
-							<strong class="amount">{formatMoney(tier.priceKopecks)}</strong>
+							<strong class="amount"
+								>{changingTier
+									? formatSubscriptionPrice(tier.priceKopecks)
+									: formatMoney(tier.priceKopecks)}</strong
+							>
 						</span>
-						{#if tier.id === current}<span class="current">Текущий уровень</span>{/if}
-						{#if tier.description}<span class="description">{tier.description}</span>{/if}
+						{#if tier.id === current}<span class="current">Текущий</span>{/if}
+						{#if tier.description}<span class={['description', { compact: changingTier }]}
+								>{tier.description}</span
+							>{/if}
 						{#if !selectableTier(tier)}<span class="note">{minimumPriceNote}</span>
 						{:else if tier.id === rejected}<span class="note">Этот уровень нельзя оформить</span
 							>{/if}
@@ -123,5 +130,12 @@
 	.current {
 		color: var(--blue-hover);
 		font-weight: 800;
+	}
+	.description.compact {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 3;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
 	}
 </style>

@@ -1,179 +1,377 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { api, ApiError, type Subscription } from '#lib/api/client.js';
-	import { formatDate, formatMoney } from './format.js';
-	import { paymentsUnavailable, stoppedLabel } from './billing.js';
+	import { ApiError, type Profile, type Subscription } from '#lib/api/client.js';
+	import Avatar from '#lib/components/Avatar.svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import { cancelLabel, subscriptionDate, subscriptionState } from './subscription.js';
+	import { checkoutUnavailable, paymentsUnavailable, stoppedLabel } from './billing.js';
+	import { formatSubscriptionPrice } from './format.js';
 	import { subscribeHref } from './requests.js';
 
 	let {
 		subscription,
 		paymentsEnabled,
 		onChange,
-		onCancel
+		onCancel,
+		loadAuthor
 	}: {
 		subscription: Subscription;
 		paymentsEnabled: boolean;
-		onChange: () => void;
-		onCancel: () => void;
+		onChange: (trigger: HTMLButtonElement) => void;
+		onCancel: (trigger: HTMLButtonElement) => void;
+		loadAuthor?: (nickname: string, visible: () => boolean) => Promise<Profile['avatar']>;
 	} = $props();
-	const heading = $props.id();
-	let paidUntil = $derived(formatDate(subscription.paidUntil, true));
-	let stoppedByModeration = $derived(
-		subscription.stoppedReason === 'account_blocked' ||
-			subscription.stoppedReason === 'author_blocked'
+	const uid = $props.id();
+	const statuses = {
+		renewing: { label: 'Продлевается автоматически', icon: 'check' },
+		manual: { label: 'Не продлевается', icon: 'archive' },
+		canceled: { label: 'Отменена', icon: 'close' },
+		stopped: { label: 'Остановлена', icon: 'lock' },
+		expired: { label: 'Закончилась', icon: 'archive' }
+	} as const;
+	let avatar = $state.raw<Profile['avatar']>(null);
+	let authorPublic = $state<boolean>();
+	const subscriptionStatus = $derived(subscriptionState(subscription));
+	const status = $derived(statuses[subscriptionStatus]);
+	const date = $derived(subscriptionDate(subscription.paidUntil));
+	const authorBlocked = $derived(subscription.stoppedReason === 'author_blocked');
+	const authorUnavailable = $derived(
+		authorBlocked &&
+			(authorPublic === false ||
+				(authorPublic === undefined && subscriptionStatus === 'stopped' && !subscription.active))
 	);
-	let checkedAuthor = $state.raw<{ nickname: string; unavailable: boolean }>();
-	let authorUnavailable = $derived(
-		subscription.stoppedReason === 'author_blocked' &&
-			!subscription.active &&
-			(checkedAuthor?.nickname === subscription.nickname
-				? checkedAuthor.unavailable
-				: !!subscription.paidUntil && Date.parse(subscription.paidUntil) > Date.now())
+	const reason = $derived(
+		authorBlocked && authorPublic !== false && (authorPublic === true || subscription.active)
+			? 'Автор был заблокирован. Продления остановлены'
+			: stoppedLabel(subscription.stoppedReason)
 	);
-	let canRestart = $derived(
-		!subscription.active || (stoppedByModeration && !subscription.autoRenew)
+	const authorHref = $derived(resolve('/authors/[nickname]', { nickname: subscription.nickname }));
+	const paymentNote = $derived(
+		!paymentsEnabled &&
+			(subscriptionStatus === 'renewing' ||
+				(subscriptionStatus === 'expired' && !authorUnavailable))
 	);
+	const reasonId = uid + '-payment-note';
 
-	function checkAuthor() {
-		// stoppedReason persists after unblocking. A public profile lookup can
-		// distinguish an unavailable author from a historical renewal stop.
-		if (subscription.stoppedReason !== 'author_blocked' || subscription.active) return;
+	function observeAuthor(element: HTMLElement) {
+		if (!loadAuthor) return;
+		const load = loadAuthor;
 		const nickname = subscription.nickname;
-		const controller = new AbortController();
-		void api.author(nickname, controller.signal).then(
-			() => {
-				if (!controller.signal.aborted) checkedAuthor = { nickname, unavailable: false };
-			},
-			(error: unknown) => {
-				if (!controller.signal.aborted && error instanceof ApiError && error.status === 404)
-					checkedAuthor = { nickname, unavailable: true };
+		let mounted = true;
+		let visible = false;
+		async function getAuthor() {
+			try {
+				const image = await load(nickname, () => visible);
+				if (!mounted) return;
+				authorPublic = true;
+				if (image) avatar = image;
+			} catch (error) {
+				if (mounted && error instanceof ApiError && error.status === 404) authorPublic = false;
 			}
-		);
-		return () => controller.abort();
+		}
+		const observer =
+			typeof IntersectionObserver === 'undefined'
+				? undefined
+				: new IntersectionObserver(([entry]) => {
+						visible = entry?.isIntersecting ?? false;
+						if (visible) void getAuthor();
+					});
+		if (observer) observer.observe(element);
+		else {
+			visible = true;
+			void getAuthor();
+		}
+		return () => {
+			mounted = false;
+			visible = false;
+			observer?.disconnect();
+		};
 	}
 </script>
 
-<article class="reader-panel" aria-labelledby={heading} {@attach checkAuthor}>
+{#snippet paidDate()}
+	{#if date && subscription.paidUntil}
+		<time datetime={subscription.paidUntil} title={date.title}>{date.label}</time>
+	{/if}
+{/snippet}
+
+{#snippet authorName()}
+	<h2 id={uid}>{subscription.displayName}</h2>
+	<p class="nickname">@{subscription.nickname}</p>
+{/snippet}
+
+<article
+	class={['reader-panel', { expired: subscriptionStatus === 'expired' }]}
+	aria-labelledby={uid}
+	tabindex="-1"
+	{@attach observeAuthor}
+>
 	<div class="card-heading">
-		<div>
-			<h2 id={heading}>
-				{#if authorUnavailable}{subscription.displayName}{:else}<a
-						class="reader-link"
-						href={resolve('/authors/[nickname]', { nickname: subscription.nickname })}
-						>{subscription.displayName}</a
-					>{/if}
-			</h2>
-			<p>
-				{subscription.tierName} ·
-				<strong class="reader-amount">{formatMoney(subscription.priceKopecks)}</strong> за период
-			</p>
+		<div class="author">
+			<Avatar
+				image={avatar}
+				name={subscription.displayName}
+				nickname={subscription.nickname}
+				size={40}
+				--avatar-radius="10px"
+				--avatar-font-size="14px"
+			/>
+			{#if authorUnavailable}
+				<div>{@render authorName()}</div>
+			{:else}
+				<a class="author-link" href={authorHref} aria-labelledby={uid}>{@render authorName()}</a>
+			{/if}
 		</div>
-		<span class={['status', { renewal: subscription.active && subscription.autoRenew }]}>
-			{#if authorUnavailable}Не продлевается
-			{:else if !subscription.active}Подписка закончилась
-			{:else if subscription.stoppedReason === 'canceled'}Автопродление отменено
-			{:else if subscription.autoRenew}Продлевается автоматически
-			{:else}Не продлевается{/if}
+		<span class={['status', subscriptionStatus]}>
+			<Icon name={status.icon} size={16} />
+			{status.label}
 		</span>
 	</div>
-	{#if authorUnavailable}
-		<p>Оплачено до <strong>{paidUntil}</strong></p>
-		<p>{stoppedLabel(subscription.stoppedReason)}</p>
-		<p>Материалы автора сейчас недоступны</p>
-	{:else if subscription.active}
-		<p>Оплачено до <strong>{paidUntil}</strong></p>
-		{#if !subscription.autoRenew}
-			{#if subscription.stoppedReason}<p>
-					{subscription.stoppedReason === 'author_blocked'
-						? 'Автор был заблокирован. Продления остановлены'
-						: stoppedLabel(subscription.stoppedReason)}
-				</p>{/if}
-			{#if subscription.paidUntil}<p class="reader-muted">
-					Доступ сохранится до конца оплаченного периода.
-				</p>{/if}
-		{/if}
-	{:else}
-		<p>Доступ закончился <strong>{paidUntil}</strong></p>
-		{#if subscription.stoppedReason}<p>
-				{subscription.stoppedReason === 'author_blocked' && checkedAuthor?.unavailable === false
-					? 'Автор был заблокирован. Продления остановлены'
-					: stoppedLabel(subscription.stoppedReason)}
-			</p>{/if}
-	{/if}
+
+	<div class="details">
+		<p class="tier">
+			<strong>{subscription.tierName}</strong>
+			<span aria-hidden="true">·</span>
+			<span class="reader-amount">{formatSubscriptionPrice(subscription.priceKopecks)} / мес</span>
+		</p>
+		<p class="period">
+			{#if date}
+				{#if subscriptionStatus === 'renewing'}
+					Оплачено до {@render paidDate()}, продление автоматически
+				{:else if subscriptionStatus === 'manual'}
+					Доступ до {@render paidDate()}, дальше не продлится
+				{:else if subscriptionStatus === 'canceled'}
+					Доступ сохранится до {@render paidDate()}
+				{:else if subscriptionStatus === 'stopped'}
+					Оплачено до {@render paidDate()}
+				{:else}
+					Доступ закончился {@render paidDate()}
+				{/if}
+				<span class="relative">({date.relative})</span>
+			{:else}
+				Оплаченного доступа пока нет.
+			{/if}
+		</p>
+		{#if reason}<p class="note">{reason}</p>{/if}
+		{#if authorUnavailable}<p class="note">Материалы автора сейчас недоступны.</p>{/if}
+	</div>
+
 	{#if subscription.nextTierId}
 		<p class="next">
-			Со следующего периода: <strong>{subscription.nextTierName}</strong>,
-			{subscription.nextPriceKopecks === null ? '—' : formatMoney(subscription.nextPriceKopecks)}
+			Со следующего периода: <strong>{subscription.nextTierName}</strong
+			>{#if subscription.nextPriceKopecks !== null},
+				<span class="reader-amount">{formatSubscriptionPrice(subscription.nextPriceKopecks)}</span
+				>{/if}
 		</p>
 	{/if}
-	{#if canRestart || subscription.autoRenew}
-		<div class="reader-actions" title={paymentsEnabled ? undefined : paymentsUnavailable}>
-			{#if canRestart}
+
+	{#if !authorUnavailable || subscriptionStatus === 'expired'}
+		<div class="reader-actions">
+			{#if subscriptionStatus === 'expired'}
 				{#if paymentsEnabled && !authorUnavailable}
 					<a
 						class="button button-primary"
+						aria-label={'Оформить снова подписку на ' + subscription.displayName}
 						href={subscribeHref(subscription.nickname, subscription.tierId)}>Оформить снова</a
 					>
 				{:else}
-					<button class="button button-primary" type="button" disabled>Оформить снова</button>
-					{#if authorUnavailable}<p class="reader-muted">Оформление недоступно</p>{/if}
+					<button
+						class="button button-primary"
+						type="button"
+						disabled
+						aria-label={'Оформить снова подписку на ' + subscription.displayName}
+						aria-describedby={reasonId}>Оформить снова</button
+					>
 				{/if}
-			{:else if subscription.autoRenew}
+			{:else if subscriptionStatus === 'renewing'}
 				<button
 					class="button button-outline"
 					type="button"
-					disabled={!paymentsEnabled || !subscription.paidUntil}
-					onclick={onChange}>Сменить уровень</button
+					disabled={!paymentsEnabled || !date}
+					aria-label={'Сменить уровень подписки на ' + subscription.displayName}
+					aria-describedby={paymentNote ? reasonId : undefined}
+					data-action="tier"
+					onclick={(event) => onChange(event.currentTarget)}>Сменить уровень</button
 				>
+			{/if}
+			{#if !authorUnavailable}
+				<a
+					class="secondary-action"
+					href={authorHref}
+					aria-label={'К автору ' + subscription.displayName}
+					>К автору <Icon name="arrow" size={16} /></a
+				>
+			{/if}
+			{#if subscriptionStatus === 'renewing'}
 				<button
-					class="button button-outline"
+					class="secondary-action cancel"
 					type="button"
 					disabled={!paymentsEnabled}
-					onclick={onCancel}>Отменить</button
+					aria-label={cancelLabel + ' подписки на ' + subscription.displayName}
+					aria-describedby={paymentNote ? reasonId : undefined}
+					data-action="cancel"
+					onclick={(event) => onCancel(event.currentTarget)}>{cancelLabel}</button
 				>
 			{/if}
 		</div>
+	{/if}
+	{#if paymentNote || (authorUnavailable && subscriptionStatus === 'expired')}
+		<p class="note" id={reasonId}>{paymentNote ? paymentsUnavailable : checkoutUnavailable}</p>
 	{/if}
 </article>
 
 <style>
 	article {
 		display: grid;
-		gap: 8px;
+		gap: 14px;
+		background: var(--white);
 		font-size: 14px;
+		line-height: 1.55;
+	}
+	article.expired {
+		background: var(--surface);
+	}
+	article:focus-visible {
+		outline-offset: 2px;
+	}
+	.card-heading,
+	.author {
+		display: flex;
+		align-items: center;
+		gap: 10px 12px;
 	}
 	.card-heading {
-		display: flex;
-		align-items: start;
-		justify-content: space-between;
 		flex-wrap: wrap;
-		gap: 8px 16px;
+		justify-content: space-between;
+		gap: 12px 20px;
+	}
+	.author {
+		min-width: 0;
 	}
 	h2 {
-		margin-bottom: 4px;
+		margin: 0;
+		color: var(--ink);
 		font-size: 18px;
 		font-weight: 800;
+		line-height: 1.3;
+		text-wrap: wrap;
+	}
+	.author-link {
+		display: grid;
+		align-content: center;
+		min-width: 44px;
+		min-height: 44px;
+		text-decoration: none;
+	}
+	.author-link:hover h2,
+	.author-link:focus-visible h2 {
+		text-decoration: underline;
 	}
 	p {
 		margin: 0;
 	}
+	.nickname,
+	.note,
+	.relative {
+		color: var(--muted);
+		font-size: 13px;
+	}
 	.status {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
 		padding: 4px 9px;
+		border: 1px solid var(--line);
 		border-radius: 8px;
 		background: var(--surface);
-		font-size: 13px;
+		color: var(--muted);
+		font-size: 12px;
+		font-weight: 800;
+	}
+	.status :global(svg) {
+		flex: none;
+	}
+	.status.renewing {
+		border-color: var(--blue-soft);
+		background: var(--blue-soft);
+		color: var(--blue-hover);
+	}
+	.status.stopped {
+		border-color: #efd4d9;
+		background: #fdf1f3;
+		color: var(--error);
+	}
+	.details {
+		display: grid;
+		gap: 4px;
+	}
+	.tier {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		column-gap: 8px;
+	}
+	.tier .reader-amount {
 		font-weight: 700;
 	}
-	.renewal,
-	.next {
-		color: var(--blue-hover);
-		background: var(--blue-soft);
+	time {
+		font-weight: 800;
+		white-space: nowrap;
 	}
 	.next {
 		padding: 8px 12px;
 		border-radius: 8px;
+		background: var(--blue-soft);
+		color: var(--blue-hover);
 	}
 	.reader-actions {
-		margin-top: 4px;
+		padding-top: 10px;
+		border-top: 1px solid var(--line);
+	}
+	.secondary-action {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-height: 44px;
+		padding: 8px 12px;
+		border: 0;
+		border-radius: 10px;
+		background: transparent;
+		color: var(--blue-hover);
+		font-weight: 700;
+		text-align: center;
+		text-decoration: none;
+		cursor: pointer;
+	}
+	.secondary-action:hover {
+		text-decoration: underline;
+	}
+	.cancel {
+		margin-inline-start: auto;
+		color: var(--error);
+	}
+	button:disabled {
+		opacity: 1;
+		background: var(--surface);
+		color: var(--muted);
+		border-color: var(--line);
+		cursor: not-allowed;
+	}
+	.cancel:disabled:hover {
+		text-decoration: none;
+	}
+	@media (max-width: 540px) {
+		.card-heading {
+			align-items: flex-start;
+			flex-direction: column;
+			gap: 10px;
+		}
+		.reader-actions {
+			display: grid;
+		}
+		.cancel {
+			margin-inline-start: 0;
+		}
 	}
 </style>

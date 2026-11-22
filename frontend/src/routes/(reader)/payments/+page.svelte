@@ -41,8 +41,7 @@
 <svelte:head><title>История платежей — etheyl</title></svelte:head>
 
 <main id="main" class="shell simple-page reader-page">
-	<ReaderNav current="payments" />
-	<h1>История платежей</h1>
+	<ReaderNav current="payments" title="История платежей" />
 	<TestStore test={list.items[0]?.test} />
 
 	<div aria-busy={list.busy}>

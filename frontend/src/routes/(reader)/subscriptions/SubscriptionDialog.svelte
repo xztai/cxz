@@ -6,26 +6,23 @@
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
 	import TierPicker from '#lib/reader/TierPicker.svelte';
-	import {
-		billingError,
-		priceChanged,
-		priceError,
-		selectableTier,
-		sortTiers
-	} from '#lib/reader/billing.js';
-	import { formatDate } from '#lib/reader/format.js';
+	import { billingError, priceError, selectableTier, sortTiers } from '#lib/reader/billing.js';
+	import { formatSubscriptionPrice } from '#lib/reader/format.js';
 	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
+	import { cancelLabel, subscriptionDate } from '#lib/reader/subscription.js';
 
 	let {
 		subscription,
 		mode,
+		loadAuthor,
 		onClose,
 		onSuccess
 	}: {
 		subscription: Subscription;
 		mode: 'cancel' | 'tier';
+		loadAuthor: (nickname: string, refresh?: boolean) => ReturnType<typeof api.author>;
 		onClose: () => void;
-		onSuccess: (message: string) => void;
+		onSuccess: (message: string) => Promise<void>;
 	} = $props();
 	const session = getSession();
 	const ownerId = session.user?.id;
@@ -40,6 +37,7 @@
 	let waiting = $state(false);
 	let priceToRefresh = $state<string>();
 	let needsTiers = $state(false);
+	const end = $derived(subscriptionDate(subscription.paidUntil));
 
 	onMount(() => {
 		if (mode === 'tier') void loadTiers();
@@ -53,20 +51,26 @@
 	}
 
 	async function loadTiers(changedId?: string) {
+		if (loading || (issue && Date.now() < issue.retryAt)) return;
 		loading = true;
 		needsTiers = true;
 		issue = null;
 		try {
-			const result = await api.author(subscription.nickname, controller.signal);
+			const result = await loadAuthor(subscription.nickname, changedId !== undefined);
 			if (controller.signal.aborted) return;
 			tiers = sortTiers(result.tiers);
 			needsTiers = false;
 			priceToRefresh = undefined;
 			rejected = undefined;
 			if (changedId) {
-				const refreshed = tiers.find((tier) => tier.id === changedId);
-				picked = selectableTier(refreshed)?.id;
-				issue = { text: priceChanged(refreshed), retryAt: 0 };
+				const refreshed = selectableTier(tiers.find((tier) => tier.id === changedId));
+				picked = refreshed?.id;
+				issue = {
+					text: refreshed
+						? `Цена изменилась, теперь ${formatSubscriptionPrice(refreshed.priceKopecks)}. Продолжить?`
+						: 'Цена изменилась. Этот уровень нельзя оформить.',
+					retryAt: 0
+				};
 			}
 		} catch (error) {
 			report(error);
@@ -79,7 +83,8 @@
 		event.preventDefault();
 		if (busy || loading || needsTiers || (issue && Date.now() < issue.retryAt)) return;
 		const tier = selected;
-		if (mode === 'tier' && (!tier || tier.id === rejected)) return;
+		if (mode === 'tier' && (!tier || tier.id === rejected || tier.id === subscription.tierId))
+			return;
 		busy = true;
 		issue = null;
 		try {
@@ -90,7 +95,7 @@
 						controller.signal
 					)
 				: await api.cancelSubscription(subscription.id, controller.signal);
-			if (!controller.signal.aborted) onSuccess(message);
+			if (!controller.signal.aborted) await onSuccess(message);
 		} catch (error) {
 			if (controller.signal.aborted) return;
 			if (tier && priceError(error) === 'changed') {
@@ -111,7 +116,7 @@
 </script>
 
 <ReaderDialog
-	title={mode === 'tier' ? 'Сменить уровень' : 'Отменить автопродление'}
+	title={mode === 'tier' ? `Смена уровня · ${subscription.displayName}` : cancelLabel}
 	{busy}
 	{onClose}
 >
@@ -121,6 +126,9 @@
 				<p>Уровень изменится со следующего оплаченного периода.</p>
 				{#if loading}<ReaderSkeleton rows={2} label="Загружаем уровни…" />
 				{:else if !needsTiers}
+					{#if !tiers.some((tier) => tier.id === subscription.tierId)}
+						<p class="reader-muted">Текущий уровень: {subscription.tierName}</p>
+					{/if}
 					<TierPicker
 						{tiers}
 						selected={picked}
@@ -135,10 +143,15 @@
 				{/if}
 			{:else}
 				<p>
-					{subscription.paidUntil
-						? `Доступ сохранится до ${formatDate(subscription.paidUntil, true)}.`
-						: 'Оплаченный доступ сохранится.'}
+					{#if end && subscription.paidUntil}
+						Доступ сохранится до <time datetime={subscription.paidUntil} title={end.title}
+							>{end.label}</time
+						>.
+					{:else}
+						Оплаченный доступ сохранится.
+					{/if}
 				</p>
+				<p>Автоматические продления остановятся.</p>
 			{/if}
 			{#if issue}<ReaderIssue
 					{issue}
@@ -147,18 +160,19 @@
 				/>{/if}
 			<div class="reader-actions">
 				<button class="button button-outline" type="button" onclick={close} disabled={busy}
-					>Назад</button
+					>{mode === 'tier' ? 'Закрыть' : 'Не отменять'}</button
 				>
 				<button
-					class="button button-primary"
+					class={['button button-primary', { danger: mode === 'cancel' }]}
 					type="submit"
 					disabled={(!!issue?.retryAt && waiting) ||
-						busy ||
-						loading ||
-						needsTiers ||
-						(mode === 'tier' && (!selected || selected.id === rejected))}
+						(!busy &&
+							(loading ||
+								needsTiers ||
+								(mode === 'tier' && (!selected || selected.id === rejected))))}
+					aria-disabled={busy}
 				>
-					{busy ? 'Сохраняем…' : mode === 'tier' ? 'Подтвердить' : 'Отменить автопродление'}
+					{busy ? 'Сохраняем…' : mode === 'tier' ? 'Подтвердить' : cancelLabel}
 				</button>
 			</div>
 		</form>
@@ -173,5 +187,21 @@
 	.reader-actions {
 		margin-top: 16px;
 		justify-content: flex-end;
+	}
+	.danger {
+		background: var(--error);
+		color: var(--white);
+	}
+	.danger:hover {
+		background: color-mix(in srgb, var(--error), black 14%);
+	}
+	button[aria-disabled='true'] {
+		cursor: wait;
+	}
+	@media (max-width: 540px) {
+		.reader-actions {
+			display: grid;
+			justify-content: stretch;
+		}
 	}
 </style>

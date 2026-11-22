@@ -248,12 +248,21 @@ test('subscription cancellation reloads the list and clears the saved feed', asy
 		.getByRole('navigation', { name: 'Раздел читателя' })
 		.getByRole('link', { name: 'Мои подписки' })
 		.click();
-	await page.getByRole('button', { name: 'Отменить' }).click();
+	await page.getByRole('button', { name: /Отключить автопродление.*Сад/ }).click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByText(/Доступ сохранится до/)).toBeVisible();
-	await dialog.getByRole('button', { name: 'Отменить автопродление' }).click();
+	await expect(dialog.getByRole('button', { name: 'Не отменять' })).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(dialog.getByRole('button', { name: 'Отключить автопродление' })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	const trigger = page.getByRole('button', { name: /Отключить автопродление.*Сад/ });
+	await expect(trigger).toBeFocused();
+	await trigger.click();
+	await dialog.getByRole('button', { name: 'Отключить автопродление' }).click();
 	await expect(dialog).toBeHidden();
 	await expect(page.getByText('Вы отменили автопродление.')).toBeVisible();
+	await expect(page.getByRole('article', { name: profile.displayName })).toBeFocused();
 	await expect(
 		page.getByText('Автопродление отключено. Оплаченный доступ сохранён.')
 	).toBeVisible();
@@ -303,7 +312,7 @@ test('changing tiers loads the new price and waits for a second confirmation', a
 		});
 	});
 	await page.goto('/subscriptions');
-	await page.getByRole('button', { name: 'Сменить уровень' }).click();
+	await page.getByRole('button', { name: /Сменить уровень.*Сад/ }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('radio', { name: /Питомник/ }).check();
 	await dialog.getByRole('button', { name: 'Подтвердить' }).click();
@@ -311,6 +320,87 @@ test('changing tiers loads the new price and waits for a second confirmation', a
 	expect(attempts).toBe(1);
 	await dialog.getByRole('button', { name: 'Подтвердить' }).click();
 	await expect(page.getByText(/Со следующего периода: Питомник/)).toBeVisible();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('button', { name: /Сменить уровень.*Сад/ })).toBeFocused();
+});
+
+test('subscription pagination honors Retry-After, preserves the order and focuses the new card', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	await mockSession(page);
+	const older: Subscription = {
+		...subscription,
+		id: '2',
+		displayName: 'Лесная студия',
+		autoRenew: false,
+		active: false
+	};
+	const offsets: string[] = [];
+	let authorRequests = 0;
+	await page.route(`**/api/v1${authorPath}`, (route) => {
+		authorRequests++;
+		return route.fulfill({ json: { profile, tiers: [tier] } });
+	});
+	await page.route('**/api/v1/me/subscriptions?offset=*', (route) => {
+		const offset = new URL(route.request().url()).searchParams.get('offset') ?? '';
+		offsets.push(offset);
+		if (offsets.length === 1)
+			return route.fulfill({ status: 429, headers: { 'Retry-After': '2' }, json: {} });
+		if (offsets.length === 3)
+			return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } });
+		return route.fulfill({
+			json: {
+				subscriptions: offset === '0' ? [subscription] : [subscription, older],
+				hasMore: offset === '0',
+				paymentsEnabled: true
+			}
+		});
+	});
+	await page.goto('/subscriptions');
+	await expect(page).toHaveTitle('Мои подписки — etheyl');
+	const retry = page.getByRole('button', { name: 'Повторить' });
+	await expect(retry).toBeDisabled();
+	await expect(retry).toBeEnabled();
+	await retry.click();
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Показать ещё' }).click();
+	await expect(page.getByRole('alert')).toContainText('временно недоступен');
+	await expect(page.getByRole('article', { name: profile.displayName })).toBeVisible();
+	await retry.click();
+	await expect(page.getByRole('article', { name: older.displayName })).toBeFocused();
+	await expect(page.getByRole('article')).toHaveCount(2);
+	await expect(page.getByRole('article').first()).toHaveAccessibleName(profile.displayName);
+	expect(offsets).toEqual(['0', '0', '1', '1']);
+	expect(authorRequests).toBe(1);
+});
+
+test('reader navigation follows the heading and preserves the payment banner', async ({ page }) => {
+	await mockSession(page);
+	await page.route('**/api/v1/me/feed', (route) =>
+		route.fulfill({ json: { posts: [], nextCursor: null } })
+	);
+	await page.route('**/api/v1/me/subscriptions?offset=0', (route) =>
+		route.fulfill({ json: { subscriptions: [], hasMore: false, paymentsEnabled: true } })
+	);
+	await page.route('**/api/v1/me/payments?offset=0', (route) =>
+		route.fulfill({ json: { payments: [], hasMore: false } })
+	);
+	await page.setViewportSize({ width: 768, height: 800 });
+	await page.goto('/feed');
+	const header = page.locator('main header');
+	const nav = header.getByRole('navigation', { name: 'Раздел читателя' });
+	for (const [name, title] of [
+		['Лента', 'Лента'],
+		['Мои подписки', 'Мои подписки'],
+		['Платежи', 'История платежей']
+	]) {
+		const link = nav.getByRole('link', { name, exact: true });
+		await link.click();
+		await expect(header.getByRole('heading', { level: 1, name: title })).toBeVisible();
+		await expect(link).toHaveAttribute('aria-current', 'page');
+	}
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
 });
 
 test('checkout handles a disabled selection and an existing invoice without redirecting', async ({
@@ -339,6 +429,7 @@ test('checkout handles a disabled selection and an existing invoice without redi
 		});
 	});
 	await page.goto(`${authorPath}/subscribe?tier=9`);
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
 	const submit = page.getByRole('button', { name: 'Перейти к оплате' });
 	await expect(page.getByRole('radio', { name: /Бесплатные заметки/ })).toBeDisabled();
 	await expect(submit).toBeDisabled();
@@ -502,6 +593,7 @@ test('payment history honors Retry-After, deduplicates offsets and opens a row o
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 	await expect(page).toHaveURL(paymentPath);
 	await expect(page.getByRole('heading', { name: 'На проверке' })).toBeVisible();
+	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Перейти к автору' })).toBeVisible();
 	expect(offsets).toEqual(['0', '0', '1']);
 });

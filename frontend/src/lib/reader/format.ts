@@ -23,6 +23,10 @@ export function formatMoney(kopecks: number) {
 		.join('');
 }
 
+export function formatSubscriptionPrice(kopecks: number) {
+	return kopecks === 0 ? '0\u00a0₽' : formatMoney(kopecks).replace(/,00(?=\s₽$)/u, '');
+}
+
 const utcDateTime = new Intl.DateTimeFormat('ru-RU', {
 	dateStyle: 'medium',
 	timeStyle: 'short',
