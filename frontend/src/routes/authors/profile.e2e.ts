@@ -144,6 +144,7 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 		status: 'queued',
 		amountKopecks: 45050,
 		confirmationUrl: '',
+		avatar: null,
 		renewal: false,
 		test: true,
 		createdAt: '2026-11-15T10:00:00Z',

@@ -24,7 +24,15 @@ const payment: Payment = {
 	...historyPayment,
 	tierId: '7',
 	amountKopecks: 15050,
-	confirmationUrl: ''
+	confirmationUrl: '',
+	avatar: null
+};
+const avatar: NonNullable<Payment['avatar']> = {
+	url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRVEAAAAASUVORK5CYII=',
+	contentType: 'image/png',
+	sizeBytes: 68,
+	width: 1,
+	height: 1
 };
 const authorPath = `/authors/${nickname}`;
 const payHref = 'https://yookassa.ru/checkout';
@@ -75,7 +83,8 @@ it.each([
 	async (status, heading, actions) => {
 		const { requests, history, author } = setup(status, {
 			confirmationUrl: payHref,
-			failureCode: 'raw_code'
+			failureCode: 'raw_code',
+			avatar: status === 'succeeded' ? avatar : null
 		});
 		const { container } = render(PaymentDetail, { id: payment.id });
 		await expect
@@ -85,6 +94,16 @@ it.each([
 		await expect
 			.element(page.getByRole('link', { name: displayName }))
 			.toHaveAttribute('href', authorPath);
+		if (status === 'succeeded') {
+			await vi.waitFor(() =>
+				expect(container.querySelector('.author .avatar img.loaded')).toHaveAttribute(
+					'src',
+					avatar.url
+				)
+			);
+		} else {
+			expect(container.querySelector('.author .avatar')).toHaveTextContent('АВ');
+		}
 		await expect.element(page.getByText(tierName, { exact: true })).toBeVisible();
 		expect(requests).toHaveBeenCalledExactlyOnceWith(payment.id, expect.any(AbortSignal));
 		expect(history).not.toHaveBeenCalled();

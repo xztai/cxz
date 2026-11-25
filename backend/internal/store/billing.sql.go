@@ -681,9 +681,16 @@ func (q *Queries) PaymentByProvider(ctx context.Context, providerID string) (Pay
 
 const paymentDetails = `-- name: PaymentDetails :one
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
- p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted
+ p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted,
+ COALESCE(avatar.sha256, ''::text) AS avatar_sha256,
+ COALESCE(avatar.content_type, ''::text) AS avatar_content_type,
+ COALESCE(avatar.size_bytes, 0::bigint) AS avatar_size_bytes,
+ COALESCE(avatar.width, 0::integer) AS avatar_width,
+ COALESCE(avatar.height, 0::integer) AS avatar_height
 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
 JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
+LEFT JOIN profile_images avatar ON avatar.user_id=cp.user_id AND avatar.kind='avatar'
+ AND u.deleted_at IS NULL AND account_visible(u.blocked_at,u.email_verified)
 WHERE p.id=$1 AND a.subscriber_id=$2
 `
 
@@ -693,22 +700,27 @@ type PaymentDetailsParams struct {
 }
 
 type PaymentDetailsRow struct {
-	ID              string
-	AgreementID     int64
-	AmountKopecks   int64
-	Status          string
-	Renewal         bool
-	CreatedAt       pgtype.Timestamptz
-	PeriodStart     pgtype.Timestamptz
-	PeriodEnd       pgtype.Timestamptz
-	FailureCode     string
-	ConfirmationUrl string
-	ModerationHold  bool
-	Nickname        string
-	DisplayName     string
-	TierID          int64
-	TierName        string
-	AuthorDeleted   bool
+	ID                string
+	AgreementID       int64
+	AmountKopecks     int64
+	Status            string
+	Renewal           bool
+	CreatedAt         pgtype.Timestamptz
+	PeriodStart       pgtype.Timestamptz
+	PeriodEnd         pgtype.Timestamptz
+	FailureCode       string
+	ConfirmationUrl   string
+	ModerationHold    bool
+	Nickname          string
+	DisplayName       string
+	TierID            int64
+	TierName          string
+	AuthorDeleted     bool
+	AvatarSha256      string
+	AvatarContentType string
+	AvatarSizeBytes   int64
+	AvatarWidth       int32
+	AvatarHeight      int32
 }
 
 func (q *Queries) PaymentDetails(ctx context.Context, arg PaymentDetailsParams) (PaymentDetailsRow, error) {
@@ -731,6 +743,11 @@ func (q *Queries) PaymentDetails(ctx context.Context, arg PaymentDetailsParams) 
 		&i.TierID,
 		&i.TierName,
 		&i.AuthorDeleted,
+		&i.AvatarSha256,
+		&i.AvatarContentType,
+		&i.AvatarSizeBytes,
+		&i.AvatarWidth,
+		&i.AvatarHeight,
 	)
 	return i, err
 }

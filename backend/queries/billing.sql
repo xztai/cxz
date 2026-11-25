@@ -55,9 +55,16 @@ SELECT a.* FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id WHER
 
 -- name: PaymentDetails :one
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
- p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted
+ p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted,
+ COALESCE(avatar.sha256, ''::text) AS avatar_sha256,
+ COALESCE(avatar.content_type, ''::text) AS avatar_content_type,
+ COALESCE(avatar.size_bytes, 0::bigint) AS avatar_size_bytes,
+ COALESCE(avatar.width, 0::integer) AS avatar_width,
+ COALESCE(avatar.height, 0::integer) AS avatar_height
 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
 JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
+LEFT JOIN profile_images avatar ON avatar.user_id=cp.user_id AND avatar.kind='avatar'
+ AND u.deleted_at IS NULL AND account_visible(u.blocked_at,u.email_verified)
 WHERE p.id=$1 AND a.subscriber_id=$2;
 
 -- name: ClaimPayment :one

@@ -38,6 +38,7 @@ const invoice: Payment = {
 	status: 'pending',
 	amountKopecks: tier.priceKopecks,
 	confirmationUrl: 'https://yoomoney.ru/checkout',
+	avatar: null,
 	createdAt: '2026-11-22T12:00:00Z',
 	periodStart: null,
 	periodEnd: null,

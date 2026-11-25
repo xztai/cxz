@@ -3938,12 +3938,17 @@ components:
       allOf:
         - $ref: '#/components/schemas/PaymentHistory'
         - type: object
-          required: [confirmationUrl]
+          required: [confirmationUrl, avatar]
           properties:
             confirmationUrl:
               type: string
               description: An approved HTTPS redirect for a pending manual payment. The empty string indicates no available
                 link, including queued, terminal, renewal and moderation-held attempts.
+            avatar:
+              description: Current public author avatar. Null when the avatar is missing or the author's account is unavailable.
+              oneOf:
+                - $ref: '#/components/schemas/ImageMetadata'
+                - type: 'null'
     PaymentHistory:
       allOf:
         - $ref: '#/components/schemas/PaymentParty'

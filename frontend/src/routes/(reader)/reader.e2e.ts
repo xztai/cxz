@@ -60,6 +60,7 @@ const payment: Payment = {
 	tierName: tier.name,
 	amountKopecks: tier.priceKopecks,
 	confirmationUrl: '',
+	avatar: null,
 	status: 'queued',
 	failureCode: '',
 	createdAt: publishedAt,
@@ -564,18 +565,33 @@ test('checkout uses the protected payment detail on provider return and the form
 	await expect(page.getByRole('article', { name: profile.displayName })).toBeVisible();
 });
 
-test('direct payment and reload use only the payment, then retry selects its exact tier ID', async ({
+test('direct payment and reload use its avatar and tier, then retry selects its exact tier ID', async ({
 	page
 }) => {
 	await mockSession(page);
 	const requests: string[] = [];
 	const apiPath = `/api/v1/me/payments/${payment.id}`;
+	const image = Buffer.from(
+		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRVEAAAAASUVORK5CYII=',
+		'base64'
+	);
+	const avatar: NonNullable<Payment['avatar']> = {
+		url: `/api/v1${authorPath}/images/avatar?v=test`,
+		contentType: 'image/png',
+		sizeBytes: image.length,
+		width: 1,
+		height: 1
+	};
+	await page.route(
+		(url) => url.pathname + url.search === avatar.url,
+		(route) => route.fulfill({ contentType: avatar.contentType, body: image })
+	);
 	await page.route(/\/api\/v1\/me\/payments(?:\?|\/|$)/, (route) => {
 		const { pathname, search } = new URL(route.request().url());
 		requests.push(pathname + search);
 		if (pathname === apiPath)
 			return route.fulfill({
-				json: { payment: { ...payment, status: 'canceled', tierName: 'Старое название' } }
+				json: { payment: { ...payment, avatar, status: 'canceled', tierName: 'Старое название' } }
 			});
 		return route.abort();
 	});
@@ -586,12 +602,16 @@ test('direct payment and reload use only the payment, then retry selects its exa
 	});
 
 	const retry = page.getByRole('link', { name: 'Повторить оплату' });
+	const authorImage = page.getByRole('link', { name: profile.displayName }).locator('img');
 	await page.goto(paymentPath);
 	await expect(retry).toHaveAttribute('href', checkoutPath);
 	await expect(page.getByText('Старое название', { exact: true })).toBeVisible();
+	await expect(authorImage).toHaveAttribute('src', avatar.url);
+	await expect(authorImage).toHaveCSS('opacity', '1');
 	expect(requests).toEqual([apiPath]);
 	await page.reload();
 	await expect(retry).toHaveAttribute('href', checkoutPath);
+	await expect(authorImage).toHaveCSS('opacity', '1');
 	expect(requests).toEqual([apiPath, apiPath]);
 	expect(authorRequests).toBe(0);
 

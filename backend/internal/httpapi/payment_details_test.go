@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -157,6 +158,39 @@ func TestIntegrationPaymentPartyAcrossStatuses(t *testing.T) {
 			setStatus("canceled")
 			check("canceled")
 		})
+	}
+}
+
+func TestIntegrationPaymentAvatar(t *testing.T) {
+	f := billingHarness(t, false)
+	h := f.h
+	path := "/me/payments/" + f.payment.ID
+	read := func() Payment {
+		t.Helper()
+		return modJSON[paymentResponse](t, h.expect("GET", path, "", 200)).Payment
+	}
+	if got := read().Avatar; got != nil {
+		t.Fatalf("payment avatar without an uploaded image = %+v", got)
+	}
+
+	hash := strings.Repeat("a", 64)
+	accountExec(t, h, `INSERT INTO profile_images (user_id,kind,object_key,content_type,size_bytes,width,height,sha256)
+		SELECT id,'avatar','profiles/writer/avatar/test','image/png',1001,32,48,$1 FROM users WHERE nickname='writer'`, hash)
+	want := ImageMetadata{
+		URL:         "/api/v1/authors/writer/images/avatar?v=" + hash,
+		ContentType: "image/png", SizeBytes: 1001, Width: 32, Height: 48,
+	}
+	checkout := fmt.Sprintf(`{"tierId":%q,"priceKopecks":10000,"autoRenew":false}`, f.low.ID)
+	replay := modJSON[paymentResponse](t, h.expect("POST", "/billing/checkout", checkout, 202)).Payment
+	for _, p := range []Payment{read(), replay} {
+		if p.ID != f.payment.ID || p.Avatar == nil || *p.Avatar != want {
+			t.Errorf("payment %q avatar = %+v, want %+v for %q", p.ID, p.Avatar, want, f.payment.ID)
+		}
+	}
+
+	accountExec(t, h, "UPDATE users SET blocked_at=now() WHERE nickname='writer'")
+	if got := read().Avatar; got != nil {
+		t.Errorf("blocked author's payment avatar = %+v, want nil", got)
 	}
 }
 

@@ -17,7 +17,8 @@ const payment: Payment = {
 	renewal: false,
 	failureCode: '',
 	amountKopecks: 100,
-	confirmationUrl: ''
+	confirmationUrl: '',
+	avatar: null
 };
 
 function setup(

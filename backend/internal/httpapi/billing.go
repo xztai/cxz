@@ -37,7 +37,8 @@ type PaymentHistory struct {
 
 type Payment struct {
 	PaymentHistory
-	ConfirmationURL string `json:"confirmationUrl"`
+	ConfirmationURL string         `json:"confirmationUrl"`
+	Avatar          *ImageMetadata `json:"avatar"`
 }
 
 func paymentPartyDTO(nickname, displayName string, tierID int64, tierName string, authorDeleted bool) PaymentParty {
@@ -60,11 +61,16 @@ func paymentDTO(p store.PaymentDetailsRow) Payment {
 	if p.ModerationHold || p.Status != "pending" || p.Renewal {
 		p.ConfirmationUrl = ""
 	}
+	var avatar *ImageMetadata
+	if p.AvatarSha256 != "" {
+		avatar = publicImageMetadata(p.Nickname, "avatar", p.AvatarSha256, p.AvatarContentType, p.AvatarSizeBytes, p.AvatarWidth, p.AvatarHeight)
+	}
 	return Payment{
 		PaymentParty: paymentPartyDTO(p.Nickname, p.DisplayName, p.TierID, p.TierName, p.AuthorDeleted),
 		ID:           p.ID, AgreementID: strconv.FormatInt(p.AgreementID, 10), Status: p.Status, AmountKopecks: p.AmountKopecks,
 		ConfirmationURL: p.ConfirmationUrl, Renewal: p.Renewal, Test: true, CreatedAt: p.CreatedAt.Time.UTC().Format(time.RFC3339),
 		PeriodStart: billingTime(p.PeriodStart), PeriodEnd: billingTime(p.PeriodEnd), FailureCode: p.FailureCode,
+		Avatar: avatar,
 	}
 }
 func (s *Server) checkout(w http.ResponseWriter, r *http.Request) error {

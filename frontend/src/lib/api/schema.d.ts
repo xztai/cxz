@@ -1537,6 +1537,8 @@ export interface components {
 		Payment: components['schemas']['PaymentHistory'] & {
 			/** @description An approved HTTPS redirect for a pending manual payment. The empty string indicates no available link, including queued, terminal, renewal and moderation-held attempts. */
 			confirmationUrl: string;
+			/** @description Current public author avatar. Null when the avatar is missing or the author's account is unavailable. */
+			avatar: components['schemas']['ImageMetadata'] | null;
 		};
 		PaymentHistory: components['schemas']['PaymentParty'] & {
 			id: components['schemas']['PaymentID'];

@@ -59,7 +59,7 @@
 				{#if authorHref}
 					<a class="author reader-link" href={authorHref}>
 						<Avatar
-							image={null}
+							image={payment.avatar ?? null}
 							name={payment.displayName}
 							nickname={nickname ?? undefined}
 							size={32}

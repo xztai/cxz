@@ -34,7 +34,8 @@ const payment: Payment = {
 	renewal: false,
 	failureCode: '',
 	amountKopecks: 15050,
-	confirmationUrl: ''
+	confirmationUrl: '',
+	avatar: null
 };
 
 describe('checkout', () => {
