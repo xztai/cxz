@@ -388,22 +388,33 @@ test('reader navigation follows the heading and history omits the test store ban
 	await page.route('**/api/v1/me/payments?offset=0', (route) =>
 		route.fulfill({ json: { payments: [], hasMore: false } })
 	);
-	await page.setViewportSize({ width: 768, height: 800 });
-	await page.goto('/feed');
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
+		route.fulfill({ json: { payment: { ...payment, status: 'succeeded' } } })
+	);
 	const header = page.locator('main header');
 	const nav = header.getByRole('navigation', { name: 'Раздел читателя' });
-	for (const [name, title] of [
-		['Лента', 'Лента'],
-		['Мои подписки', 'Мои подписки'],
-		['Платежи', 'Платежи']
-	]) {
-		const link = nav.getByRole('link', { name, exact: true });
-		await link.click();
-		await expect(header.getByRole('heading', { level: 1, name: title })).toBeVisible();
-		await expect(link).toHaveAttribute('aria-current', 'page');
+	for (const width of [360, 768, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const [path, title, active] of [
+			['/feed', 'Лента', 'Лента'],
+			['/subscriptions', 'Мои подписки', 'Мои подписки'],
+			['/payments', 'Платежи', 'Платежи'],
+			[paymentPath, 'Статус платежа', 'Платежи']
+		]) {
+			await page.goto(path);
+			const heading = header.getByRole('heading', { level: 1, name: title });
+			await expect(heading).toBeVisible();
+			await expect(nav.getByRole('link', { name: active, exact: true })).toHaveAttribute(
+				'aria-current',
+				'page'
+			);
+			const headingBox = (await heading.boundingBox())!;
+			const navBox = (await nav.boundingBox())!;
+			if (width === 360) expect(navBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+			else expect(navBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+			await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
+		}
 	}
-	await expect(page).toHaveTitle('Платежи — etheyl');
-	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
 });
 
 test('checkout handles a disabled selection and an existing invoice without redirecting', async ({
@@ -467,11 +478,42 @@ test('checkout uses the protected payment detail on provider return and the form
 		tierName: tier.name
 	};
 	let polls = 0;
-	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
+	let paid = false;
+	const locked = { ...post('1', 'Садовый дневник', tier.id), minimumTierName: tier.name };
+	await page.route(`**/api/v1${authorPath}/posts?*`, (route) =>
+		route.fulfill({ json: { posts: [locked], hasMore: false } })
+	);
+	await page.route('**/api/v1/posts/1', (route) =>
 		route.fulfill({
-			json: { payment: { ...payment, status: polls++ ? 'succeeded' : 'pending' } }
+			json: {
+				post: {
+					...locked,
+					canRead: paid,
+					...(paid ? { bodyHtml: '<p>Запись из закрытого дневника</p>', media: [] } : {})
+				}
+			}
 		})
 	);
+	await page.route('**/api/v1/posts/1/discussion**', (route) =>
+		route.fulfill({
+			json: {
+				summary: { liked: false, likeCount: 0, commentCount: 0 },
+				comments: [],
+				nextCursor: null
+			}
+		})
+	);
+	await page.route('**/api/v1/me/subscriptions?*', (route) =>
+		route.fulfill({
+			json: { subscriptions: paid ? [subscription] : [], hasMore: false, paymentsEnabled: true }
+		})
+	);
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) => {
+		paid = ++polls >= 2;
+		return route.fulfill({
+			json: { payment: { ...payment, status: paid ? 'succeeded' : 'pending' } }
+		});
+	});
 	await page.route('**/api/v1/me/payments?offset=0', (route) =>
 		route.fulfill({
 			json: { payments: [history], hasMore: false }
@@ -489,6 +531,10 @@ test('checkout uses the protected payment detail on provider return and the form
 		});
 	});
 
+	await page.goto('/posts/1');
+	await expect(page.getByRole('heading', { name: `Нужен уровень «${tier.name}»` })).toBeVisible();
+	await expect(page.getByText('Запись из закрытого дневника')).toHaveCount(0);
+
 	await page.goto(checkoutPath);
 	const checkbox = page.getByRole('checkbox', { name: /Автопродление/ });
 	await expect(checkbox).not.toBeChecked();
@@ -500,13 +546,17 @@ test('checkout uses the protected payment detail on provider return and the form
 	await expect(page.getByRole('button', { name: 'Перейти к оплате' })).toBeEnabled();
 	await page.goto(`/account/payments/${payment.id}`);
 	await expect(page).toHaveURL(paymentPath);
-	await expect(page.getByRole('heading', { name: 'Проверяем' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Проверяем платёж' })).toBeVisible();
+	await expect(page).toHaveTitle('Проверяем платёж — etheyl');
 	await expect(page.getByRole('heading', { name: 'Оплачено' })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Перейти к автору' })).toHaveAttribute(
-		'href',
-		authorPath
-	);
+	await expect(page).toHaveTitle('Оплачено — etheyl');
 	await expect(page.getByRole('link', { name: 'Открыть ленту' })).toHaveAttribute('href', '/feed');
+	await page.getByRole('link', { name: 'Перейти к автору' }).click();
+	await expect(page).toHaveURL(authorPath);
+	await page.getByRole('link', { name: locked.title }).click();
+	await expect(page.getByText('Запись из закрытого дневника')).toBeVisible();
+	await page.goto('/subscriptions');
+	await expect(page.getByRole('article', { name: profile.displayName })).toBeVisible();
 });
 
 test('a successful payment invalidates the saved access labels in the feed', async ({ page }) => {
@@ -600,8 +650,80 @@ test('payment history honors Retry-After, deduplicates offsets and opens a row o
 	// The amount cell hits the stretched payment link.
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 	await expect(page).toHaveURL(paymentPath);
-	await expect(page.getByRole('heading', { name: 'На проверке' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Платёж на проверке' })).toBeVisible();
 	await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Перейти к автору' })).toBeVisible();
 	expect(offsets).toEqual(['0', '0', '1']);
+});
+
+test('malformed, missing and foreign payment IDs use the shared 404', async ({ page }) => {
+	await mockSession(page);
+	let requests = 0;
+	await page.route('**/api/v1/me/payments/*', (route) => {
+		requests++;
+		return route.fulfill({ status: 404, json: { error: { code: 'not_found' } } });
+	});
+
+	const malformed = await page.goto('/payments/not.a.payment');
+	expect(malformed?.status()).toBe(404);
+	await expect(page.getByRole('heading', { name: /404 Страница не найдена/ })).toBeVisible();
+	expect(requests).toBe(0);
+
+	for (const id of ['missing-payment', 'foreign-payment']) {
+		await page.goto(`/payments/${id}`);
+		await expect(page).toHaveURL('/404');
+		await expect(page.getByRole('heading', { name: /404 Страница не найдена/ })).toBeVisible();
+		await expect(page).toHaveTitle('404 — Страница не найдена — etheyl');
+	}
+	expect(requests).toBe(2);
+});
+
+test('a pending payment slows down, stops checking, and allows a manual check', async ({
+	page
+}) => {
+	await page.clock.install();
+	await mockSession(page);
+	await page.route('**/api/v1/me/payments?*', (route) =>
+		route.fulfill({ json: { payments: [], hasMore: false } })
+	);
+	let checks = 0;
+	let confirmed = false;
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) => {
+		checks++;
+		return route.fulfill({
+			json: { payment: { ...payment, status: confirmed ? 'succeeded' : 'pending' } }
+		});
+	});
+	await page.goto(paymentPath);
+	const status = page.getByRole('status').filter({
+		has: page.getByRole('heading', { name: 'Проверяем платёж', level: 2 })
+	});
+	await expect(status).toContainText('Страница обновится сама.');
+	await page.clock.fastForward(60_000);
+	await expect(status).toContainText('Проверяем дольше обычного.');
+	await page.clock.fastForward(540_000);
+	const retry = page.getByRole('button', { name: 'Проверить ещё раз' });
+	await expect(retry).toBeEnabled();
+	const stopped = checks;
+	await page.clock.fastForward(30_000);
+	expect(checks).toBe(stopped);
+	confirmed = true;
+	await retry.click();
+	await expect(page).toHaveTitle('Оплачено — etheyl');
+	expect(checks).toBe(stopped + 1);
+});
+
+test('a payment request with an expired session returns to login', async ({ page }) => {
+	let signedIn = true;
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? viewer : null } })
+	);
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) => {
+		signedIn = false;
+		return route.fulfill({ status: 401, json: { error: { code: 'unauthorized' } } });
+	});
+	await page.goto(paymentPath);
+	await expect(page).toHaveURL(
+		(url) => url.pathname === '/login' && url.searchParams.get('next') === paymentPath
+	);
 });

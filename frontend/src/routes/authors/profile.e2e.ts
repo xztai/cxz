@@ -191,7 +191,7 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 	await dialog.getByRole('checkbox').check();
 	await dialog.getByRole('button', { name: 'Перейти к оплате' }).click();
 	await expect(page).toHaveURL(`/payments/${payment.id}`);
-	await expect(page.getByText('Готовим ссылку на оплату')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Проверяем платёж' })).toBeVisible();
 	currentPayment = {
 		...payment,
 		status: 'pending',

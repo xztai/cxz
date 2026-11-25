@@ -3,15 +3,16 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { statusLabel } from './format.js';
 
-	let { status }: { status: Payment['status'] } = $props();
+	let { status, iconOnly = false }: { status: Payment['status']; iconOnly?: boolean } = $props();
 	const icons = { succeeded: 'check', canceled: 'close', review: 'eye' } as const;
+	const iconSize = $derived(iconOnly ? 26 : 15);
 </script>
 
-<span class={status}>
+<span class={[status, { 'icon-only': iconOnly }]} aria-hidden={iconOnly || undefined}>
 	{#if status === 'queued' || status === 'pending'}
 		<svg
-			width="15"
-			height="15"
+			width={iconSize}
+			height={iconSize}
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -24,9 +25,9 @@
 			<path d="M12 8v4l3 2" />
 		</svg>
 	{:else}
-		<Icon name={icons[status]} size={15} />
+		<Icon name={icons[status]} size={iconSize} />
 	{/if}
-	{statusLabel(status)}
+	{#if !iconOnly}{statusLabel(status)}{/if}
 </span>
 
 <style>
@@ -45,6 +46,15 @@
 
 	span :global(svg) {
 		flex: none;
+	}
+
+	.icon-only {
+		display: grid;
+		place-items: center;
+		inline-size: 48px;
+		block-size: 48px;
+		padding: 0;
+		border-radius: 12px;
 	}
 
 	.pending {

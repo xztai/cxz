@@ -22,15 +22,17 @@ export function paymentDate(value: string, currentYear: number) {
 	};
 }
 
+export function paymentFailureDetail(failureCode: string, fallback?: string) {
+	if (failureCode === 'author_blocked' || failureCode === 'account_blocked')
+		return stoppedLabel(failureCode);
+	if (failureCode === 'author_deleted' || failureCode === 'account_deleted')
+		return failureLabel('renewal_stopped');
+	return failureLabel(failureCode, fallback);
+}
+
 export function paymentStatusDetail(payment: PaymentHistory) {
-	if (payment.status === 'canceled') {
-		const { failureCode } = payment;
-		if (failureCode === 'author_blocked' || failureCode === 'account_blocked')
-			return stoppedLabel(failureCode);
-		if (failureCode === 'author_deleted' || failureCode === 'account_deleted')
-			return failureLabel('renewal_stopped');
-		return failureLabel(failureCode, 'Платёж отклонён');
-	}
+	if (payment.status === 'canceled')
+		return paymentFailureDetail(payment.failureCode, 'Платёж отклонён');
 	if (payment.status !== 'succeeded' || !payment.periodStart || !payment.periodEnd) return;
 
 	const start = new Date(payment.periodStart);
@@ -62,7 +64,7 @@ export function groupPayments(items: PaymentHistory[]) {
 	return groups;
 }
 
-export function paymentAuthor(payment: PaymentHistory) {
+export function paymentAuthor(payment: Pick<PaymentHistory, 'nickname' | 'displayName'>) {
 	const { nickname, displayName } = payment;
 	// The history endpoint masks deleted authors with this pair of values.
 	return nickname === 'deleted' && displayName === 'Удалённый автор' ? '' : nickname;

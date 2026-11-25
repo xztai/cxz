@@ -16,7 +16,7 @@ export function pollPayment({
 }: {
 	fetchPayment: (signal: AbortSignal) => Promise<Payment>;
 	onPayment: (payment: Payment) => void;
-	onError: (error: unknown, failures: number, stopped: boolean) => void;
+	onError: (error: unknown, failures: number, permanent: boolean) => boolean | void;
 	onPhase: (phase: 'checking' | 'slow' | 'stopped') => void;
 }) {
 	let startedAt = Date.now();
@@ -98,8 +98,8 @@ export function pollPayment({
 				error.status >= 400 &&
 				error.status < 500 &&
 				error.status !== 429;
-			onError(error, failures, permanent);
-			if (permanent) {
+			const pauseUntilRetry = onError(error, failures, permanent);
+			if (permanent || pauseUntilRetry) {
 				stop();
 				return;
 			}
