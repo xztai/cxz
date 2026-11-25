@@ -3,25 +3,20 @@
 	import type { Payment } from '#lib/api/client.js';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import { confirmationLink } from '#lib/reader/billing.js';
-	import type { FeedCache } from '#lib/reader/feed-cache.js';
 	import { formatSubscriptionPrice, paymentType } from '#lib/reader/format.js';
 	import PaymentBadge from '#lib/reader/PaymentBadge.svelte';
 	import { isChecking } from '#lib/reader/payment-poll.js';
-	import { subscribeHref } from '#lib/reader/requests.js';
-	import { paymentAuthor, paymentDate } from '../history.js';
+	import { paymentDate } from '../history.js';
 	import {
 		paymentDescription,
 		paymentHeading,
+		paymentLinks,
 		paymentPeriod,
-		retryTierId,
-		type CheckPhase,
-		type PaymentMetadata
+		type CheckPhase
 	} from './detail.js';
 
 	let {
 		payment,
-		metadata,
-		authors,
 		phase,
 		now,
 		justPaid,
@@ -29,8 +24,6 @@
 		retry
 	}: {
 		payment: Payment;
-		metadata: PaymentMetadata | undefined;
-		authors: FeedCache;
 		phase: CheckPhase;
 		now: Date;
 		justPaid: boolean;
@@ -38,42 +31,17 @@
 		retry: () => void;
 	} = $props();
 
-	const nickname = $derived(metadata?.displayName ? paymentAuthor(metadata) : '');
-	const authorHref = $derived(nickname ? resolve('/authors/[nickname]', { nickname }) : null);
+	const { nickname, authorHref, retryHref } = $derived(paymentLinks(payment));
 	const payHref = $derived(
 		payment.status === 'pending' ? confirmationLink(payment.confirmationUrl) : null
 	);
 	const checkAgain = $derived(isChecking(payment.status) && phase === 'stopped');
-	const retryHref = $derived(
-		payment.status === 'canceled' && nickname
-			? subscribeHref(nickname, retryTierId(metadata?.tierName ?? '', authors.tierNames(nickname)))
-			: null
-	);
 	const showFeed = $derived(payment.status === 'succeeded' || !!payHref);
 	const mainAuthorAction = $derived(!payHref && !retryHref && !checkAgain);
 	const created = $derived(
 		payment.createdAt ? paymentDate(payment.createdAt, now.getFullYear()) : null
 	);
 	const period = $derived(paymentPeriod(payment, now));
-
-	function observeAvatar(element: HTMLElement, author: string) {
-		let visible = true;
-		if (typeof IntersectionObserver === 'undefined') {
-			authors.loadAuthor(author, () => visible);
-			return () => (visible = false);
-		}
-
-		visible = false;
-		const observer = new IntersectionObserver(([entry]) => {
-			visible = entry.isIntersecting;
-			if (visible) authors.loadAuthor(author, () => visible);
-		});
-		observer.observe(element);
-		return () => {
-			visible = false;
-			observer.disconnect();
-		};
-	}
 </script>
 
 <section class={['reader-panel payment', { confirmed: justPaid }]} aria-labelledby="payment-status">
@@ -85,36 +53,28 @@
 	</div>
 
 	<dl>
-		{#if metadata?.displayName}
-			<div>
-				<dt>Автор</dt>
-				<dd>
-					{#if authorHref}
-						<a
-							class="author reader-link"
-							href={authorHref}
-							{@attach (element) => observeAvatar(element, nickname)}
-						>
-							<Avatar
-								image={authors.avatar(nickname)}
-								name={metadata.displayName}
-								{nickname}
-								size={32}
-							/>
-							<span>{metadata.displayName}</span>
-						</a>
-					{:else}
-						{metadata.displayName}
-					{/if}
-				</dd>
-			</div>
-		{/if}
-		{#if metadata?.tierName}
-			<div>
-				<dt>Уровень</dt>
-				<dd>{metadata.tierName}</dd>
-			</div>
-		{/if}
+		<div>
+			<dt>Автор</dt>
+			<dd>
+				{#if authorHref}
+					<a class="author reader-link" href={authorHref}>
+						<Avatar
+							image={null}
+							name={payment.displayName}
+							nickname={nickname ?? undefined}
+							size={32}
+						/>
+						<span>{payment.displayName}</span>
+					</a>
+				{:else}
+					{payment.displayName}
+				{/if}
+			</dd>
+		</div>
+		<div>
+			<dt>Уровень</dt>
+			<dd>{payment.tierName}</dd>
+		</div>
 		{#if period && payment.periodStart && payment.periodEnd}
 			<div>
 				<dt>Период доступа</dt>

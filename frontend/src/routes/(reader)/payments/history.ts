@@ -1,5 +1,5 @@
 import type { PaymentHistory } from '#lib/api/client.js';
-import { failureLabel, stoppedLabel } from '#lib/reader/billing.js';
+import { failureLabel } from '#lib/reader/billing.js';
 import { formatDate } from '#lib/reader/format.js';
 
 const dayMonth = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
@@ -22,17 +22,10 @@ export function paymentDate(value: string, currentYear: number) {
 	};
 }
 
-export function paymentFailureDetail(failureCode: string, fallback?: string) {
-	if (failureCode === 'author_blocked' || failureCode === 'account_blocked')
-		return stoppedLabel(failureCode);
-	if (failureCode === 'author_deleted' || failureCode === 'account_deleted')
-		return failureLabel('renewal_stopped');
-	return failureLabel(failureCode, fallback);
-}
-
 export function paymentStatusDetail(payment: PaymentHistory) {
-	if (payment.status === 'canceled')
-		return paymentFailureDetail(payment.failureCode, 'Платёж отклонён');
+	if (payment.status === 'canceled') return failureLabel(payment.failureCode, 'Платёж отклонён');
+	if (payment.status === 'review' && payment.failureCode)
+		return failureLabel(payment.failureCode, 'Результат платежа уточняется');
 	if (payment.status !== 'succeeded' || !payment.periodStart || !payment.periodEnd) return;
 
 	const start = new Date(payment.periodStart);
@@ -64,10 +57,12 @@ export function groupPayments(items: PaymentHistory[]) {
 	return groups;
 }
 
-export function paymentAuthor(payment: Pick<PaymentHistory, 'nickname' | 'displayName'>) {
-	const { nickname, displayName } = payment;
-	// The history endpoint masks deleted authors with this pair of values.
-	return nickname === 'deleted' && displayName === 'Удалённый автор' ? '' : nickname;
+export function paymentAuthor({
+	nickname,
+	tierId
+}: Pick<PaymentHistory, 'tierId'> & { nickname: string | null }) {
+	// PaymentParty masks deleted authors with this pair of values.
+	return nickname === 'deleted' && tierId === null ? null : nickname;
 }
 
 export function addedPayments(count: number) {

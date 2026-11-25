@@ -5,8 +5,7 @@ export const minimumPrice = 100;
 export const minimumPriceNote = 'Минимальный платёж 1 ₽, этот уровень нельзя оформить';
 export const paymentsUnavailable = 'Оплата временно недоступна';
 
-// Sources: billing/service.go and migrations/00006_billing.sql. The provider's
-// detailed decline reason is not exposed. finishFailure uses «Оплата не прошла».
+// Keep provider and moderation details out of user-facing payment messages.
 const failureReasons = new Map([
 	['payment_canceled', 'Оплата не прошла.'],
 	['provider_rejected', 'Оплата не прошла.'],
@@ -14,7 +13,13 @@ const failureReasons = new Map([
 	['provider_unavailable', 'Не удалось проверить оплату.'],
 	['provider_mismatch', 'Не удалось проверить оплату.'],
 	['unexpected_status', 'Не удалось проверить оплату.'],
-	['unknown_result', 'Не удалось проверить оплату.']
+	['unknown_result', 'Не удалось проверить оплату.'],
+	['author_blocked', 'Платёж не был выполнен. Оформление сейчас недоступно'],
+	['account_blocked', 'Платёж не был выполнен. Оформление сейчас недоступно'],
+	['author_deleted', 'Продление не выполнено'],
+	['account_deleted', 'Продление не выполнено'],
+	['moderation_unknown_result', 'Результат платежа уточняется'],
+	['moderation_payment_captured', 'Платёж получен, но доступ пока не выдан. Он на проверке']
 ]);
 
 const stoppedReasons = new Map([
@@ -96,9 +101,10 @@ export function confirmationLink(raw: string) {
 	}
 }
 
-export function checkoutResult(payment: Payment, submittedPrice: number) {
+export function checkoutResult(payment: Payment, tier: Pick<Tier, 'id' | 'priceKopecks'>) {
 	const link = confirmationLink(payment.confirmationUrl);
-	if (payment.amountKopecks !== submittedPrice) return { kind: 'open', link } as const;
+	if (payment.tierId !== tier.id || payment.amountKopecks !== tier.priceKopecks)
+		return { kind: 'open', link } as const;
 	if (!payment.confirmationUrl && payment.status !== 'pending') return { kind: 'status' } as const;
 	return link ? ({ kind: 'redirect', link } as const) : ({ kind: 'invalid-url' } as const);
 }

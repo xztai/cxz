@@ -9,40 +9,18 @@
 	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import PaymentCard from './PaymentCard.svelte';
-	import { paymentHeading, type CheckPhase, type PaymentMetadata } from './detail.js';
+	import { paymentHeading, type CheckPhase } from './detail.js';
 
 	let { id }: { id: string } = $props();
 	const session = getSession();
 	const ownerId = untrack(() => session.user?.id);
-	const historyRequest = new AbortController();
 	let payment = $state.raw<Payment>();
-	let metadata = $state.raw<PaymentMetadata>();
 	let issue = $state.raw<RequestIssue | null>(null);
 	let waiting = $state(false);
 	let phase = $state<CheckPhase>('checking');
 	let now = $state(new Date());
 	let justPaid = $state(false);
 	let missing = $state(false);
-
-	async function loadMetadata() {
-		const { signal } = historyRequest;
-		try {
-			let offset = 0;
-			for (let index = 0; index < 5; index++) {
-				const { payments, hasMore } = await api.payments(offset, signal);
-				if (signal.aborted || session.user?.id !== ownerId) return;
-				for (const { id: entryId, nickname, displayName, tierName } of payments) {
-					session.readerPaymentHistory.set(entryId, { nickname, displayName, tierName });
-				}
-				metadata = session.readerPaymentHistory.get(id);
-				if (metadata || !hasMore || !payments.length) return;
-				offset += payments.length;
-			}
-		} catch (error) {
-			// History only supplies optional context. Payment status still works.
-			if (!signal.aborted) handleUnauthorized(error, session, ownerId);
-		}
-	}
 
 	const poll = pollPayment({
 		fetchPayment: async (signal) => (await api.payment(id, signal)).payment,
@@ -54,21 +32,17 @@
 			waiting = false;
 			now = new Date();
 
-			if (previous === undefined) metadata = session.readerPaymentHistory.get(id);
 			if (current.status === 'succeeded' && previous !== 'succeeded') {
 				justPaid = previous !== undefined && isChecking(previous);
 				session.resetReaderCache();
-				if (metadata) session.readerPaymentHistory.set(id, metadata);
 				void refreshAll();
 			}
-			if (previous === undefined && !metadata) void loadMetadata();
 		},
 		onError(error, failures, permanent) {
 			if (handleUnauthorized(error, session, ownerId)) return true;
 			if (error instanceof ApiError && error.status === 404) {
 				missing = true;
 				payment = undefined;
-				historyRequest.abort();
 				void goto(resolve('/404'), { replaceState: true });
 				return true;
 			}
@@ -105,7 +79,6 @@
 		return () => {
 			clearInterval(clock);
 			poll.dispose();
-			historyRequest.abort();
 		};
 	});
 </script>
@@ -120,16 +93,7 @@
 	<ReaderNav current="payments" title="Статус платежа" />
 
 	{#if payment}
-		<PaymentCard
-			{payment}
-			{metadata}
-			authors={session.readerFeed}
-			{phase}
-			{now}
-			{justPaid}
-			{waiting}
-			{retry}
-		/>
+		<PaymentCard {payment} {phase} {now} {justPaid} {waiting} {retry} />
 	{:else if !issue && !missing}
 		<div class="reader-panel skeleton" role="status">
 			<span class="sr-only">Загружаем статус платежа…</span>

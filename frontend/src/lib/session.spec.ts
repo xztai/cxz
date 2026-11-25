@@ -106,17 +106,11 @@ it('clears account data on logout and rejects results from a previous login as t
 	vi.spyOn(api, 'logout').mockResolvedValue({ message: 'ok' });
 	const session = makeSession();
 	session.setUser(user);
-	session.readerPaymentHistory.set('1', {
-		nickname: 'potter',
-		displayName: 'Пётр',
-		tierName: 'Золото'
-	});
 	session.readerPaymentsEnabled = true;
 	const mutation = session.changeProfileImage(user.id, 'avatar', new Blob());
 	const home = vi.fn(async () => {
 		expect(session.user).toBeNull();
 		expect(session.profile).toBeUndefined();
-		expect(session.readerPaymentHistory.size).toBe(0);
 		expect(session.readerPaymentsEnabled).toBeUndefined();
 	});
 	await session.logout(home);

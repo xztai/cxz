@@ -1,9 +1,7 @@
 import { createContext, onDestroy } from 'svelte';
-import { SvelteMap } from 'svelte/reactivity';
 import {
 	ApiError,
 	api,
-	type PaymentHistory,
 	type Profile,
 	type ProfileImageKind,
 	type ProfileInput,
@@ -29,11 +27,6 @@ export class Session {
 	verified = $state(false);
 	readerPaymentsEnabled = $state<boolean>();
 	readonly readerFeed = new FeedCache();
-	// Session-scoped metadata lets links in payment history keep ordinary navigation.
-	readerPaymentHistory = new SvelteMap<
-		string,
-		Pick<PaymentHistory, 'nickname' | 'displayName' | 'tierName'>
-	>();
 	studioStatus = $state<'ready' | 'pending' | 'retry'>('ready');
 	#revision = 0;
 	#accountRevision = 0;
@@ -208,7 +201,6 @@ export class Session {
 	resetReaderCache() {
 		this.readerFeed.clear();
 		this.readerPaymentsEnabled = undefined;
-		this.readerPaymentHistory.clear();
 	}
 
 	async #reloadStudio() {

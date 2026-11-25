@@ -1,8 +1,10 @@
-import type { Payment, PaymentHistory } from '#lib/api/client.js';
+import { resolve } from '$app/paths';
+import type { Payment } from '#lib/api/client.js';
+import { failureLabel } from '#lib/reader/billing.js';
 import { statusLabel } from '#lib/reader/format.js';
-import { paymentFailureDetail } from '../history.js';
+import { subscribeHref } from '#lib/reader/requests.js';
+import { paymentAuthor } from '../history.js';
 
-export type PaymentMetadata = Pick<PaymentHistory, 'nickname' | 'displayName' | 'tierName'>;
 export type CheckPhase = 'checking' | 'slow' | 'stopped';
 
 const dayMonth = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' });
@@ -89,9 +91,12 @@ export function paymentDescription(
 		case 'succeeded':
 			return period?.description ?? 'Платёж получен';
 		case 'canceled':
-			return paymentFailureDetail(payment.failureCode);
+			return failureLabel(payment.failureCode);
 		case 'review':
-			return 'Результат уточняется. Пока не создавайте новый платёж.';
+			return failureLabel(
+				payment.failureCode,
+				'Результат уточняется. Пока не создавайте новый платёж.'
+			);
 		default:
 			if (phase === 'stopped')
 				return 'Автоматическая проверка остановлена. Статус сохранится в истории платежей.';
@@ -101,9 +106,16 @@ export function paymentDescription(
 	}
 }
 
-// The public author endpoint already excludes archived tiers.
-export function retryTierId(tierName: string, tiers: ReadonlyMap<string, string> | undefined) {
-	if (!tierName || !tiers) return;
-	const matches = [...tiers].filter(([, name]) => name === tierName);
-	if (matches.length === 1) return matches[0][0];
+export function paymentLinks(
+	payment: Pick<Payment, 'status' | 'tierId'> & { nickname: string | null }
+) {
+	const nickname = paymentAuthor(payment);
+	return {
+		nickname,
+		authorHref: nickname ? resolve('/authors/[nickname]', { nickname }) : null,
+		retryHref:
+			payment.status === 'canceled' && nickname && payment.tierId !== null
+				? subscribeHref(nickname, payment.tierId)
+				: null
+	};
 }

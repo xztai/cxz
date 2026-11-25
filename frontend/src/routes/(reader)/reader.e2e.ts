@@ -439,8 +439,11 @@ test('checkout handles a disabled selection and an existing invoice without redi
 			json: {
 				payment: {
 					...payment,
+					nickname: 'potter',
+					displayName: 'Пётр Гончаров',
+					tierId: '10',
+					tierName: 'Керамика',
 					status: 'pending',
-					amountKopecks: 20600,
 					confirmationUrl: 'https://yoomoney.ru/checkout'
 				}
 			}
@@ -458,7 +461,9 @@ test('checkout handles a disabled selection and an existing invoice without redi
 	await expect(submit).toBeDisabled();
 	await page.getByRole('radio', { name: /Саженцы/ }).check();
 	await submit.click();
-	await expect(page.getByText(/У вас уже есть неоплаченный счёт на 206,00\s*₽/)).toBeVisible();
+	await expect(page.getByText(/У вас уже есть неоплаченный счёт на 150,50\s*₽/)).toBeVisible();
+	await expect(page.getByText('Автор счёта: Пётр Гончаров')).toBeVisible();
+	await expect(page.getByText('Счёт на уровень Керамика')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Продолжить оплату' })).toBeEnabled();
 	await expect(page.getByRole('link', { name: 'К платежам' })).toHaveAttribute('href', '/payments');
 	await expect(page).toHaveURL(`${authorPath}/subscribe?tier=9`);
@@ -475,13 +480,8 @@ test('checkout uses the protected payment detail on provider return and the form
 	await page.route(confirmationUrl, (route) =>
 		route.fulfill({ body: 'Тестовый шлюз', contentType: 'text/plain' })
 	);
-	const history: PaymentHistory = {
-		...payment,
-		nickname: profile.nickname,
-		displayName: profile.displayName,
-		tierName: tier.name
-	};
 	let polls = 0;
+	let historyRequests = 0;
 	let paid = false;
 	const locked = { ...post('1', 'Садовый дневник', tier.id), minimumTierName: tier.name };
 	await page.route(`**/api/v1${authorPath}/posts?*`, (route) =>
@@ -518,11 +518,10 @@ test('checkout uses the protected payment detail on provider return and the form
 			json: { payment: { ...payment, status: paid ? 'succeeded' : 'pending' } }
 		});
 	});
-	await page.route('**/api/v1/me/payments?offset=0', (route) =>
-		route.fulfill({
-			json: { payments: [history], hasMore: false }
-		})
-	);
+	await page.route(/\/api\/v1\/me\/payments(?:\?|$)/, (route) => {
+		historyRequests++;
+		return route.abort();
+	});
 	await page.route('**/api/v1/billing/checkout', (route) => {
 		expect(route.request().postDataJSON()).toEqual({
 			tierId: tier.id,
@@ -554,6 +553,8 @@ test('checkout uses the protected payment detail on provider return and the form
 	await expect(page).toHaveTitle('Проверяем платёж — etheyl');
 	await expect(page.getByRole('heading', { name: 'Оплачено' })).toBeVisible();
 	await expect(page).toHaveTitle('Оплачено — etheyl');
+	await expect(page.getByText(tier.name, { exact: true })).toBeVisible();
+	expect(historyRequests).toBe(0);
 	await expect(page.getByRole('link', { name: 'Открыть ленту' })).toHaveAttribute('href', '/feed');
 	await page.getByRole('link', { name: 'Перейти к автору' }).click();
 	await expect(page).toHaveURL(authorPath);
@@ -562,6 +563,77 @@ test('checkout uses the protected payment detail on provider return and the form
 	await page.goto('/subscriptions');
 	await expect(page.getByRole('article', { name: profile.displayName })).toBeVisible();
 });
+
+test('direct payment and reload use only the payment, then retry selects its exact tier ID', async ({
+	page
+}) => {
+	await mockSession(page);
+	const requests: string[] = [];
+	const apiPath = `/api/v1/me/payments/${payment.id}`;
+	await page.route(/\/api\/v1\/me\/payments(?:\?|\/|$)/, (route) => {
+		const { pathname, search } = new URL(route.request().url());
+		requests.push(pathname + search);
+		if (pathname === apiPath)
+			return route.fulfill({
+				json: { payment: { ...payment, status: 'canceled', tierName: 'Старое название' } }
+			});
+		return route.abort();
+	});
+	let authorRequests = 0;
+	await page.route(`**/api/v1${authorPath}`, (route) => {
+		authorRequests++;
+		return route.fulfill({ json: { profile, tiers: [{ ...tier, id: '8', position: 2 }, tier] } });
+	});
+
+	const retry = page.getByRole('link', { name: 'Повторить оплату' });
+	await page.goto(paymentPath);
+	await expect(retry).toHaveAttribute('href', checkoutPath);
+	await expect(page.getByText('Старое название', { exact: true })).toBeVisible();
+	expect(requests).toEqual([apiPath]);
+	await page.reload();
+	await expect(retry).toHaveAttribute('href', checkoutPath);
+	expect(requests).toEqual([apiPath, apiPath]);
+	expect(authorRequests).toBe(0);
+
+	await retry.click();
+	await expect(page).toHaveURL(checkoutPath);
+	await expect(
+		page.getByRole('radio').and(page.locator(`input[value="${tier.id}"]`))
+	).toBeChecked();
+	await expect(page.getByRole('radio').and(page.locator('input[value="8"]'))).not.toBeChecked();
+});
+
+for (const archived of [true, false]) {
+	test(`retry leaves checkout unselected for ${archived ? 'an archived' : 'a missing'} tier`, async ({
+		page
+	}) => {
+		await mockSession(page);
+		const unavailable = { ...tier, id: '8', name: 'Архивный уровень', archived: true };
+		await page.route(`**/api/v1${authorPath}`, (route) =>
+			route.fulfill({ json: { profile, tiers: archived ? [tier, unavailable] : [tier] } })
+		);
+		await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
+			route.fulfill({
+				json: {
+					payment: {
+						...payment,
+						status: 'canceled',
+						tierId: unavailable.id,
+						tierName: unavailable.name
+					}
+				}
+			})
+		);
+		await page.goto(paymentPath);
+		await page.getByRole('link', { name: 'Повторить оплату' }).click();
+		await expect(page).toHaveURL(`${authorPath}/subscribe?tier=${unavailable.id}`);
+		const dialog = page.getByRole('dialog', { name: 'Оформить подписку' });
+		await expect(dialog.getByRole('radio', { name: /Оранжерея/ })).toBeVisible();
+		await expect(dialog.locator('input[type="radio"]:checked')).toHaveCount(0);
+		await expect(dialog.getByRole('button', { name: 'Перейти к оплате' })).toBeDisabled();
+		await expect(dialog.getByRole('alert')).toHaveCount(0);
+	});
+}
 
 test('a successful payment invalidates the saved access labels in the feed', async ({ page }) => {
 	await mockSession(page);

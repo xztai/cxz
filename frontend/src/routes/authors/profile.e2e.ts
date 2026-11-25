@@ -172,9 +172,6 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
 		route.fulfill({ json: { payment: currentPayment } })
 	);
-	await page.route('**/api/v1/me/payments?*', (route) =>
-		route.fulfill({ json: { payments: [], hasMore: false } })
-	);
 
 	await page.goto(routePath);
 	const open = page.getByRole('button', { name: /Подписаться на уровень «Семена»/ });

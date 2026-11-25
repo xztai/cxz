@@ -20,11 +20,6 @@
 		0,
 		async (offset, signal) => {
 			const { payments, hasMore } = await api.payments(offset, signal);
-			if (!signal.aborted && session.user?.id === ownerId) {
-				for (const { id, nickname, displayName, tierName } of payments) {
-					session.readerPaymentHistory.set(id, { nickname, displayName, tierName });
-				}
-			}
 			// Advance by server records consumed, including any repeated IDs.
 			const next = offset + payments.length;
 			return {

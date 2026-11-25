@@ -20,11 +20,15 @@ vi.mock('#lib/session.svelte.js', async (importOriginal) => ({
 }));
 
 const { nickname, displayName, tierName } = historyPayment;
-const payment: Payment = { ...historyPayment, amountKopecks: 15050, confirmationUrl: '' };
+const payment: Payment = {
+	...historyPayment,
+	tierId: '7',
+	amountKopecks: 15050,
+	confirmationUrl: ''
+};
 const authorPath = `/authors/${nickname}`;
 const payHref = 'https://yookassa.ru/checkout';
 const now = Date.now();
-const profile = { id: '2', nickname, displayName, description: '', avatar: null, cover: null };
 
 function setup(status: Payment['status'], overrides: Partial<Payment> = {}) {
 	vi.spyOn(api, 'ownProfile').mockResolvedValue({ ownerId: '1', profile: null });
@@ -47,20 +51,7 @@ function setup(status: Payment['status'], overrides: Partial<Payment> = {}) {
 		payments: [historyPayment],
 		hasMore: false
 	});
-	const author = vi.spyOn(api, 'author').mockResolvedValue({
-		profile,
-		tiers: [
-			{
-				id: '7',
-				name: tierName,
-				description: '',
-				priceKopecks: 15050,
-				archived: false,
-				used: true,
-				position: 1
-			}
-		]
-	});
+	const author = vi.spyOn(api, 'author').mockRejectedValue(new ApiError('not_found', 404));
 	return { session, requests, history, author };
 }
 
@@ -80,24 +71,24 @@ it.each([
 	['canceled', 'Платёж отклонён', ['Повторить оплату', 'Перейти к автору', 'К платежам']],
 	['review', 'Платёж на проверке', ['Перейти к автору', 'К платежам']]
 ] as const)(
-	'renders the %s status with a single primary action',
+	'renders the %s status with payment details and a single primary action on direct entry',
 	async (status, heading, actions) => {
-		const { session, history, author } = setup(status, {
+		const { requests, history, author } = setup(status, {
 			confirmationUrl: payHref,
 			failureCode: 'raw_code'
 		});
-		session.readerPaymentsEnabled = false;
 		const { container } = render(PaymentDetail, { id: payment.id });
 		await expect
 			.element(page.getByRole('heading', { name: 'Статус платежа', level: 1 }))
 			.toBeVisible();
 		await expect.element(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
 		await expect
-			.element(page.getByRole('link', { name: historyPayment.displayName }))
+			.element(page.getByRole('link', { name: displayName }))
 			.toHaveAttribute('href', authorPath);
-		await vi.waitFor(() => expect(author).toHaveBeenCalledOnce());
-		expect(history).toHaveBeenCalledOnce();
-		expect(session.readerPaymentHistory.get(payment.id)?.tierName).toBe(historyPayment.tierName);
+		await expect.element(page.getByText(tierName, { exact: true })).toBeVisible();
+		expect(requests).toHaveBeenCalledExactlyOnceWith(payment.id, expect.any(AbortSignal));
+		expect(history).not.toHaveBeenCalled();
+		expect(author).not.toHaveBeenCalled();
 		const statusRegion = container.querySelector('[role="status"]')!;
 		expect(statusRegion).toHaveAttribute('aria-live', 'polite');
 		expect(statusRegion.querySelector(`.status-icon .${status} svg`)).toHaveAttribute(
@@ -124,18 +115,6 @@ it.each([
 	}
 );
 
-it('uses cached history and keeps a usable retry link if the original tier is missing', async () => {
-	const { session, history, author } = setup('canceled');
-	session.readerPaymentHistory.set(payment.id, historyPayment);
-	author.mockResolvedValue({ profile, tiers: [] });
-	render(PaymentDetail, { id: payment.id });
-	await expect
-		.element(page.getByRole('link', { name: 'Повторить оплату' }))
-		.toHaveAttribute('href', `${authorPath}/subscribe`);
-	await vi.waitFor(() => expect(author).toHaveBeenCalledOnce());
-	expect(history).not.toHaveBeenCalled();
-});
-
 it('updates the live status without replacing the focused history link and invalidates reader data', async () => {
 	const { requests, session } = setup('pending', { confirmationUrl: payHref });
 	const reset = vi.spyOn(session, 'resetReaderCache');
@@ -159,47 +138,51 @@ it('updates the live status without replacing the focused history link and inval
 	expect(refreshAll).toHaveBeenCalledOnce();
 });
 
-it('limits a direct lookup to five pages and keeps the feed action when metadata is missing', async () => {
-	const { history, author } = setup('succeeded', { periodStart: null, periodEnd: null });
-	history.mockResolvedValue({
-		payments: [{ ...historyPayment, id: 'another-payment' }],
-		hasMore: true
+it.each([
+	{
+		nickname: 'deleted',
+		tierId: null,
+		displayName: 'Удалённый автор',
+		tierName: 'Удалённый уровень'
+	},
+	{
+		nickname: null,
+		tierId: '7',
+		displayName: '<strong>Недоступный автор</strong>',
+		tierName: '<em>Мастерская</em>'
+	}
+])('renders an unavailable author without a link or image ($nickname)', async (party) => {
+	const { history, author } = setup('canceled', {
+		...party,
+		// Null is accepted defensively even though PaymentParty specifies a string.
+		nickname: party.nickname as Payment['nickname']
 	});
 	const { container } = render(PaymentDetail, { id: payment.id });
-	await expect
-		.element(page.getByRole('link', { name: 'Открыть ленту' }))
-		.toHaveClass('button-primary');
-	await vi.waitFor(() =>
-		expect(history.mock.calls.map(([offset]) => offset)).toEqual([0, 1, 2, 3, 4])
-	);
-	expect(container).toHaveTextContent('Платёж получен');
-	expect(container).not.toHaveTextContent(/Период доступа|Уровень|Перейти к автору/);
+	await expect.element(page.getByText(party.displayName, { exact: true })).toBeVisible();
+	await expect.element(page.getByText(party.tierName, { exact: true })).toBeVisible();
+	for (const name of [party.displayName, 'Перейти к автору', 'Повторить оплату'])
+		await expect.element(page.getByRole('link', { name })).not.toBeInTheDocument();
+	expect(container.querySelector('dl img')).toBeNull();
+	expect(history).not.toHaveBeenCalled();
 	expect(author).not.toHaveBeenCalled();
 });
 
-it('shows only the server label for a deleted author and hides unsafe confirmation links', async () => {
-	const { history, author } = setup('pending', {
-		confirmationUrl: 'https://yookassa.ru.example.test/'
-	});
-	history.mockResolvedValue({
-		payments: [
-			{
-				...historyPayment,
-				nickname: 'deleted',
-				displayName: 'Удалённый автор',
-				tierId: null,
-				tierName: 'Удалённый уровень'
-			}
-		],
-		hasMore: false
-	});
+it('keeps the author link when only the tier ID is unavailable', async () => {
+	setup('canceled', { tierId: null });
 	render(PaymentDetail, { id: payment.id });
-	await expect.element(page.getByText('Удалённый автор')).toBeVisible();
-	await expect.element(page.getByRole('link', { name: 'Удалённый автор' })).not.toBeInTheDocument();
+	await expect.element(page.getByRole('link', { name: 'Перейти к автору' })).toBeVisible();
+	await expect
+		.element(page.getByRole('link', { name: 'Повторить оплату' }))
+		.not.toBeInTheDocument();
+});
+
+it('hides an unsafe confirmation URL', async () => {
+	setup('pending', { confirmationUrl: 'https://yookassa.ru.example.test/' });
+	render(PaymentDetail, { id: payment.id });
+	await expect.element(page.getByRole('heading', { name: 'Проверяем платёж' })).toBeVisible();
 	await expect
 		.element(page.getByRole('link', { name: 'Продолжить оплату' }))
 		.not.toBeInTheDocument();
-	expect(author).not.toHaveBeenCalled();
 });
 
 it('opens the shared 404 without looking up payment history', async () => {

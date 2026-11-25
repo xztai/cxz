@@ -3,6 +3,7 @@ import { ApiError, type Payment, type Tier } from '#lib/api/client.js';
 import {
 	checkoutResult,
 	confirmationLink,
+	failureLabel,
 	priceChanged,
 	priceError,
 	selectableTier
@@ -50,12 +51,22 @@ describe('checkout', () => {
 	it('offers the existing invoice explicitly when the returned amount differs', () => {
 		const confirmationUrl = 'https://yoomoney.ru/checkout';
 		const pending = { ...payment, status: 'pending', confirmationUrl } as const;
-		expect(checkoutResult(pending, 100)).toEqual({ kind: 'open', link: confirmationUrl });
-		expect(checkoutResult(payment, 100)).toEqual({ kind: 'open', link: null });
-		expect(checkoutResult(pending, 15050)).toEqual({ kind: 'redirect', link: confirmationUrl });
-		expect(checkoutResult(payment, 15050)).toEqual({ kind: 'status' });
-		expect(checkoutResult({ ...pending, confirmationUrl: '' }, 15050)).toEqual({
+		const cheaper = { ...tier, priceKopecks: 100 };
+		expect(checkoutResult(pending, cheaper)).toEqual({ kind: 'open', link: confirmationUrl });
+		expect(checkoutResult(payment, cheaper)).toEqual({ kind: 'open', link: null });
+		expect(checkoutResult(pending, tier)).toEqual({ kind: 'redirect', link: confirmationUrl });
+		expect(checkoutResult(payment, tier)).toEqual({ kind: 'status' });
+		expect(checkoutResult({ ...pending, confirmationUrl: '' }, tier)).toEqual({
 			kind: 'invalid-url'
+		});
+	});
+
+	it('recognizes an invoice for a different tier at the same price', () => {
+		const confirmationUrl = 'https://yoomoney.ru/checkout';
+		const pending = { ...payment, status: 'pending', confirmationUrl } as const;
+		expect(checkoutResult(pending, { ...tier, id: '2' })).toEqual({
+			kind: 'open',
+			link: confirmationUrl
 		});
 	});
 
@@ -68,4 +79,24 @@ describe('checkout', () => {
 	])('rejects a confirmation URL outside the backend policy', (url) => {
 		expect(confirmationLink(url)).toBeNull();
 	});
+});
+
+it.each([
+	['payment_canceled', 'Оплата не прошла.'],
+	['provider_rejected', 'Оплата не прошла.'],
+	['renewal_stopped', 'Автопродление отключено.'],
+	['provider_unavailable', 'Не удалось проверить оплату.'],
+	['provider_mismatch', 'Не удалось проверить оплату.'],
+	['unexpected_status', 'Не удалось проверить оплату.'],
+	['unknown_result', 'Не удалось проверить оплату.'],
+	['author_blocked', 'Платёж не был выполнен. Оформление сейчас недоступно'],
+	['account_blocked', 'Платёж не был выполнен. Оформление сейчас недоступно'],
+	['author_deleted', 'Продление не выполнено'],
+	['account_deleted', 'Продление не выполнено'],
+	['moderation_unknown_result', 'Результат платежа уточняется'],
+	['moderation_payment_captured', 'Платёж получен, но доступ пока не выдан. Он на проверке'],
+	['new_provider_code', 'Оплата не прошла.'],
+	['', 'Оплата не прошла.']
+])('provides a user-facing payment failure label for %s', (code, text) => {
+	expect(failureLabel(code)).toBe(text);
 });

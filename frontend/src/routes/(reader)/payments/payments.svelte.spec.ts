@@ -52,17 +52,27 @@ it.each([360, 768, 1280])(
 			{ status: 'queued', label: 'В очереди' },
 			{ status: 'pending', label: 'Ожидает оплаты' },
 			{ status: 'succeeded', label: 'Оплачено', detail: 'Доступ: 22 нояб. – 22 дек.' },
-			{ status: 'canceled', label: 'Отклонён', detail: 'Платёж отклонён' },
-			{ status: 'review', label: 'На проверке' }
+			{
+				status: 'canceled',
+				label: 'Отклонён',
+				failureCode: 'new_provider_code',
+				detail: 'Платёж отклонён'
+			},
+			{
+				status: 'review',
+				label: 'На проверке',
+				failureCode: 'moderation_payment_captured',
+				detail: 'Платёж получен, но доступ пока не выдан. Он на проверке'
+			}
 		] as const;
 		vi.spyOn(api, 'payments').mockResolvedValue({
-			payments: records.map(({ status }, index) => ({
+			payments: records.map((record, index) => ({
 				...historyPayment,
-				id: status,
-				status,
+				id: record.status,
+				status: record.status,
 				amountKopecks: index ? 29900 : 15050,
 				renewal: index === 2,
-				failureCode: 'new_provider_code'
+				failureCode: 'failureCode' in record ? record.failureCode : ''
 			})),
 			hasMore: false
 		});
@@ -70,7 +80,9 @@ it.each([360, 768, 1280])(
 		await expect.element(page.getByRole('table', { name: 'История платежей' })).toBeVisible();
 		await vi.waitFor(() => expect(author).toHaveBeenCalledOnce());
 		expect(container.querySelectorAll('a a')).toHaveLength(0);
-		expect(container).not.toHaveTextContent(/new_provider_code|hidden-agreement|Тестовый магазин/);
+		expect(container).not.toHaveTextContent(
+			/new_provider_code|moderation_payment_captured|hidden-agreement|Тестовый магазин/
+		);
 
 		const activated: (string | null)[] = [];
 		container.addEventListener('click', (event) => {
@@ -169,25 +181,31 @@ it('shows five skeleton rows, then the empty history and both destinations', asy
 	await expect.element(page.getByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
 });
 
-it('displays anonymized history and user text as delivered and skips looking up a deleted author', async () => {
-	const author = setup();
-	const removed: PaymentHistory = {
-		...historyPayment,
-		nickname: 'deleted',
-		displayName: 'Удалённый автор',
-		tierId: null,
-		tierName: 'Удалённый уровень'
-	};
-	const custom = '[b]<strong>Мастерская</strong>[/b]';
-	vi.spyOn(api, 'payments').mockResolvedValue({
-		payments: [removed, { ...historyPayment, id: 'active', tierName: custom }],
-		hasMore: false
-	});
-	const { container } = render(Payments);
-	await expect.element(page.getByText(removed.displayName, { exact: true })).toBeVisible();
-	await expect.element(page.getByText(removed.tierName, { exact: true })).toBeVisible();
-	await expect.element(page.getByText(custom, { exact: true })).toBeVisible();
-	expect(container.querySelector('a[href="/authors/deleted"]')).toBeNull();
-	await vi.waitFor(() => expect(author).toHaveBeenCalledOnce());
-	expect(author.mock.calls[0][0]).toBe('alina');
-});
+it.each(['deleted', null])(
+	'displays an unavailable author in the history (%s)',
+	async (nickname) => {
+		const author = setup();
+		const removed: PaymentHistory = {
+			...historyPayment,
+			// Null is accepted defensively even though PaymentParty specifies a string.
+			nickname: nickname as PaymentHistory['nickname'],
+			displayName: 'Удалённый автор',
+			tierId: null,
+			tierName: 'Удалённый уровень'
+		};
+		const custom = '[b]<strong>Мастерская</strong>[/b]';
+		vi.spyOn(api, 'payments').mockResolvedValue({
+			payments: [removed, { ...historyPayment, id: 'active', tierId: '19', tierName: custom }],
+			hasMore: false
+		});
+		const { container } = render(Payments);
+		await expect.element(page.getByText(removed.displayName, { exact: true })).toBeVisible();
+		await expect.element(page.getByText(removed.tierName, { exact: true })).toBeVisible();
+		await expect.element(page.getByText(custom, { exact: true })).toBeVisible();
+		const row = container.querySelector('a[data-payment-id="test-payment"]')?.closest('tr');
+		expect(row?.querySelector('a[href^="/authors/"]')).toBeNull();
+		expect(row?.querySelector('img')).toBeNull();
+		await vi.waitFor(() => expect(author).toHaveBeenCalledOnce());
+		expect(author.mock.calls[0][0]).toBe('alina');
+	}
+);

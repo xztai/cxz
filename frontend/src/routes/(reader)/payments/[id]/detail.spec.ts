@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatSubscriptionPrice } from '#lib/reader/format.js';
-import { paymentDescription, paymentPeriod, retryTierId } from './detail.js';
+import { paymentDescription, paymentLinks, paymentPeriod } from './detail.js';
 
 const date = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour);
 const period = {
@@ -66,16 +66,26 @@ describe('payment presentation', () => {
 		expect(formatSubscriptionPrice(kopecks)).toBe(formatted);
 	});
 
-	it('selects only a unique exact match among the public tier names', () => {
-		const tiers = new Map([
-			['1', 'Мастерская'],
-			['2', 'Архив'],
-			['3', 'Архив']
-		]);
-		expect(retryTierId('Мастерская', tiers)).toBe('1');
-		expect(retryTierId('Переименованный уровень', tiers)).toBeUndefined();
-		expect(retryTierId('Архив', tiers)).toBeUndefined();
-	});
+	it.each([
+		[
+			'alina',
+			'9007199254740993',
+			'/authors/alina',
+			'/authors/alina/subscribe?tier=9007199254740993'
+		],
+		[null, '7', null, null],
+		['alina', null, '/authors/alina', null],
+		['deleted', null, null, null],
+		['deleted', '7', '/authors/deleted', '/authors/deleted/subscribe?tier=7']
+	])(
+		'links a canceled payment with nickname %s and tier %s',
+		(nickname, tierId, authorHref, retryHref) => {
+			expect(paymentLinks({ status: 'canceled', nickname, tierId })).toMatchObject({
+				authorHref,
+				retryHref
+			});
+		}
+	);
 
 	it('keeps decline messages human-readable and provides a fallback', () => {
 		expect(
@@ -84,7 +94,7 @@ describe('payment presentation', () => {
 				'checking',
 				undefined
 			)
-		).toBe('Автопродление отключено.');
+		).toBe('Продление не выполнено');
 		expect(
 			paymentDescription(
 				{ status: 'canceled', failureCode: 'unknown_raw_code' },
@@ -92,5 +102,13 @@ describe('payment presentation', () => {
 				undefined
 			)
 		).toBe('Оплата не прошла.');
+	});
+
+	it.each([
+		['moderation_unknown_result', 'Результат платежа уточняется'],
+		['moderation_payment_captured', 'Платёж получен, но доступ пока не выдан. Он на проверке'],
+		['raw_code', 'Результат уточняется. Пока не создавайте новый платёж.']
+	])('describes review with code %s', (failureCode, text) => {
+		expect(paymentDescription({ status: 'review', failureCode }, 'checking', undefined)).toBe(text);
 	});
 });

@@ -246,11 +246,6 @@ it('keeps other sections available when the list fails and supports a retry', as
 
 it('validates deletion, reports blocked payments and mismatch, then clears private state', async () => {
 	setup();
-	session.readerPaymentHistory.set('1', {
-		nickname: 'author',
-		displayName: 'Автор',
-		tierName: 'Уровень'
-	});
 	session.readerPaymentsEnabled = true;
 	const remove = vi
 		.spyOn(api, 'deleteAccount')
@@ -276,7 +271,6 @@ it('validates deletion, reports blocked payments and mismatch, then clears priva
 	expect(session.user).toBeNull();
 	expect(session.profile).toBeUndefined();
 	expect(session.readerPaymentsEnabled).toBeUndefined();
-	expect(session.readerPaymentHistory.size).toBe(0);
 	expect(notify).toHaveBeenCalledWith('Аккаунт удалён');
 });
 

@@ -35,7 +35,7 @@
 		});
 	}
 
-	function observeAuthor(element: HTMLElement, nickname: string) {
+	function observeAuthor(element: HTMLElement, nickname: string | null) {
 		if (!nickname) return;
 		const target = { nickname, visible: typeof IntersectionObserver === 'undefined' };
 		authorTargets.set(element, target);
@@ -117,7 +117,7 @@
 						<Avatar
 							image={nickname ? authors.avatar(nickname) : null}
 							name={payment.displayName}
-							nickname={payment.nickname}
+							nickname={nickname ?? undefined}
 							size={32}
 							--avatar-radius="8px"
 							--avatar-font-size="12px"

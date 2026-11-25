@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onDestroy, onMount } from 'svelte';
-	import { api, ApiError, type Profile, type Tier } from '#lib/api/client.js';
+	import { api, ApiError, type Payment, type Profile, type Tier } from '#lib/api/client.js';
 	import ReaderDialog from '#lib/reader/ReaderDialog.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
@@ -64,7 +64,7 @@
 	let priceToRefresh = $state<string>();
 	let activeSubscription = $state(false);
 	let termsConflict = $state(false);
-	let openPayment = $state.raw<{ id: string; amount: number; link: string | null }>();
+	let openPayment = $state.raw<{ payment: Payment; link: string | null }>();
 	let own = $derived(author?.profile.id === session.user?.id);
 	let renewalLocked = $derived(
 		current || activeSubscription || own || session.readerPaymentsEnabled === false
@@ -178,13 +178,13 @@
 				lifetime.signal
 			);
 			if (lifetime.signal.aborted || session.user?.id !== owner) return;
-			const next = checkoutResult(payment, tier.priceKopecks);
+			const next = checkoutResult(payment, tier);
 			switch (next.kind) {
 				case 'redirect':
 					window.location.assign(next.link);
 					break;
 				case 'open':
-					openPayment = { id: payment.id, amount: payment.amountKopecks, link: next.link };
+					openPayment = { payment, link: next.link };
 					if (payment.confirmationUrl && !next.link) {
 						issue = { text: 'Не удалось начать оплату.', retryAt: 0 };
 					}
@@ -223,7 +223,7 @@
 
 <ReaderDialog title="Оформить подписку" busy={sending} {onClose}>
 	{#snippet children(close)}
-		{#if author}
+		{#if author && !openPayment}
 			<div class="author">
 				{#if author.profile.avatar}
 					<img src={author.profile.avatar.url} alt="" width="44" height="44" />
@@ -261,9 +261,14 @@
 		{#if loading}
 			<ReaderSkeleton rows={2} label="Загружаем уровни…" />
 		{:else if openPayment}
-			<p role="status">
-				У вас уже есть неоплаченный счёт на <strong>{formatMoney(openPayment.amount)}</strong>
-			</p>
+			<div role="status">
+				<p>
+					У вас уже есть неоплаченный счёт на
+					<strong>{formatMoney(openPayment.payment.amountKopecks)}</strong>
+				</p>
+				<p>Автор счёта: {openPayment.payment.displayName}</p>
+				<p>Счёт на уровень {openPayment.payment.tierName}</p>
+			</div>
 			<div class="actions">
 				{#if openPayment.link}
 					<button
@@ -276,7 +281,8 @@
 				{:else}
 					<a
 						class="button button-primary"
-						href={resolve('/(reader)/payments/[id]', { id: openPayment.id })}>Продолжить оплату</a
+						href={resolve('/(reader)/payments/[id]', { id: openPayment.payment.id })}
+						>Продолжить оплату</a
 					>
 				{/if}
 				<a class="button button-outline" href={resolve('/(reader)/payments')}>К платежам</a>

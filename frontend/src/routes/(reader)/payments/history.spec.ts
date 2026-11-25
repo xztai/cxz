@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { failureLabel } from '#lib/reader/billing.js';
 import { formatSubscriptionPrice } from '#lib/reader/format.js';
 import { appendUnique } from '#lib/reader/requests.js';
 import { groupPayments, paymentDate, paymentStatusDetail } from './history.js';
@@ -39,31 +38,21 @@ describe('payment history formatting', () => {
 	});
 
 	it.each([
-		['payment_canceled', 'Оплата не прошла.'],
-		['provider_rejected', 'Оплата не прошла.'],
-		['renewal_stopped', 'Автопродление отключено.'],
-		['provider_unavailable', 'Не удалось проверить оплату.'],
-		['provider_mismatch', 'Не удалось проверить оплату.'],
-		['unexpected_status', 'Не удалось проверить оплату.'],
-		['unknown_result', 'Не удалось проверить оплату.']
-	])('uses the shared payment failure label for %s', (failureCode, text) => {
-		expect(failureLabel(failureCode)).toBe(text);
-		expect(paymentStatusDetail({ ...historyPayment, status: 'canceled', failureCode })).toBe(text);
-	});
-
-	it.each([
-		['author_blocked', 'Автор заблокирован. Продления остановлены'],
-		['account_blocked', 'Продления остановлены'],
-		['author_deleted', 'Автопродление отключено.'],
-		['account_deleted', 'Автопродление отключено.'],
-		['new_provider_code', 'Платёж отклонён'],
-		['', 'Платёж отклонён']
-	])('shows a safe description for %s', (failureCode, text) => {
-		expect(paymentStatusDetail({ ...historyPayment, status: 'canceled', failureCode })).toBe(text);
-	});
-
-	it('keeps the detail page fallback for unknown codes', () => {
-		expect(failureLabel('new_provider_code')).toBe('Оплата не прошла.');
+		['canceled', 'payment_canceled', 'Оплата не прошла.'],
+		['canceled', 'author_blocked', 'Платёж не был выполнен. Оформление сейчас недоступно'],
+		['canceled', 'author_deleted', 'Продление не выполнено'],
+		['canceled', 'new_provider_code', 'Платёж отклонён'],
+		['canceled', '', 'Платёж отклонён'],
+		['pending', 'provider_unavailable', undefined],
+		['review', 'moderation_unknown_result', 'Результат платежа уточняется'],
+		[
+			'review',
+			'moderation_payment_captured',
+			'Платёж получен, но доступ пока не выдан. Он на проверке'
+		],
+		['review', 'new_provider_code', 'Результат платежа уточняется']
+	] as const)('shows a safe description for %s with code %s', (status, failureCode, text) => {
+		expect(paymentStatusDetail({ ...historyPayment, status, failureCode })).toBe(text);
 	});
 
 	it('continues the boundary month across pages in server order', () => {
