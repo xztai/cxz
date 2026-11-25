@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"etheyl.local/backend/internal/auth"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -41,7 +43,7 @@ type Payment struct {
 func paymentPartyDTO(nickname, displayName string, tierID int64, tierName string, authorDeleted bool) PaymentParty {
 	party := PaymentParty{Nickname: nickname, DisplayName: displayName, TierName: tierName}
 	if authorDeleted {
-		party.Nickname = "deleted"
+		party.Nickname = auth.DeletedAuthorNickname
 	} else {
 		party.TierID = new(strconv.FormatInt(tierID, 10))
 	}
@@ -55,7 +57,7 @@ func billingTime(t pgtype.Timestamptz) *string {
 	return new(t.Time.UTC().Format(time.RFC3339))
 }
 func paymentDTO(p store.PaymentDetailsRow) Payment {
-	if p.ModerationHold {
+	if p.ModerationHold || p.Status != "pending" || p.Renewal {
 		p.ConfirmationUrl = ""
 	}
 	return Payment{
@@ -93,7 +95,11 @@ func (s *Server) getPayment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p, err := s.q.PaymentDetails(r.Context(), store.PaymentDetailsParams{ID: r.PathValue("id"), SubscriberID: u.ID})
+	id := r.PathValue("id")
+	if strings.ContainsRune(id, 0) {
+		return missing()
+	}
+	p, err := s.q.PaymentDetails(r.Context(), store.PaymentDetailsParams{ID: id, SubscriberID: u.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return missing()
 	}
@@ -158,9 +164,9 @@ func (s *Server) cancelSubscription(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		return missing()
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
 	}
 	if err = s.billing.Cancel(r.Context(), id, u.ID); errors.Is(err, pgx.ErrNoRows) {
 		return missing()
@@ -174,9 +180,9 @@ func (s *Server) changeSubscriptionTier(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		return missing()
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
 	}
 	in, err := decode[struct {
 		TierID string `json:"tierId"`
@@ -199,7 +205,7 @@ func (s *Server) changeSubscriptionTier(w http.ResponseWriter, r *http.Request) 
 
 // This machine-to-machine endpoint never accepts browser credentials or trusts the event payload.
 func (s *Server) yooKassaWebhook(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" {
+	if len(r.Header.Values("Cookie")) != 0 || len(r.Header.Values("Origin")) != 0 {
 		s.writeError(w, problem(403, "forbidden", "Запрос недоступен."))
 		return
 	}
@@ -211,7 +217,7 @@ func (s *Server) yooKassaWebhook(w http.ResponseWriter, r *http.Request) {
 			ID string `json:"id"`
 		} `json:"object"`
 	}
-	if err := json.UnmarshalRead(r.Body, &event); err != nil || event.Type != "notification" {
+	if err := json.UnmarshalRead(r.Body, &event); err != nil || event.Type != "notification" || event.Event == "" || event.Object.ID == "" {
 		s.writeError(w, invalid())
 		return
 	}

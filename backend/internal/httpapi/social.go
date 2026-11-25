@@ -52,13 +52,19 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	type item struct {
-		PostSummary
+		PostListItem
 		AuthorName string `json:"authorName"`
 		CanRead    bool   `json:"canRead"`
 	}
 	items := make([]item, 0, min(24, len(rows)))
 	for _, p := range rows[:min(24, len(rows))] {
-		items = append(items, item{PostSummary: postSummary(p.ID, p.Nickname, p.Title, p.Teaser, p.MinimumTierID, p.PublishedAt), AuthorName: p.DisplayName, CanRead: p.CanRead})
+		items = append(items, item{
+			PostListItem: PostListItem{
+				PostSummary:     postSummary(p.ID, p.Nickname, p.Title, p.Teaser, p.MinimumTierID, p.PublishedAt),
+				MinimumTierName: moderationText(p.MinimumTierName.String),
+			},
+			AuthorName: p.DisplayName, CanRead: p.CanRead,
+		})
 	}
 	var next *string
 	if len(rows) > 24 {

@@ -73,6 +73,12 @@ describe('feed access labels', () => {
 	});
 
 	it('identifies an archived tier when the author response has no match', () => {
+		expect(accessLabel({ ...locked, minimumTierId: '5', minimumTierName: 'Архив' }, tiers)).toEqual(
+			{
+				kind: 'locked',
+				text: 'Нужен уровень Архив'
+			}
+		);
 		expect(accessLabel({ ...locked, minimumTierId: '5' }, tiers)).toEqual({
 			kind: 'locked',
 			text: 'Закрытый уровень'

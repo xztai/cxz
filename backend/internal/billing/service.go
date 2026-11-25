@@ -91,12 +91,18 @@ func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew b
 		return store.PaymentDetailsRow{}, err
 	}
 	if _, err = q.LockCreator(ctx, t.AuthorID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.PaymentDetailsRow{}, problem("tier_unavailable", "Уровень недоступен.")
+		}
 		return store.PaymentDetailsRow{}, err
 	}
 	// Re-read after the author lock: price and archival may have changed.
 	t, err = q.BillingTier(ctx, tier)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return store.PaymentDetailsRow{}, problem("tier_unavailable", "Уровень недоступен.")
+	}
+	if err != nil {
+		return store.PaymentDetailsRow{}, err
 	}
 	if price != t.PriceKopecks {
 		return store.PaymentDetailsRow{}, problem("price_changed", "Цена изменилась. Обновите страницу и подтвердите актуальную цену.")
@@ -153,7 +159,7 @@ func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew b
 func (s *Service) lockAgreement(ctx context.Context, id, user int64) (pgx.Tx, *store.Queries, store.BillingAgreement, error) {
 	var a store.BillingAgreement
 	// Owner lookup is read-only; revalidate after locking.
-	authorID, err := s.q.AgreementAuthor(ctx, id)
+	authorID, err := s.q.AgreementAuthor(ctx, store.AgreementAuthorParams{ID: id, SubscriberID: user})
 	a.AuthorID = authorID
 	if err != nil {
 		return nil, nil, a, err
@@ -204,8 +210,11 @@ func (s *Service) ChangeTier(ctx context.Context, id, user, tier, price int64) e
 		return err
 	}
 	t, err := q.BillingTier(ctx, tier)
-	if err != nil || t.AuthorID != a.AuthorID {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && t.AuthorID != a.AuthorID) {
 		return problem("tier_unavailable", "Уровень недоступен.")
+	}
+	if err != nil {
+		return err
 	}
 	if price != t.PriceKopecks {
 		return problem("price_changed", "Цена изменилась. Обновите страницу и подтвердите актуальную цену.")
@@ -488,7 +497,6 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 		// After a long outage never bill repeatedly for already elapsed months.
 		if !NextMonth(start, anchor).After(time.Now()) {
 			start = time.Now().UTC()
-			anchor = start.Day()
 		}
 	}
 	end := NextMonth(start, anchor)

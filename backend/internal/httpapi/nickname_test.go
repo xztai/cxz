@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 
 	"etheyl.local/backend/internal/auth"
 	"etheyl.local/backend/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -29,6 +31,29 @@ func TestIntegrationNicknames(t *testing.T) {
 	}
 	// Legacy names are no longer accepted by the public API.
 	h.expect("POST", "/auth/register", `{"email":"another@example.com","name":"Legacy","password":"original password 123"}`, 422)
+}
+
+func TestIntegrationRegistrationDoesNotDiscloseOccupiedEmail(t *testing.T) {
+	h := setup(t)
+	created := h.expect("POST", "/auth/register", `{"email":"person@example.com","nickname":"author","password":"original password 123"}`, 202)
+	oldToken := h.mailToken("verify")
+	duplicate := h.expect("POST", "/auth/register", `{"email":"PERSON@example.com","nickname":"alternative","password":"different password 456"}`, 202)
+	if duplicate != created || h.mailToken("verify") != oldToken {
+		t.Fatal("duplicate email changed the public response or verification link")
+	}
+	if taken, err := h.server.q.NicknameExists(t.Context(), "alternative"); err != nil || taken {
+		t.Fatal("duplicate email reserved a nickname", err)
+	}
+	for _, body := range []string{
+		`{"email":"person@example.com","nickname":"AUTHOR","password":"original password 123"}`,
+		`{"email":"other@example.com","nickname":"AUTHOR","password":"original password 123"}`,
+		`{"email":"other@example.com","nickname":"Deleted","password":"original password 123"}`,
+	} {
+		modCode(t, h.expect("POST", "/auth/register", body, 409), "nickname_exists")
+	}
+	if _, err := h.server.q.UserByEmail(t.Context(), "other@example.com"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("reserved nickname created an account", err)
+	}
 }
 
 func TestIntegrationConcurrentNicknames(t *testing.T) {

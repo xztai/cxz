@@ -102,11 +102,12 @@ func TestIntegrationChangeUnverifiedEmailConflictAndRateLimit(t *testing.T) {
 	oldToken := h.mailToken("verify")
 	h.expect("POST", "/auth/register", `{"email":"corrected@example.com","nickname":"other","password":"different password 456"}`, 202)
 	for range 5 {
-		if body := h.expect("POST", "/auth/change-unverified-email", changeEmailBody, 409); !strings.Contains(body, `"email_exists"`) {
-			t.Fatal("occupied address did not report a conflict")
-		}
+		h.expect("POST", "/auth/change-unverified-email", changeEmailBody, 202)
 	}
 	h.expect("POST", "/auth/change-unverified-email", changeEmailBody, 429)
+	if _, err := h.server.q.UserByEmail(t.Context(), "person@example.com"); err != nil {
+		t.Fatal("occupied address changed the account", err)
+	}
 	h.expect("POST", "/auth/verify-email/preview", `{"token":"`+oldToken+`"}`, 200)
 	h.expect("POST", "/auth/verify-email", `{"token":"`+oldToken+`"}`, 200)
 }

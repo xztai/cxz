@@ -18,7 +18,10 @@ UPDATE billing_agreements SET tier_id=$2,price_kopecks=$3,auto_renew=$4,
  next_tier_id=NULL,next_price_kopecks=NULL,stopped_reason='' WHERE id=$1;
 
 -- name: StopAgreement :exec
-UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked','author_deleted','account_deleted') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1;
+UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE
+ WHEN stopped_reason IN ('author_blocked','account_blocked','author_deleted','account_deleted') THEN stopped_reason
+ WHEN stopped_reason IN ('canceled','tier_archived') AND sqlc.arg(stopped_reason)::text IN ('payment_canceled','provider_rejected') THEN stopped_reason
+ ELSE sqlc.arg(stopped_reason)::text END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=sqlc.arg(id);
 
 -- name: ChangeAgreementTier :exec
 UPDATE billing_agreements SET next_tier_id=$2,next_price_kopecks=$3 WHERE id=$1;
@@ -27,7 +30,7 @@ UPDATE billing_agreements SET next_tier_id=$2,next_price_kopecks=$3 WHERE id=$1;
 UPDATE billing_agreements SET tier_id=$2,price_kopecks=$3,paid_until=$4,anchor_day=$5,
  payment_method_id=CASE WHEN sqlc.arg(method_id)::text <> '' THEN sqlc.arg(method_id)::text ELSE payment_method_id END,
  auto_renew=auto_renew AND (sqlc.arg(method_id)::text <> '' OR payment_method_id <> ''),
- next_tier_id=NULL,next_price_kopecks=NULL,stopped_reason='' WHERE id=$1;
+ next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1;
 
 -- name: PutPaidAccess :exec
 INSERT INTO subscriptions(subscriber_id,author_id,tier_id,starts_at,expires_at)
@@ -109,7 +112,7 @@ VALUES($1,$2,$3,'',now()+interval '7 days','billing',$4);
 SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email=$2 AND account_visible(blocked_at,email_verified));
 
 -- name: AgreementAuthor :one
-SELECT author_id FROM billing_agreements WHERE id=$1;
+SELECT author_id FROM billing_agreements WHERE id=$1 AND (sqlc.arg('subscriber_id')::bigint=0 OR subscriber_id=sqlc.arg('subscriber_id'));
 
 -- name: BillingUserActive :one
 SELECT account_visible(blocked_at,email_verified)::boolean FROM users WHERE id=$1;

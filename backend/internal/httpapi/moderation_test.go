@@ -457,7 +457,8 @@ func TestIntegrationModerationAuthorBlock(t *testing.T) {
 		reader.expect(request.method, request.path, request.body, 404)
 	}
 	mediaRequest(t, reader, "HEAD", file.URL, "bytes=0-2", 404)
-	mediaRequest(t, admin, "HEAD", file.URL, "bytes=0-2", 206)
+	mediaRequest(t, admin, "HEAD", file.URL, "bytes=0-2", 200)
+	mediaRequest(t, admin, "GET", file.URL, "bytes=0-2", 206)
 	admin.expect("GET", path+"/images/avatar", "", 200)
 	if raw := admin.expect("GET", path, "", 200); !strings.Contains(raw, `"state":"blocked"`) || !strings.Contains(raw, "Проверено модератором.") {
 		t.Fatal(raw)

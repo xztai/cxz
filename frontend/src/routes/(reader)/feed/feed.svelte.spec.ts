@@ -37,7 +37,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-const avatarMetadata = {
+const avatarMetadata: NonNullable<Profile['avatar']> = {
 	url: '/api/v1/authors/garden/images/avatar?v=test',
 	contentType: 'image/png',
 	sizeBytes: 68,

@@ -58,11 +58,16 @@ func (q *Queries) Agreement(ctx context.Context, arg AgreementParams) (BillingAg
 }
 
 const agreementAuthor = `-- name: AgreementAuthor :one
-SELECT author_id FROM billing_agreements WHERE id=$1
+SELECT author_id FROM billing_agreements WHERE id=$1 AND ($2::bigint=0 OR subscriber_id=$2)
 `
 
-func (q *Queries) AgreementAuthor(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRow(ctx, agreementAuthor, id)
+type AgreementAuthorParams struct {
+	ID           int64
+	SubscriberID int64
+}
+
+func (q *Queries) AgreementAuthor(ctx context.Context, arg AgreementAuthorParams) (int64, error) {
+	row := q.db.QueryRow(ctx, agreementAuthor, arg.ID, arg.SubscriberID)
 	var author_id int64
 	err := row.Scan(&author_id)
 	return author_id, err
@@ -197,7 +202,7 @@ const completeAgreement = `-- name: CompleteAgreement :exec
 UPDATE billing_agreements SET tier_id=$2,price_kopecks=$3,paid_until=$4,anchor_day=$5,
  payment_method_id=CASE WHEN $6::text <> '' THEN $6::text ELSE payment_method_id END,
  auto_renew=auto_renew AND ($6::text <> '' OR payment_method_id <> ''),
- next_tier_id=NULL,next_price_kopecks=NULL,stopped_reason='' WHERE id=$1
+ next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1
 `
 
 type CompleteAgreementParams struct {
@@ -887,16 +892,19 @@ func (q *Queries) StartPaymentSend(ctx context.Context, id string) (Payment, err
 }
 
 const stopAgreement = `-- name: StopAgreement :exec
-UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE WHEN stopped_reason IN ('author_blocked','account_blocked','author_deleted','account_deleted') THEN stopped_reason ELSE $2 END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$1
+UPDATE billing_agreements SET auto_renew=false,stopped_reason=CASE
+ WHEN stopped_reason IN ('author_blocked','account_blocked','author_deleted','account_deleted') THEN stopped_reason
+ WHEN stopped_reason IN ('canceled','tier_archived') AND $1::text IN ('payment_canceled','provider_rejected') THEN stopped_reason
+ ELSE $1::text END,next_tier_id=NULL,next_price_kopecks=NULL WHERE id=$2
 `
 
 type StopAgreementParams struct {
-	ID            int64
 	StoppedReason string
+	ID            int64
 }
 
 func (q *Queries) StopAgreement(ctx context.Context, arg StopAgreementParams) error {
-	_, err := q.db.Exec(ctx, stopAgreement, arg.ID, arg.StoppedReason)
+	_, err := q.db.Exec(ctx, stopAgreement, arg.StoppedReason, arg.ID)
 	return err
 }
 

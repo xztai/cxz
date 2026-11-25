@@ -13,7 +13,7 @@ import (
 
 type feedResponse struct {
 	Posts []struct {
-		PostSummary
+		PostListItem
 		CanRead bool `json:"canRead"`
 	} `json:"posts"`
 	Next *string `json:"nextCursor"`
@@ -148,6 +148,9 @@ func TestIntegrationSocialFeedPaginationAndGrantRules(t *testing.T) {
 	}
 	if page.Posts[0].Title != "Старший" || page.Posts[0].CanRead {
 		t.Fatal("higher tier teaser/access")
+	}
+	if name := page.Posts[0].MinimumTierName; name == nil || *name != f.high.Name {
+		t.Fatal("feed omitted the current minimum tier name")
 	}
 	seen := map[string]bool{}
 	for _, p := range page.Posts {

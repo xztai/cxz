@@ -79,7 +79,7 @@ test('registration sends exact password with same-origin CSRF cookie and header;
 	await page.clock.fastForward(61_000);
 	await expect(resend).toBeEnabled();
 	await resend.click();
-	await expect(page.getByRole('status')).toContainText('Письмо отправлено повторно');
+	await expect(page.getByRole('status')).toContainText('Запрос на повторную отправку принят');
 	await expect(resend).toBeDisabled();
 });
 
@@ -382,7 +382,7 @@ test('email correction reauthenticates, handles errors and persists the new addr
 		}
 	}
 	await expect(page.getByRole('heading', { name: 'Проверьте почту' })).toBeVisible();
-	await expect(page.getByRole('status')).toContainText('Email изменён');
+	await expect(page.getByRole('status')).toContainText('Если письмо не придёт');
 	await expect(page.getByText(correctedEmail, { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Отправить письмо ещё раз' })).toBeDisabled();
 	await expect(page.locator('header')).not.toContainText('@artist');

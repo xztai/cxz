@@ -110,7 +110,7 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
 	nickname, ok := auth.NormalizeNickname(in.Nickname)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
 	description := strings.TrimSpace(*in.Description)
-	if !ok || utf8.RuneCountInString(in.DisplayName) < 1 || utf8.RuneCountInString(in.DisplayName) > 80 || utf8.RuneCountInString(description) > 5000 {
+	if !ok || utf8.RuneCountInString(in.DisplayName) < 1 || utf8.RuneCountInString(in.DisplayName) > 80 || utf8.RuneCountInString(description) > 5000 || strings.ContainsRune(in.DisplayName, 0) || strings.ContainsRune(description, 0) {
 		return invalid()
 	}
 	tx, err := s.pool.Begin(r.Context())
@@ -125,6 +125,9 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
 	}
 	if locked.BlockedAt.Valid || !locked.EmailVerified {
 		return problem(403, "forbidden", "Недостаточно прав.")
+	}
+	if nickname == auth.DeletedAuthorNickname && locked.Nickname != nickname {
+		return problem(409, "nickname_exists", "Этот никнейм уже занят.")
 	}
 	if err := q.UpdateNickname(r.Context(), store.UpdateNicknameParams{ID: u.ID, Nickname: nickname}); err != nil {
 		if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == "23505" {
@@ -142,15 +145,11 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
 }
 func (s *Server) catalog(w http.ResponseWriter, r *http.Request) error {
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
-	offset := int64(0)
-	var err error
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		offset, err = strconv.ParseInt(raw, 10, 32)
-	}
-	if err != nil || offset < 0 || offset > 100000 || utf8.RuneCountInString(search) > 100 {
+	offset, err := postOffset(r)
+	if err != nil || utf8.RuneCountInString(search) > 100 || strings.ContainsRune(search, 0) {
 		return invalid()
 	}
-	rows, err := s.q.ListCreators(r.Context(), store.ListCreatorsParams{Limit: 25, Offset: int32(offset), Search: search})
+	rows, err := s.q.ListCreators(r.Context(), store.ListCreatorsParams{Limit: 25, Offset: offset, Search: search})
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** Check service readiness */
 		get: operations['health'];
 		put?: never;
 		post?: never;
@@ -27,6 +28,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** Issue a CSRF token */
 		get: operations['csrf'];
 		put?: never;
 		post?: never;
@@ -43,17 +45,23 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Blocked and deleted accounts return user null. A signed-in owner sees the pending email, or null. */
+		/**
+		 * Get the current session
+		 * @description Blocked and deleted accounts return user null. A signed-in owner sees the pending email, or null.
+		 */
 		get: operations['me'];
 		put?: never;
 		post?: never;
 		/**
+		 * Delete the current account
 		 * @description Requires the current password and case-insensitive nickname confirmation. Administrators and accounts with
 		 *     unresolved payments cannot self-delete. Unsent queued automatic renewals with no provider ID are canceled
 		 *     in the same transaction. Other queued payments, pending payments and payments in review block deletion.
 		 *     Deletes public content and reactions, stops incoming and outgoing renewals, releases the email, reserves the
 		 *     nickname and revokes all sessions and action tokens. Financial and moderation records are retained.
 		 *     Paid periods are not refunded. The session cookie is cleared on success and the old address is notified.
+		 *
+		 *     The same-origin API accepts an application/json request body on DELETE. Clients and intermediaries must forward it intact.
 		 */
 		delete: operations['deleteAccount'];
 		options?: never;
@@ -71,6 +79,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
+		 * Change the current password
 		 * @description Keeps the current session, revokes all other sessions and action tokens and cancels a pending email change.
 		 *     The current address is notified.
 		 */
@@ -88,7 +97,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Active sessions of the signed-in account, newest first. Activity timestamps are updated at most once every five minutes. */
+		/**
+		 * List active sessions
+		 * @description Active sessions of the signed-in account, newest first. Activity timestamps are updated at most once every five minutes.
+		 */
 		get: operations['listSessions'];
 		put?: never;
 		post?: never;
@@ -108,7 +120,10 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** @description Revokes one active session. Revoking the current session clears the session cookie and signs the caller out. */
+		/**
+		 * Revoke a session
+		 * @description Revokes one active session. Revoking the current session clears the session cookie and signs the caller out.
+		 */
 		delete: operations['revokeSession'];
 		options?: never;
 		head?: never;
@@ -124,7 +139,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Revokes every other active session and keeps the caller signed in. */
+		/**
+		 * Revoke all other sessions
+		 * @description Revokes every other active session and keeps the caller signed in.
+		 */
 		post: operations['revokeOtherSessions'];
 		delete?: never;
 		options?: never;
@@ -142,6 +160,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
+		 * Request a verified email change
 		 * @description Replaces the previous pending change with a 24-hour request. The response and pending email are the same
 		 *     whether the normalized address is available or already registered. A confirmation is queued only for an
 		 *     available new address and the current address gets a security notice, subject to the mail limits.
@@ -165,6 +184,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
+		 * Confirm a verified email change
 		 * @description Accepts a one-time confirmation token from the new address. Works in a different browser with CSRF
 		 *     and the exact Origin. Updates the verified email, revokes every session and other action token and
 		 *     notifies the previous address. No session is created. Sign in with the new address after success.
@@ -186,7 +206,10 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** @description Cancels the pending email change and invalidates its confirmation token. */
+		/**
+		 * Cancel the pending email change
+		 * @description Cancels the pending email change and invalidates its confirmation token.
+		 */
 		delete: operations['cancelEmailChange'];
 		options?: never;
 		head?: never;
@@ -200,6 +223,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** Check administrator access */
 		get: operations['adminStatus'];
 		put?: never;
 		post?: never;
@@ -218,7 +242,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description A blocked account retains its nickname. */
+		/**
+		 * Register an account
+		 * @description Requests verification for a new account. An already registered email receives the same 202 response without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname, returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes.
+		 */
 		post: operations['register'];
 		delete?: never;
 		options?: never;
@@ -235,7 +262,12 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Correct credentials for a blocked account return 403 account_blocked, and for an unverified account 403 email_unverified. Incorrect credentials return 401 credentials. The server sets a session cookie only on success. */
+		/**
+		 * Sign in
+		 * @description Correct credentials for a blocked account return 403 account_blocked, and for an unverified account 403 email_unverified. Incorrect credentials return 401 credentials. The server sets a session cookie only on success.
+		 *
+		 *     Failed logins are limited to ten per IP and normalized address per 15 minutes. The email-wide risk counter can add a delay.
+		 */
 		post: operations['login'];
 		delete?: never;
 		options?: never;
@@ -252,6 +284,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** Sign out */
 		post: operations['logout'];
 		delete?: never;
 		options?: never;
@@ -268,7 +301,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description A valid token for a blocked account returns 403 account_blocked. Email verification and session creation are atomic. */
+		/**
+		 * Verify an email address
+		 * @description A valid token for a blocked account returns 403 account_blocked. Email verification and session creation are atomic.
+		 */
 		post: operations['verifyEmail'];
 		delete?: never;
 		options?: never;
@@ -285,7 +321,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Returns the email for a valid verification token without consuming it or signing in. A token for a blocked account returns 400 invalid_token. */
+		/**
+		 * Preview the email address for a verification token
+		 * @description Returns the email for a valid verification token without consuming it or signing in. A token for a blocked account returns 400 invalid_token.
+		 */
 		post: operations['previewVerification'];
 		delete?: never;
 		options?: never;
@@ -302,7 +341,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description The generic response also applies to blocked accounts, for which no email is queued. */
+		/**
+		 * Request a new verification email
+		 * @description Returns the same 202 response for missing, verified, blocked and eligible accounts. Only eligible accounts can receive verification mail. Subject to the per-IP and per-address mail limits.
+		 */
 		post: operations['resendVerification'];
 		delete?: never;
 		options?: never;
@@ -319,7 +361,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Checks the current email and password under a user row lock. Only unverified, unblocked accounts can change address. Updates the email and queues a fresh verification link atomically, invalidating the previous link. Does not create a session. Limited to 5 attempts/IP/15 minutes and the shared failed-login limits. */
+		/**
+		 * Correct an unverified email address
+		 * @description Uses the current email and password to authenticate an unverified, unblocked account. Applies the new address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login limits.
+		 */
 		post: operations['changeUnverifiedEmail'];
 		delete?: never;
 		options?: never;
@@ -336,7 +381,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description The generic response also applies to blocked accounts, for which no email is queued. */
+		/**
+		 * Request a password reset
+		 * @description Returns the same 202 response for missing, blocked and eligible accounts. Only eligible accounts can receive reset mail. Subject to the per-IP and per-address mail limits.
+		 */
 		post: operations['forgotPassword'];
 		delete?: never;
 		options?: never;
@@ -353,7 +401,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description An existing valid token can reset a blocked account password. Revokes all sessions and cancels a pending email change. No session is created. */
+		/**
+		 * Reset the password
+		 * @description An existing valid token can reset a blocked account password. Revokes all sessions and cancels a pending email change. No session is created.
+		 */
 		post: operations['resetPassword'];
 		delete?: never;
 		options?: never;
@@ -368,8 +419,12 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** Get the current author profile */
 		get: operations['ownProfile'];
-		/** @description Creates public profile and atomically updates the account nickname. Owner comes from the session. */
+		/**
+		 * Save the current author profile
+		 * @description Creates public profile and atomically updates the account nickname. Owner comes from the session.
+		 */
 		put: operations['saveProfile'];
 		post?: never;
 		delete?: never;
@@ -383,14 +438,20 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				kind: 'avatar' | 'cover';
+				kind: components['parameters']['ProfileImageKind'];
 			};
 			cookie?: never;
 		};
 		get?: never;
-		/** @description Raw image bytes, at most 5 MiB and 16 million pixels, each side at most 8192. Actual type must match Content-Type. Re-encoded before storage. */
+		/**
+		 * Upload a profile image
+		 * @description Raw image bytes, at most 5 MiB and 16 million pixels, each side at most 8192. Actual type must match Content-Type. Re-encoded before storage.
+		 *
+		 *     WebP is stored as PNG. JPEG and PNG are re-encoded in their original format.
+		 */
 		put: operations['uploadProfileImage'];
 		post?: never;
+		/** Remove a profile image */
 		delete: operations['removeProfileImage'];
 		options?: never;
 		head?: never;
@@ -404,7 +465,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Blocked authors are excluded from the catalog and search results. */
+		/**
+		 * Search the author catalog
+		 * @description Blocked authors are excluded from the catalog and search results.
+		 */
 		get: operations['listAuthors'];
 		put?: never;
 		post?: never;
@@ -421,7 +485,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description A blocked author is indistinguishable from a missing author and returns 404 not_found. */
+		/**
+		 * Get a public author profile
+		 * @description A blocked author is indistinguishable from a missing author and returns 404 not_found.
+		 */
 		get: operations['publicAuthor'];
 		put?: never;
 		post?: never;
@@ -438,7 +505,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Images of a blocked author return 404 not_found. Administrators can use the dedicated account image operation. */
+		/**
+		 * Get a public profile image
+		 * @description Images of a blocked author return 404 not_found. Administrators can use the dedicated account image operation.
+		 */
 		get: operations['publicProfileImage'];
 		put?: never;
 		post?: never;
@@ -455,9 +525,15 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/** List the current author’s tiers */
 		get: operations['ownTiers'];
 		put?: never;
-		/** @description New tier is always placed above all existing tiers, including archived tiers. Maximum 50 active tiers. */
+		/**
+		 * Create a subscription tier
+		 * @description New tier is always placed above all existing tiers, including archived tiers. Maximum 50 active tiers.
+		 *
+		 *     Below 100 kopecks, a tier functions as a catalog and hierarchy entry. It cannot be purchased through checkout.
+		 */
 		post: operations['createTier'];
 		delete?: never;
 		options?: never;
@@ -470,14 +546,18 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['TierID'];
 			};
 			cookie?: never;
 		};
 		get?: never;
+		/** Update a subscription tier */
 		put: operations['updateTier'];
 		post?: never;
-		/** @description Unused tiers are deleted; used tiers are archived and retain their position and access hierarchy. */
+		/**
+		 * Remove a subscription tier
+		 * @description Unused tiers are deleted; used tiers are archived and retain their position and access hierarchy.
+		 */
 		delete: operations['deleteTier'];
 		options?: never;
 		head?: never;
@@ -493,6 +573,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
+		/** Archive a subscription tier */
 		post: operations['archiveTier'];
 		delete?: never;
 		options?: never;
@@ -508,7 +589,10 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
-		/** @description Send every active tier ID exactly once, highest first. The server assigns the existing active positions in descending order. Used tiers keep their positions, and archived positions are reserved. */
+		/**
+		 * Reorder active subscription tiers
+		 * @description Send every active tier ID exactly once, highest first. The server assigns the existing active positions in descending order. Used tiers keep their positions, and archived positions are reserved.
+		 */
 		put: operations['reorderTiers'];
 		post?: never;
 		delete?: never;
@@ -524,9 +608,13 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Filters by status before applying the offset. Drafts are ordered by last update and published posts by publication date, newest first, with descending ID as a tie-breaker. Omitting status lists all posts by descending ID. Explicitly hidden posts include moderation.hidden. */
+		/**
+		 * List the current author’s posts
+		 * @description Filters by status before applying the offset. Drafts are ordered by last update and published posts by publication date, newest first, with descending ID as a tie-breaker. Omitting status lists all posts by descending ID. Explicitly hidden posts include moderation.hidden.
+		 */
 		get: operations['ownPosts'];
 		put?: never;
+		/** Create a draft */
 		post: operations['createPost'];
 		delete?: never;
 		options?: never;
@@ -543,12 +631,21 @@ export interface paths {
 			};
 			cookie?: never;
 		};
-		/** @description Includes explicitly hidden posts with moderation.hidden and no internal reason. */
+		/**
+		 * Get a post in the author studio
+		 * @description Includes explicitly hidden posts with moderation.hidden and no internal reason.
+		 */
 		get: operations['ownPost'];
-		/** @description Editing remains available for explicitly hidden posts and leaves their moderation state unchanged. */
+		/**
+		 * Update a post
+		 * @description Editing remains available for explicitly hidden posts and leaves their moderation state unchanged.
+		 */
 		put: operations['updatePost'];
 		post?: never;
-		/** @description An author may delete an explicitly hidden post. Reports, evidence and moderation audit history are preserved. */
+		/**
+		 * Delete a post
+		 * @description An author may delete an explicitly hidden post. Reports, evidence and moderation audit history are preserved.
+		 */
 		delete: operations['deletePost'];
 		options?: never;
 		head?: never;
@@ -566,7 +663,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Publishing is immediate. If the post is explicitly hidden, publishing leaves the moderation state unchanged. */
+		/**
+		 * Publish a post
+		 * @description Publishing is immediate. If the post is explicitly hidden, publishing leaves the moderation state unchanged.
+		 */
 		post: operations['publishPost'];
 		delete?: never;
 		options?: never;
@@ -585,7 +685,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Changes publication status independently of explicit moderation hiding. */
+		/**
+		 * Return a post to draft
+		 * @description Changes publication status independently of explicit moderation hiding.
+		 */
 		post: operations['unpublishPost'];
 		delete?: never;
 		options?: never;
@@ -605,6 +708,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
+		 * Attach a file to a post
 		 * @description Raw file body, up to 104857600 bytes (100 MiB), through the API only.
 		 *     Original bytes are preserved. Images PNG/JPEG/GIF/WebP up to 8192px and 16MP
 		 *     receive a separate PNG thumbnail up to 640px. Audio/video are served as originals;
@@ -631,6 +735,7 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
+		/** Detach a file from a post */
 		delete: operations['detachPostMedia'];
 		options?: never;
 		head?: never;
@@ -644,7 +749,12 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Published summaries include titles, public teasers and minimum tier names. Moderation-hidden posts are excluded. A blocked author returns 404 not_found. */
+		/**
+		 * List an author’s published posts
+		 * @description Published summaries include titles, public teasers and minimum tier names. Moderation-hidden posts are excluded. A blocked author returns 404 not_found.
+		 *
+		 *     Ordered by descending post ID. The studio uses its own sort order for drafts and published posts.
+		 */
 		get: operations['authorPosts'];
 		put?: never;
 		post?: never;
@@ -663,7 +773,10 @@ export interface paths {
 			};
 			cookie?: never;
 		};
-		/** @description Drafts are visible to their author. Published posts can require an active subscription of the minimum tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations. */
+		/**
+		 * Get a post
+		 * @description Drafts are visible to their author. Published posts can require an active subscription of the minimum tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations.
+		 */
 		get: operations['getPost'];
 		put?: never;
 		post?: never;
@@ -677,9 +790,10 @@ export interface paths {
 		parameters: {
 			query?: never;
 			header?: {
-				/** @description HTTP byte ranges */
-				Range?: string;
-				'If-Range'?: string;
+				/** @description An asterisk matches an existing authorized representation. An explicit entity tag fails with 412 because the API does not emit ETags. */
+				'If-Match'?: components['parameters']['IfMatch'];
+				/** @description An asterisk returns 304 for an existing authorized representation. Explicit entity tags do not match. */
+				'If-None-Match'?: components['parameters']['IfNoneMatch'];
 			};
 			path: {
 				mediaID: components['parameters']['MediaID'];
@@ -687,13 +801,19 @@ export interface paths {
 			};
 			cookie?: never;
 		};
-		/** @description Authorizes the parent before serving bytes, including Range and conditional requests. Moderation-hidden media returns 404 not_found except for authenticated administrators. An otherwise visible post that requires a subscription returns 403 subscription_required for bytes. Streams from private storage with Cache-Control no-store and Vary Cookie. Attachments use Content-Disposition attachment and application/octet-stream. */
+		/**
+		 * Download a post file
+		 * @description Authorizes the attached file and its parent before evaluating conditional headers or byte ranges. A verified administrator can read attached media for hidden or draft posts. Attachments use application/octet-stream and Content-Disposition attachment. The API does not use date-based conditionals because it does not emit Last-Modified.
+		 */
 		get: operations['getPostMedia'];
 		put?: never;
 		post?: never;
 		delete?: never;
 		options?: never;
-		/** @description Same authorization and headers as GET, without a response body. Moderation applies to HEAD and Range requests. */
+		/**
+		 * Check access and metadata for a post file
+		 * @description Checks the same file and parent access as GET and returns metadata without a body. Range is ignored. If-Match and If-None-Match are evaluated after authorization.
+		 */
 		head: operations['headPostMedia'];
 		patch?: never;
 		trace?: never;
@@ -707,7 +827,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Confirm the current tier price in kopecks. The server checks it against the stored price before creating a payment or considering reuse. It returns an open payment only for a manual checkout with the same tier, amount and original auto-renew consent. When payments are enabled, a blocked author returns 404 tier_unavailable. An attempt held by moderation returns 409 payment_in_progress, including after unblocking. */
+		/**
+		 * Start a test payment
+		 * @description Creates a local attempt and returns immediately. The worker initiates and verifies the provider payment. Confirm the current tier price. An open manual attempt is reused only for the same tier, amount and original renewal consent. Payments must be enabled. A payment held by moderation remains in progress for checkout purposes, including after unblocking.
+		 */
 		post: operations['checkout'];
 		delete?: never;
 		options?: never;
@@ -720,10 +843,14 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['PaymentID'];
 			};
 			cookie?: never;
 		};
+		/**
+		 * Get a payment
+		 * @description Returns the caller’s local payment state. The worker and verified provider notifications update it asynchronously. Poll this operation for checkout progress. Payments owned by another account are treated as missing.
+		 */
 		get: operations['payment'];
 		put?: never;
 		post?: never;
@@ -740,6 +867,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/**
+		 * List the current payer’s payment history
+		 * @description Lists the current payer’s history by creation time and ID descending. Amounts record the original charged or attempted price. Billing history is readable when payment processing is disabled.
+		 */
 		get: operations['payments'];
 		put?: never;
 		post?: never;
@@ -756,6 +887,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
+		/**
+		 * List the current subscriber’s agreements
+		 * @description Lists the caller’s billing agreements by ID descending, including agreements without a completed payment. The active flag indicates usable paid access. The paymentsEnabled flag indicates whether new checkout and worker payment processing are configured.
+		 */
 		get: operations['subscriptions'];
 		put?: never;
 		post?: never;
@@ -770,12 +905,16 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['AgreementID'];
 			};
 			cookie?: never;
 		};
 		get?: never;
 		put?: never;
+		/**
+		 * Stop automatic renewal
+		 * @description Stops automatic renewal and clears any scheduled tier change. Existing paid access continues until expiry. A renewal already authorized for sending can still settle. Available when payment processing is disabled.
+		 */
 		post: operations['cancelSubscription'];
 		delete?: never;
 		options?: never;
@@ -788,11 +927,15 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['AgreementID'];
 			};
 			cookie?: never;
 		};
 		get?: never;
+		/**
+		 * Schedule a tier change
+		 * @description Schedules the selected active tier of the same author for the next renewal. Requires a current paid period, automatic renewal, a saved payment method and no unresolved payment. The confirmed price must match the tier’s current price. It is then frozen for renewal. Access in the current period is unchanged. Scheduling itself does not contact the provider.
+		 */
 		put: operations['changeSubscriptionTier'];
 		post?: never;
 		delete?: never;
@@ -810,7 +953,12 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Server-to-server only, rejects Cookie and Origin. Event is a hint: authenticated GET verifies test, recipient, currency, amount and metadata. Verified captures held by moderation are saved in review without granting access or extending paidUntil. No user endpoint bypasses CSRF. */
+		/**
+		 * Receive a YooKassa payment notification
+		 * @description Server-to-server only, rejects Cookie and Origin. Event is a hint: authenticated GET verifies test, recipient, currency, amount and metadata. Verified captures held by moderation are saved in review without granting access or extending paidUntil. No user endpoint bypasses CSRF.
+		 *
+		 *     Recognized events are payment.succeeded, payment.canceled and payment.waiting_for_capture. Other events with an object ID are acknowledged without a provider lookup. A verified event without a matching local attempt is also acknowledged.
+		 */
 		post: operations['yooKassaWebhook'];
 		delete?: never;
 		options?: never;
@@ -825,7 +973,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Published posts from subscribed authors. Moderation-hidden posts and posts by blocked authors are excluded. */
+		/**
+		 * List posts from subscribed authors
+		 * @description Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by publication timestamp and ID descending. Pass nextCursor as cursor to continue. Each page uses current visibility and access. Drafts, hidden posts and posts by blocked authors are excluded.
+		 */
 		get: operations['feed'];
 		put?: never;
 		post?: never;
@@ -842,7 +993,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Owner only. Inclusive UTC dates, 1–366 days. Confirmed succeeded payments by completed_at, no provider IDs or PII. Active subscriptions are a current snapshot including canceled renewals with paid access. Captures in review are excluded from confirmed payment totals and blocked subscribers from active grants. */
+		/**
+		 * Get author revenue and subscriber analytics
+		 * @description Reports the current author’s succeeded test payments with a provider ID. Amounts are frozen payment amounts, attributed to the UTC day at completion. Active subscriptions are a current snapshot, including canceled renewals and archived tiers with a valid paid grant. Blocked subscribers are excluded. Both dates are inclusive. The start defaults to UTC today minus 29 days and the end to UTC today, independently. The start must be in 2000 or later, the end in 9998 or earlier, and the range must contain 1–366 days. Empty parameters use their defaults.
+		 */
 		get: operations['analytics'];
 		put?: never;
 		post?: never;
@@ -857,11 +1011,14 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
-		/** @description Requires access to the published post. An explicitly hidden post or a blocked author returns 404 not_found. Hidden comments and interactions by blocked accounts are excluded from results and counts. */
+		/**
+		 * Get a post discussion
+		 * @description Requires a session and read access to a published post. Comments are ordered by descending ID, up to 24 per page. Pass nextCursor as before to continue. Hidden comments and interactions by blocked accounts are excluded from results and counts.
+		 */
 		get: operations['discussion'];
 		put?: never;
 		post?: never;
@@ -876,13 +1033,21 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
 		get?: never;
+		/**
+		 * Like a post
+		 * @description Idempotent update on a published post readable by the signed-in caller.
+		 */
 		put: operations['likePost'];
 		post?: never;
+		/**
+		 * Remove a like
+		 * @description Idempotent update on a published post readable by the signed-in caller.
+		 */
 		delete: operations['unlikePost'];
 		options?: never;
 		head?: never;
@@ -894,13 +1059,16 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
 		get?: never;
 		put?: never;
-		/** @description Adds a plain-text comment to a readable published post. Moderation-hidden posts return 404 not_found. */
+		/**
+		 * Add a comment
+		 * @description Adds a plain-text comment to a readable published post. Moderation-hidden posts return 404 not_found.
+		 */
 		post: operations['createComment'];
 		delete?: never;
 		options?: never;
@@ -913,15 +1081,18 @@ export interface paths {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
-				commentID: string;
+				id: components['parameters']['PostID'];
+				commentID: components['parameters']['CommentID'];
 			};
 			cookie?: never;
 		};
 		get?: never;
 		put?: never;
 		post?: never;
-		/** @description The owner may delete their own visible comment after paid access expires or the parent is unpublished. A moderation-hidden comment or parent returns 404 not_found. The response never discloses text. */
+		/**
+		 * Delete a comment
+		 * @description The owner can delete their visible comment after paid access expires or the parent is unpublished. A hidden or otherwise unavailable comment or parent returns 404. The response contains no comment text.
+		 */
 		delete: operations['deleteComment'];
 		options?: never;
 		head?: never;
@@ -937,7 +1108,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Report a visible published post. Readers of the public teaser may also report a paywalled post. */
+		/**
+		 * Report a published post
+		 * @description Report a visible published post. Readers of the public teaser may also report a paywalled post.
+		 */
 		post: operations['reportPost'];
 		delete?: never;
 		options?: never;
@@ -954,7 +1128,12 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Report a visible comment on a published post readable by the caller. */
+		/**
+		 * Report a comment
+		 * @description Report a visible comment on a published post readable by the caller.
+		 *
+		 *     A locked parent, a hidden comment or an unavailable parent returns 404.
+		 */
 		post: operations['reportComment'];
 		delete?: never;
 		options?: never;
@@ -971,7 +1150,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Report a visible public creator profile for the account identified by its nickname. */
+		/**
+		 * Report an author
+		 * @description Report a visible public creator profile for the account identified by its nickname.
+		 */
 		post: operations['reportAuthor'];
 		delete?: never;
 		options?: never;
@@ -986,7 +1168,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Administrator queue ordered by creation time and ID, oldest first. Returns up to 24 reports. */
+		/**
+		 * List moderation reports
+		 * @description Administrator queue ordered by creation time and ID, oldest first. Returns up to 24 reports.
+		 */
 		get: operations['adminReports'];
 		put?: never;
 		post?: never;
@@ -1003,7 +1188,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Administrator-only report snapshot, current target data, related reports and audit. The current target may have been deleted. */
+		/**
+		 * Get a moderation report
+		 * @description Administrator-only report snapshot, current target data, related reports and audit. The current target may have been deleted.
+		 */
 		get: operations['adminReport'];
 		put?: never;
 		post?: never;
@@ -1022,7 +1210,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Close the selected open report as resolved. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged. */
+		/**
+		 * Resolve a report
+		 * @description Close the selected open report as resolved. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged.
+		 */
 		post: operations['adminResolveReport'];
 		delete?: never;
 		options?: never;
@@ -1039,7 +1230,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Close the selected open report as dismissed. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged. */
+		/**
+		 * Dismiss a report
+		 * @description Close the selected open report as dismissed. With closeAllForTarget, close every open report about the same target. Content visibility is unchanged.
+		 */
 		post: operations['adminDismissReport'];
 		delete?: never;
 		options?: never;
@@ -1054,7 +1248,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Administrator-only current post data, including moderation state, related reports and audit. */
+		/**
+		 * Inspect a post as an administrator
+		 * @description Administrator-only current post data, including moderation state, related reports and audit.
+		 */
 		get: operations['adminPost'];
 		put?: never;
 		post?: never;
@@ -1073,7 +1270,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Explicitly hide the post. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically. */
+		/**
+		 * Hide a post
+		 * @description Explicitly hide the post. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically.
+		 */
 		post: operations['adminHidePost'];
 		delete?: never;
 		options?: never;
@@ -1090,7 +1290,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically. */
+		/**
+		 * Restore a hidden post
+		 * @description Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically.
+		 */
 		post: operations['adminRestorePost'];
 		delete?: never;
 		options?: never;
@@ -1105,7 +1308,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Administrator-only current comment data, including moderation state, related reports and audit. */
+		/**
+		 * Inspect a comment as an administrator
+		 * @description Administrator-only current comment data, including moderation state, related reports and audit.
+		 */
 		get: operations['adminComment'];
 		put?: never;
 		post?: never;
@@ -1124,7 +1330,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Explicitly hide the comment. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically. */
+		/**
+		 * Hide a comment
+		 * @description Explicitly hide the comment. Publishing status is unchanged. A supplied reportId must be an open report about this target and is resolved atomically.
+		 */
 		post: operations['adminHideComment'];
 		delete?: never;
 		options?: never;
@@ -1141,7 +1350,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically. */
+		/**
+		 * Restore a hidden comment
+		 * @description Clear the explicit hide. Parent, publication, account and subscription visibility rules still apply. A supplied reportId must be an open report about this target and is resolved atomically.
+		 */
 		post: operations['adminRestoreComment'];
 		delete?: never;
 		options?: never;
@@ -1156,7 +1368,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Administrator-only current account data, including moderation state, related reports and audit. */
+		/**
+		 * Inspect an account as an administrator
+		 * @description Administrator-only current account data, including moderation state, related reports and audit.
+		 */
 		get: operations['adminAccount'];
 		put?: never;
 		post?: never;
@@ -1175,7 +1390,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Block the account, revoke sessions and stop renewals in both billing roles. Unsent payments are canceled and in-flight payments may require review. A supplied reportId must be an open report about this target and is resolved atomically. */
+		/**
+		 * Block an account
+		 * @description Block the account, revoke sessions and stop renewals in both billing roles. Unsent payments are canceled and in-flight payments may require review. A supplied reportId must be an open report about this target and is resolved atomically.
+		 */
 		post: operations['adminBlockAccount'];
 		delete?: never;
 		options?: never;
@@ -1192,7 +1410,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** @description Unblock the account and lift derived content hiding. Sessions and automatic renewals stay revoked or stopped. A supplied reportId must be an open report about this target and is resolved atomically. */
+		/**
+		 * Unblock an account
+		 * @description Unblock the account and lift derived content hiding. Sessions and automatic renewals stay revoked or stopped. A supplied reportId must be an open report about this target and is resolved atomically.
+		 */
 		post: operations['adminUnblockAccount'];
 		delete?: never;
 		options?: never;
@@ -1207,7 +1428,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Read the current profile image from private storage, including for blocked authors. */
+		/**
+		 * Get a profile image as an administrator
+		 * @description Read the current profile image from private storage, including for blocked authors.
+		 */
 		get: operations['adminAccountImage'];
 		put?: never;
 		post?: never;
@@ -1224,7 +1448,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** @description Administrator-only append-only audit, ordered newest first by creation time and ID. Returns up to 24 entries. */
+		/**
+		 * List moderation audit entries
+		 * @description Administrator-only append-only audit, ordered newest first by creation time and ID. Returns up to 24 entries.
+		 */
 		get: operations['adminModerationAudit'];
 		put?: never;
 		post?: never;
@@ -1244,8 +1471,8 @@ export interface components {
 			commentCount: number;
 		};
 		Comment: {
-			id: string;
-			postId: string;
+			id: components['schemas']['EntityID'];
+			postId: components['schemas']['EntityID'];
 			nickname: string;
 			body: string;
 			/** Format: date-time */
@@ -1255,6 +1482,8 @@ export interface components {
 		FeedPost: components['schemas']['PostSummary'] & {
 			authorName: string;
 			canRead: boolean;
+			/** @description Current name of the minimum tier, including archived tiers. Null on a public post. Older responses may omit this field. */
+			minimumTierName?: string | null;
 		};
 		AnalyticsDay: {
 			/** Format: date */
@@ -1263,7 +1492,7 @@ export interface components {
 			amountKopecks: number;
 		};
 		AnalyticsTier: {
-			id: string;
+			id: components['schemas']['EntityID'];
 			name: string;
 			archived: boolean;
 			activeSubscriptions: number;
@@ -1277,7 +1506,10 @@ export interface components {
 			timezone: 'UTC';
 			/** @constant */
 			currency: 'RUB';
-			/** @constant */
+			/**
+			 * @description Analytics currently cover test-store payments only.
+			 * @constant
+			 */
 			test: true;
 			paymentCount: number;
 			amountKopecks: number;
@@ -1288,8 +1520,8 @@ export interface components {
 			asOf: string;
 		};
 		BillingTierInput: {
-			tierId: string;
-			priceKopecks: number;
+			tierId: components['schemas']['EntityIDInput'];
+			priceKopecks: components['schemas']['ChargeAmount'];
 		};
 		/** @description Author and tier data available only to the payer. A blocked author's data remains visible here while their public profile returns 404. */
 		PaymentParty: {
@@ -1298,80 +1530,88 @@ export interface components {
 			/** @description Current author display name. The value is 'Удалённый автор' after account deletion. */
 			displayName: string;
 			/** @description ID of the tier charged by this payment, including archived tiers. Null after author account deletion. Tiers referenced by payments are retained. */
-			tierId: string | null;
+			tierId: components['schemas']['NullableEntityID'];
 			/** @description Current name of the tier charged by this payment, including renames and archived tiers. The value is 'Удалённый уровень' after author account deletion. */
 			tierName: string;
 		};
-		Payment: components['schemas']['PaymentParty'] & {
-			id: string;
-			agreementId: string;
-			/** @enum {string} */
-			status: 'queued' | 'pending' | 'succeeded' | 'canceled' | 'review';
-			amountKopecks: number;
+		Payment: components['schemas']['PaymentHistory'] & {
+			/** @description An approved HTTPS redirect for a pending manual payment. The empty string indicates no available link, including queued, terminal, renewal and moderation-held attempts. */
 			confirmationUrl: string;
-			renewal: boolean;
-			/** @constant */
-			test: true;
-			/** Format: date-time */
-			createdAt: string;
-			/** Format: date-time */
-			periodStart: string | null;
-			/** Format: date-time */
-			periodEnd: string | null;
-			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal. */
-			failureCode: string;
 		};
 		PaymentHistory: components['schemas']['PaymentParty'] & {
-			id: string;
-			agreementId: string;
+			id: components['schemas']['PaymentID'];
+			agreementId: components['schemas']['EntityID'];
 			/** @enum {string} */
 			status: 'queued' | 'pending' | 'succeeded' | 'canceled' | 'review';
-			amountKopecks: number;
+			/** @description Immutable amount of this payment attempt. */
+			amountKopecks: components['schemas']['ChargeAmount'];
 			renewal: boolean;
-			/** @constant */
+			/**
+			 * @description The current integration accepts only verified test-store payments.
+			 * @constant
+			 */
 			test: true;
 			/** Format: date-time */
 			createdAt: string;
-			/** Format: date-time */
+			/**
+			 * Format: date-time
+			 * @description Null unless this payment granted a paid period.
+			 */
 			periodStart: string | null;
-			/** Format: date-time */
+			/**
+			 * Format: date-time
+			 * @description Null unless this payment granted a paid period.
+			 */
 			periodEnd: string | null;
-			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal. */
+			/** @description Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable while verification is retried. Terminal failure or review codes include payment_canceled, provider_rejected, renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked, author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured. */
 			failureCode: string;
 		};
 		Subscription: {
-			id: string;
-			authorId: string;
+			id: components['schemas']['EntityID'];
+			authorId: components['schemas']['EntityID'];
+			/** @description Current author nickname, or deleted after author account deletion. */
 			nickname: string;
+			/** @description Current author display name, or Удалённый автор after account deletion. */
 			displayName: string;
-			tierId: string;
+			/** @description Current agreement tier ID. Retained with the agreement after author account deletion. */
+			tierId: components['schemas']['EntityID'];
+			/** @description Current tier name, or Удалённый уровень after author account deletion. */
 			tierName: string;
-			priceKopecks: number;
+			/** @description Frozen amount for this agreement’s current tier, independent of later catalog price changes. */
+			priceKopecks: components['schemas']['ChargeAmount'];
+			/** @description Renewal setting recorded in the agreement. A newly queued checkout can record consent before a method has been saved. */
 			autoRenew: boolean;
-			/** Format: date-time */
+			/**
+			 * Format: date-time
+			 * @description End of the last paid period. Null until a payment completes. The historical timestamp can remain when access is revoked.
+			 */
 			paidUntil: string | null;
-			nextTierId: string | null;
-			nextPriceKopecks: number | null;
+			/** @description Null if no tier change is scheduled. */
+			nextTierId: components['schemas']['NullableEntityID'];
+			/** @description Confirmed future renewal amount. Null if no tier change is scheduled. */
+			nextPriceKopecks: components['schemas']['ChargeAmount'] | null;
+			/** @description Current name of the scheduled tier. The empty string means no change is scheduled. */
 			nextTierName: string;
 			stoppedReason: components['schemas']['SubscriptionStoppedReason'];
-			/** @description Whether the paid grant is currently usable. A blocked author temporarily makes it unusable without shortening paidUntil. */
+			/** @description Whether the paid grant is currently usable. A blocked author temporarily makes it unusable without shortening paidUntil. Deleted authors have no active grants. */
 			active: boolean;
 		};
 		PostInput: {
+			/** @description 1–200 Unicode code points after trimming whitespace. NUL is rejected. */
 			title: string;
-			/** @description Explicit public plain text */
+			/** @description Explicit public plain text, independent of the private body. */
 			teaser: string;
 			/** @description CommonMark without arbitrary HTML or dangerous link schemes */
 			bodyMarkdown: string;
-			/** @description Null for public posts */
-			minimumTierId: string | null;
+			/** @description Null for a public post. An archived tier can be kept on an existing post. */
+			minimumTierId: components['schemas']['NullableEntityIDInput'];
 		};
 		PostSummary: {
-			id: string;
+			id: components['schemas']['EntityID'];
 			authorNickname: string;
 			title: string;
 			teaser: string;
-			minimumTierId: string | null;
+			minimumTierId: components['schemas']['NullableEntityID'];
 			/** Format: date-time */
 			publishedAt: string | null;
 		};
@@ -1389,29 +1629,31 @@ export interface components {
 			moderation?: components['schemas']['PostModeration'];
 			/** @description Only present with access */
 			bodyMarkdown?: string;
-			/** @description Safe server-rendered Markdown */
+			/** @description Safe server-rendered Markdown, present only with access. */
 			bodyHtml?: string;
 			/** @description Only present with access */
 			media?: components['schemas']['PostFile'][];
 		};
 		PostFile: {
-			id: string;
+			id: components['schemas']['EntityID'];
 			/** @enum {string} */
 			kind: 'image' | 'audio' | 'video' | 'attachment';
 			filename: string;
 			contentType: string;
 			sizeBytes: number;
-			/** @description Same-origin API route */
+			/** @description Same-origin API route, with authorization on every request. */
 			url: string;
 			thumbnailUrl: string | null;
 		};
 		ProfileInput: {
-			nickname: string;
+			nickname: components['schemas']['Nickname'];
+			/** @description 1–80 Unicode code points after trimming whitespace. NUL is rejected. */
 			displayName: string;
+			/** @description 0–5000 Unicode code points after trimming whitespace. NUL is rejected. */
 			description: string;
 		};
 		Profile: {
-			id: string;
+			id: components['schemas']['EntityID'];
 			nickname: string;
 			displayName: string;
 			description: string;
@@ -1420,28 +1662,32 @@ export interface components {
 		};
 		ImageMetadata: {
 			url: string;
-			contentType: string;
+			/** @enum {string} */
+			contentType: 'image/png' | 'image/jpeg';
 			sizeBytes: number;
 			width: number;
 			height: number;
 		};
 		TierInput: {
+			/** @description 1–80 Unicode code points after trimming whitespace. NUL is rejected. */
 			name: string;
+			/** @description 0–5000 Unicode code points after trimming whitespace. NUL is rejected. */
 			description: string;
-			/** @description Price in kopecks, RUB */
-			priceKopecks: number;
+			priceKopecks: components['schemas']['TierPrice'];
 		};
 		Tier: {
-			id: string;
+			id: components['schemas']['EntityID'];
 			name: string;
 			description: string;
-			priceKopecks: number;
+			priceKopecks: components['schemas']['TierPrice'];
 			position: number;
+			/** @description Whether the tier’s position is locked by use. Shared with the author studio response. */
 			used: boolean;
+			/** @description Always false in the public author response. */
 			archived: boolean;
 		};
 		User: {
-			id: string;
+			id: components['schemas']['EntityID'];
 			/** Format: email */
 			email: string;
 			nickname: components['schemas']['Nickname'];
@@ -1455,7 +1701,7 @@ export interface components {
 		};
 		/**
 		 * Format: uuid
-		 * @description Random public identifier, independent of the session cookie and its hash.
+		 * @description Random public identifier, independent of the session cookie and its hash. Pass the lowercase ID as returned by the server.
 		 */
 		SessionID: string;
 		Session: {
@@ -1475,11 +1721,7 @@ export interface components {
 			newPassword: components['schemas']['Password'];
 		};
 		RequestEmailChangeInput: {
-			/**
-			 * Format: email
-			 * @description Trimmed and lowercased using registration rules, with at most 254 UTF-8 bytes after normalization.
-			 */
-			newEmail: string;
+			newEmail: components['schemas']['EmailAddressInput'];
 			currentPassword: components['schemas']['CurrentPassword'];
 		};
 		DeleteAccountInput: {
@@ -1487,27 +1729,23 @@ export interface components {
 			nickname: components['schemas']['Nickname'];
 		};
 		Email: {
-			/** Format: email */
-			email: string;
+			email: components['schemas']['EmailAddressInput'];
 		};
 		/** @description At least 12 Unicode characters, at most 256 UTF-8 bytes; no trimming or normalization. */
 		Password: string;
-		/** @description Unique case-insensitive profile URL identifier. ASCII letters, digits, underscore and hyphen only; dots/spaces/Unicode rejected. Stored and returned in lowercase. */
+		/** @description Unique case-insensitive profile URL identifier. ASCII letters, digits, underscore and hyphen only; dots/spaces/Unicode rejected. Stored and returned in lowercase. The nickname deleted is reserved for new registrations and profile renames. Existing owners can keep it. */
 		Nickname: string;
 		Token: {
-			token: string;
+			token: components['schemas']['ActionToken'];
 		};
 		Register: {
 			nickname: components['schemas']['Nickname'];
-			/** Format: email */
-			email: string;
+			email: components['schemas']['EmailAddressInput'];
 			password: components['schemas']['Password'];
 		};
 		Message: {
 			message: string;
 		};
-		ModerationID: string;
-		NullableModerationID: string | null;
 		/**
 		 * Format: date-time
 		 * @description UTC timestamp
@@ -1532,19 +1770,19 @@ export interface components {
 		ReportStatus: 'open' | 'resolved' | 'dismissed';
 		ReportInput: {
 			reason: components['schemas']['ReportReason'];
-			/** @description Plain text. For other the comment must be non-empty after trimming whitespace. */
-			comment?: string;
+			/** @description Plain text. For other the comment must be non-empty after trimming whitespace. Null is treated as empty. */
+			comment?: string | null;
 		};
-		/** @description Internal plain-text justification, validated after trimming whitespace. Include no email addresses, credentials, tokens or private content. */
+		/** @description Internal plain-text justification of 10–1000 Unicode code points after trimming. NUL is rejected. Omit credentials, tokens, email addresses and private content. */
 		ModerationReason: string;
 		CloseReportInput: {
 			reason: components['schemas']['ModerationReason'];
 			/** @default false */
-			closeAllForTarget: boolean;
+			closeAllForTarget: boolean | null;
 		};
 		ModerationActionInput: {
 			reason: components['schemas']['ModerationReason'];
-			reportId?: components['schemas']['NullableModerationID'];
+			reportId?: components['schemas']['NullableEntityIDInput'];
 		};
 		CloseReportResult: {
 			closedCount: number;
@@ -1557,7 +1795,7 @@ export interface components {
 			hidden: true;
 		};
 		/**
-		 * @description Empty when there is no recorded stop reason. Moderation reasons persist after unblocking. author_deleted and account_deleted record closure of the author or subscriber account.
+		 * @description The empty string means no recorded stop reason. A cancellation or archival persists if an authorized in-flight renewal settles later. Moderation reasons persist after unblocking. author_deleted and account_deleted record closure of the author or subscriber account.
 		 * @enum {string}
 		 */
 		SubscriptionStoppedReason:
@@ -1571,20 +1809,20 @@ export interface components {
 			| 'author_deleted'
 			| 'account_deleted';
 		AdminReporter: {
-			id: components['schemas']['ModerationID'];
-			/** @description Null if the reporting account no longer exists. */
+			id: components['schemas']['EntityID'];
+			/** @description Nickname retained for the reporting account, including a tombstoned account if its nickname is still stored. */
 			nickname: string | null;
 		};
 		AdminReport: {
-			id: components['schemas']['ModerationID'];
+			id: components['schemas']['EntityID'];
 			targetType: components['schemas']['ModerationTargetType'];
-			targetId: components['schemas']['ModerationID'];
+			targetId: components['schemas']['EntityID'];
 			reporter: components['schemas']['AdminReporter'];
 			reason: components['schemas']['ReportReason'];
 			/** @description Untrusted plain text. May be empty. */
 			comment: string;
 			status: components['schemas']['ReportStatus'];
-			closedBy: components['schemas']['NullableModerationID'];
+			closedBy: components['schemas']['NullableEntityID'];
 			closedAt: components['schemas']['NullableModerationTimestamp'];
 			closeReason: string | null;
 			createdAt: components['schemas']['ModerationTimestamp'];
@@ -1607,12 +1845,12 @@ export interface components {
 		};
 		AdminTargetCard: {
 			type: components['schemas']['ModerationTargetType'];
-			id: components['schemas']['ModerationID'];
-			ownerId: components['schemas']['NullableModerationID'];
+			id: components['schemas']['EntityID'];
+			ownerId: components['schemas']['NullableEntityID'];
 			nickname: string | null;
-			/** @description Live post title */
+			/** @description Live post title, plain-text comment excerpt, or creator name. Null if no current label is available. */
 			label: string | null;
-			postId: components['schemas']['NullableModerationID'];
+			postId: components['schemas']['NullableEntityID'];
 			state: components['schemas']['ModerationTargetState'];
 		};
 		AdminReportQueueItem: components['schemas']['AdminReport'] & {
@@ -1632,14 +1870,14 @@ export interface components {
 			| 'account_blocked'
 			| 'account_unblocked';
 		AdminAuditEntry: {
-			id: components['schemas']['ModerationID'];
-			actorId: components['schemas']['ModerationID'];
+			id: components['schemas']['EntityID'];
+			actorId: components['schemas']['EntityID'];
 			action: components['schemas']['ModerationAuditAction'];
 			targetType: components['schemas']['ModerationTargetType'];
-			targetId: components['schemas']['ModerationID'];
-			reportId: components['schemas']['NullableModerationID'];
+			targetId: components['schemas']['EntityID'];
+			reportId: components['schemas']['NullableEntityID'];
 			reason: components['schemas']['ModerationReason'];
-			/** @description Identifiers or counters only. */
+			/** @description Reserved numeric audit metadata. The API writes an empty object. Entity identifiers are returned in the dedicated string fields, where their 64-bit values retain precision. */
 			details: {
 				[key: string]: number;
 			};
@@ -1651,11 +1889,11 @@ export interface components {
 		};
 		AdminContentModeration: {
 			hiddenAt: components['schemas']['NullableModerationTimestamp'];
-			hiddenBy: components['schemas']['NullableModerationID'];
+			hiddenBy: components['schemas']['NullableEntityID'];
 			hiddenReason: string | null;
 		};
 		AdminPostData: components['schemas']['PostListItem'] & {
-			authorId: components['schemas']['ModerationID'];
+			authorId: components['schemas']['EntityID'];
 			/** @description Raw Markdown including paywalled or draft text. */
 			bodyMarkdown: string;
 			media: components['schemas']['PostFile'][];
@@ -1664,9 +1902,9 @@ export interface components {
 			moderation: components['schemas']['AdminContentModeration'];
 		};
 		AdminCommentData: {
-			id: components['schemas']['ModerationID'];
-			postId: components['schemas']['ModerationID'];
-			userId: components['schemas']['ModerationID'];
+			id: components['schemas']['EntityID'];
+			postId: components['schemas']['EntityID'];
+			userId: components['schemas']['EntityID'];
 			nickname: string;
 			/** @description Untrusted plain text. */
 			body: string;
@@ -1674,7 +1912,7 @@ export interface components {
 			moderation: components['schemas']['AdminContentModeration'];
 		};
 		AdminAccountData: {
-			id: components['schemas']['ModerationID'];
+			id: components['schemas']['EntityID'];
 			nickname: string;
 			displayName: string | null;
 			description: string | null;
@@ -1682,8 +1920,9 @@ export interface components {
 			isAdmin: boolean;
 			createdAt: components['schemas']['ModerationTimestamp'];
 			blockedAt: components['schemas']['NullableModerationTimestamp'];
-			blockedBy: components['schemas']['NullableModerationID'];
+			blockedBy: components['schemas']['NullableEntityID'];
 			blockReason: string | null;
+			/** @description Present images only. Omitted keys indicate missing images. */
 			images: {
 				avatar?: components['schemas']['ImageMetadata'];
 				cover?: components['schemas']['ImageMetadata'];
@@ -1707,6 +1946,7 @@ export interface components {
 		};
 		AdminReportDetail: components['schemas']['AdminTargetHistory'] & {
 			report: components['schemas']['AdminReportWithEvidence'];
+			/** @description Current object for target.type, or null if the target was removed. The evidence snapshot and audit entries remain available. */
 			live:
 				| components['schemas']['AdminPostData']
 				| components['schemas']['AdminCommentData']
@@ -1717,39 +1957,64 @@ export interface components {
 			error: {
 				/**
 				 * @description Machine-readable error code. Operations document the codes applicable to their responses.
-				 * @example current_password_invalid
-				 * @example password_unchanged
-				 * @example email_unchanged
-				 * @example email_taken
-				 * @example email_change_not_pending
-				 * @example confirmation_mismatch
-				 * @example pending_payments
-				 * @example admin_cannot_delete
+				 * @example validation
+				 * @example unauthorized
+				 * @example credentials
+				 * @example csrf
+				 * @example forbidden
+				 * @example not_found
+				 * @example invalid_token
+				 * @example rate_limit
 				 * @example account_changed
-				 * @example tier_order_locked
+				 * @example nickname_exists
+				 * @example tier_limit
+				 * @example content_type
 				 * @example price_changed
-				 * @example invalid_price
-				 * @example account_blocked
-				 * @example already_hidden
-				 * @example already_blocked
-				 * @example not_hidden
-				 * @example not_blocked
-				 * @example reason_required
-				 * @example cannot_block_admin
-				 * @example report_self
+				 * @example tier_unavailable
+				 * @example payments_disabled
+				 * @example post_access_required
+				 * @example subscription_required
+				 * @example current_password_invalid
+				 * @example pending_payments
 				 * @example report_closed
-				 * @example report_target_mismatch
+				 * @example internal
+				 * @example unavailable
 				 */
 				code: string;
 				message: string;
 			};
 		};
+		/** @description Canonical positive signed 64-bit database ID serialized as a decimal string. */
+		EntityID: string;
+		/** @description Positive decimal integer up to 9223372036854775807. Canonical IDs from responses are preferred. Leading zeros and a leading plus are accepted. Percent-encode a plus in query parameters. */
+		EntityIDInput: string;
+		NullableEntityID: components['schemas']['EntityID'] | null;
+		NullableEntityIDInput: components['schemas']['EntityIDInput'] | null;
+		/** @description Opaque local payment ID. Newly issued IDs contain 43 URL-safe characters. Pass the returned ID unchanged and percent-encoded as a single path segment. */
+		PaymentID: string;
+		/** @description A single email address. The server trims surrounding whitespace and lowercases it before validation. The normalized address may contain at most 254 UTF-8 bytes. */
+		EmailAddressInput: string;
+		/** @description Unpadded base64url encoding of 32 bytes. */
+		ActionToken: string;
+		/** @description Amount in RUB kopecks accepted by the payment provider. */
+		ChargeAmount: number;
+		/** @description Price in RUB kopecks. Tiers priced below 100 can be listed. Checkout and scheduled tier changes cannot charge for them or grant free access. */
+		TierPrice: number;
+		CheckoutInput: {
+			tierId: components['schemas']['EntityIDInput'];
+			priceKopecks: components['schemas']['ChargeAmount'];
+			/** @description Explicit consent to automatic renewal. */
+			autoRenew: boolean;
+		};
+		/** @description Opaque feed position. Pass the returned nextCursor unchanged in the next request. */
+		FeedCursor: string;
 	};
 	responses: {
 		/** @description Account operation accepted or completed, as indicated by the status code. */
 		AccountMessage: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1760,6 +2025,7 @@ export interface components {
 		AccountUnauthorized: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1770,6 +2036,7 @@ export interface components {
 		AccountCSRF: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1780,8 +2047,8 @@ export interface components {
 		AccountRateLimited: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
-				/** @description Seconds until the oldest current-password failure leaves the window, or 900 for the existing request quotas. */
-				'Retry-After'?: number;
+				'Retry-After': components['headers']['RetryAfter'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1792,6 +2059,7 @@ export interface components {
 		ReportAccepted: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1802,6 +2070,7 @@ export interface components {
 		AdminImage: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1813,6 +2082,7 @@ export interface components {
 		ModerationUnauthorized: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1828,6 +2098,7 @@ export interface components {
 		ModerationForbidden: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1843,6 +2114,7 @@ export interface components {
 		ReportForbidden: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1858,6 +2130,7 @@ export interface components {
 		ModerationNotFound: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1873,6 +2146,7 @@ export interface components {
 		ModerationContentType: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1888,6 +2162,7 @@ export interface components {
 		ModerationValidation: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1903,6 +2178,7 @@ export interface components {
 		ReportValidation: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1918,6 +2194,7 @@ export interface components {
 		ModerationFilter: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1933,8 +2210,8 @@ export interface components {
 		ModerationLimited: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
-				/** @description Seconds until retry. The shared IP limiter returns 900. */
-				'Retry-After'?: number;
+				'Retry-After': components['headers']['RetryAfter'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1950,6 +2227,7 @@ export interface components {
 		ReportClosed: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1965,6 +2243,7 @@ export interface components {
 		HideConflict: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1980,6 +2259,7 @@ export interface components {
 		RestoreConflict: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -1995,6 +2275,7 @@ export interface components {
 		BlockConflict: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2011,6 +2292,7 @@ export interface components {
 		UnblockConflict: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2026,6 +2308,7 @@ export interface components {
 		LoginForbidden: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2037,10 +2320,11 @@ export interface components {
 				};
 			};
 		};
-		/** @description The tier is unavailable, including when its author is blocked. */
+		/** @description The tier is missing or archived, or its author is unavailable. */
 		CheckoutTierUnavailable: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2055,6 +2339,8 @@ export interface components {
 		/** @description The expected Studio account did not match the authenticated session. */
 		AccountChanged: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2066,9 +2352,11 @@ export interface components {
 				};
 			};
 		};
-		/** @description Test shop only; authoritative server verification */
+		/** @description Local, server-verified status of a test payment and its payer-visible author and tier. */
 		Payment: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2080,6 +2368,8 @@ export interface components {
 		/** @description Post with server-enforced content access */
 		Post: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2091,6 +2381,8 @@ export interface components {
 		/** @description Up to 24 summaries, newest ID first */
 		Posts: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2103,6 +2395,8 @@ export interface components {
 		/** @description Up to 24 summaries with publication progress for the signed-in author */
 		OwnPosts: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2114,15 +2408,14 @@ export interface components {
 				};
 			};
 		};
-		/** @description Authorized original or thumbnail, no-store */
+		/** @description Full original or PNG thumbnail. */
 		MediaBytes: {
 			headers: {
-				'Accept-Ranges'?: string;
-				'Content-Range'?: string;
+				'Accept-Ranges'?: 'bytes';
 				'Content-Length'?: number;
 				'Content-Disposition'?: string;
-				'Cache-Control'?: 'no-store';
-				Vary?: 'Cookie';
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2132,11 +2425,13 @@ export interface components {
 		/** @description Session owner and saved profile */
 		Profile: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
 				'application/json': {
-					ownerId: string;
+					ownerId: components['schemas']['EntityID'];
 					profile: components['schemas']['Profile'];
 				};
 			};
@@ -2144,6 +2439,8 @@ export interface components {
 		/** @description Saved tier */
 		Tier: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2155,6 +2452,8 @@ export interface components {
 		/** @description Own tiers including archive, highest first */
 		Tiers: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2163,9 +2462,11 @@ export interface components {
 				};
 			};
 		};
-		/** @description Success; password recovery and resend return the same response for existing and missing accounts */
+		/** @description Localized result message. */
 		Message: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2175,6 +2476,8 @@ export interface components {
 		/** @description Service ready */
 		Status: {
 			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
@@ -2184,29 +2487,361 @@ export interface components {
 				};
 			};
 		};
-		/** @description API error. Examples include invalid or expired tokens (400), credentials (401), CSRF or forbidden requests (403), not_found or email_change_not_pending (404), conflicts such as email_exists, email_taken, nickname_exists, pending_payments, admin_cannot_delete, tier_order_locked or price_changed (409), unsupported content type (415), validation, current_password_invalid, password_unchanged, email_unchanged, confirmation_mismatch or invalid_price (422), rate limits (429), internal errors (500), and temporary unavailability (503). */
+		/** @description API error. Operation responses document specific status codes and the associated error codes. The client should accept additional machine-readable codes. */
 		Error: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
 				[name: string]: unknown;
 			};
 			content: {
 				'application/json': components['schemas']['Error'];
 			};
 		};
+		/** @description Operation completed and the current session cookie was expired. */
+		SignedOut: {
+			headers: {
+				'Set-Cookie': components['headers']['ClearSessionCookie'];
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Message'];
+			};
+		};
+		/** @description Session revoked. Includes Set-Cookie when the current session was revoked. */
+		SessionRevoked: {
+			headers: {
+				'Set-Cookie': components['headers']['ClearSessionCookie'];
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Message'];
+			};
+		};
+		/** @description One or more requested byte ranges. */
+		MediaPartial: {
+			headers: {
+				'Accept-Ranges'?: 'bytes';
+				'Content-Length'?: number;
+				'Content-Disposition'?: string;
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				/** @description Selected range and total length for a single range. Multiple ranges carry Content-Range in each part. */
+				'Content-Range'?: string;
+				[name: string]: unknown;
+			};
+			content: {
+				'multipart/byteranges': string;
+				'*/*': string;
+			};
+		};
+		/** @description Authorized representation metadata. */
+		MediaHeaders: {
+			headers: {
+				'Accept-Ranges'?: 'bytes';
+				'Content-Length'?: number;
+				'Content-Disposition'?: string;
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content?: never;
+		};
+		/** @description The authorized representation exists and matched If-None-Match. */
+		MediaNotModified: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content?: never;
+		};
+		/** @description The parent is visible but its paid content requires a subscription. */
+		MediaForbidden: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'subscription_required';
+					};
+				};
+			};
+		};
+		/** @description If-Match did not match an authorized representation. */
+		MediaPrecondition: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'precondition_failed';
+					};
+				};
+			};
+		};
+		/** @description The byte range was malformed or did not overlap the file. */
+		MediaRangeError: {
+			headers: {
+				/** @description For a nonoverlapping range, bytes *\/ followed by the total length. */
+				'Content-Range'?: string;
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'invalid_range';
+					};
+				};
+			};
+		};
+		/** @description File storage is not configured or the operation is temporarily unavailable. */
+		StorageUnavailable: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'storage_unavailable' | 'unavailable';
+					};
+				};
+			};
+		};
+		/** @description The published post exists but the session lacks read access. */
+		PostAccessRequired: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'post_access_required';
+					};
+				};
+			};
+		};
+		/** @description CSRF failed or the session lacks access to the published post. */
+		PostWriteForbidden: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'csrf' | 'post_access_required';
+					};
+				};
+			};
+		};
+		/** @description An active, verified, unblocked session is required. */
+		Unauthorized: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'unauthorized';
+					};
+				};
+			};
+		};
+		/** @description The exact Origin or matching CSRF cookie and header are missing or invalid. */
+		CSRFRejected: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'csrf';
+					};
+				};
+			};
+		};
+		/** @description CSRF failed or the session owner became unavailable during the write. */
+		CreatorForbidden: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'csrf' | 'forbidden';
+					};
+				};
+			};
+		};
+		/** @description Save the creator profile before using this operation. */
+		ProfileRequired: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'profile_required';
+					};
+				};
+			};
+		};
+		/** @description The operation requires application/json. */
+		BadContentType: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'content_type';
+					};
+				};
+			};
+		};
+		/** @description The body, query parameters or other input fields failed validation. */
+		InvalidRequest: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'validation';
+					};
+				};
+			};
+		};
+		/** @description Token is malformed, expired, consumed or no longer eligible. */
+		InvalidToken: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'invalid_token';
+					};
+				};
+			};
+		};
+		/** @description The operation’s request quota was exceeded. */
+		RateLimited: {
+			headers: {
+				'Retry-After': components['headers']['RetryAfter'];
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'rate_limit';
+					};
+				};
+			};
+		};
+		/** @description Incorrect email or password. */
+		LoginCredentials: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'credentials';
+					};
+				};
+			};
+		};
+		/** @description The tier was removed from public listings. */
+		TierRetired: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': {
+					message: string;
+					/** @description True if the tier was archived and retained. False if it was physically deleted. */
+					archived: boolean;
+				};
+			};
+		};
 	};
 	parameters: {
-		ReportID: components['schemas']['ModerationID'];
-		UserID: components['schemas']['ModerationID'];
-		CommentID: components['schemas']['ModerationID'];
-		AdminCommentID: components['schemas']['ModerationID'];
-		AuthorNickname: string;
+		ReportID: components['schemas']['EntityIDInput'];
+		UserID: components['schemas']['EntityIDInput'];
+		CommentID: components['schemas']['EntityIDInput'];
+		AdminCommentID: components['schemas']['EntityIDInput'];
+		/** @description Case-insensitive public author nickname. Responses use lowercase. */
+		AuthorNickname: components['schemas']['Nickname'];
 		ProfileImageKind: 'avatar' | 'cover';
 		/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
-		ExpectedUserId: string;
-		PostID: string;
-		MediaID: string;
-		PostOffset: number;
+		ExpectedUserId: components['schemas']['EntityID'];
+		PostID: components['schemas']['EntityIDInput'];
+		MediaID: components['schemas']['EntityIDInput'];
+		TierID: components['schemas']['EntityIDInput'];
+		AgreementID: components['schemas']['EntityIDInput'];
+		PaymentID: components['schemas']['PaymentID'];
+		/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+		Offset: number;
+		/** @description Exactly one value matching the configured application origin, including scheme and port. */
+		Origin: string;
+		/** @description An asterisk matches an existing authorized representation. An explicit entity tag fails with 412 because the API does not emit ETags. */
+		IfMatch: string;
+		/** @description An asterisk returns 304 for an existing authorized representation. Explicit entity tags do not match. */
+		IfNoneMatch: string;
 	};
 	requestBodies: {
 		Post: {
@@ -2218,6 +2853,16 @@ export interface components {
 	headers: {
 		/** @description Private response */
 		NoStore: 'no-store';
+		/** @description Includes Cookie. Intermediaries may add other request header names to this list. */
+		VaryCookie: string;
+		/** @description Seconds until a retry is allowed. */
+		RetryAfter: number;
+		/** @description Sets the 30-day session cookie with HttpOnly, SameSite=Strict and Path=/. The __Host- variant also uses Secure. */
+		SessionCookie: string;
+		/** @description Expires the session cookie for the current deployment. Revoking a different session omits this header. */
+		ClearSessionCookie: string;
+		/** @description Sets or refreshes the one-hour CSRF cookie with HttpOnly, SameSite=Strict and Path=/. The __Host- variant also uses Secure. */
+		CSRFSetCookie: string;
 	};
 	pathItems: never;
 }
@@ -2233,6 +2878,22 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Status'];
+			/** @description Database is unavailable. */
+			503: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'unavailable';
+						};
+					};
+				};
+			};
 			default: components['responses']['Error'];
 		};
 	};
@@ -2248,11 +2909,14 @@ export interface operations {
 			/** @description CSRF token and HttpOnly cookie */
 			200: {
 				headers: {
+					'Set-Cookie': components['headers']['CSRFSetCookie'];
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': {
-						token: string;
+						token: components['schemas']['ActionToken'];
 					};
 				};
 			};
@@ -2272,6 +2936,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2286,7 +2951,10 @@ export interface operations {
 	deleteAccount: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2296,23 +2964,26 @@ export interface operations {
 			};
 		};
 		responses: {
-			200: components['responses']['AccountMessage'];
+			200: components['responses']['SignedOut'];
 			401: components['responses']['AccountUnauthorized'];
 			403: components['responses']['AccountCSRF'];
 			/** @description pending_payments or admin_cannot_delete. */
 			409: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': components['schemas']['Error'];
 				};
 			};
+			415: components['responses']['BadContentType'];
 			/** @description current_password_invalid, confirmation_mismatch or validation. */
 			422: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2326,7 +2997,10 @@ export interface operations {
 	changePassword: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2339,10 +3013,12 @@ export interface operations {
 			200: components['responses']['AccountMessage'];
 			401: components['responses']['AccountUnauthorized'];
 			403: components['responses']['AccountCSRF'];
+			415: components['responses']['BadContentType'];
 			/** @description current_password_invalid, password_unchanged or validation. */
 			422: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2366,6 +3042,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2381,7 +3058,10 @@ export interface operations {
 	revokeSession: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['schemas']['SessionID'];
 			};
@@ -2389,13 +3069,14 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			200: components['responses']['AccountMessage'];
+			200: components['responses']['SessionRevoked'];
 			401: components['responses']['AccountUnauthorized'];
 			403: components['responses']['AccountCSRF'];
 			/** @description not_found for an unknown, expired, revoked or other account's session. */
 			404: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2409,7 +3090,10 @@ export interface operations {
 	revokeOtherSessions: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2419,6 +3103,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2436,7 +3121,10 @@ export interface operations {
 	requestEmailChange: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2449,10 +3137,12 @@ export interface operations {
 			202: components['responses']['AccountMessage'];
 			401: components['responses']['AccountUnauthorized'];
 			403: components['responses']['AccountCSRF'];
+			415: components['responses']['BadContentType'];
 			/** @description current_password_invalid, email_unchanged or validation. */
 			422: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2466,7 +3156,10 @@ export interface operations {
 	confirmEmailChange: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2481,6 +3174,7 @@ export interface operations {
 			400: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2492,16 +3186,19 @@ export interface operations {
 			409: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': components['schemas']['Error'];
 				};
 			};
+			415: components['responses']['BadContentType'];
 			/** @description validation for a malformed JSON body. */
 			422: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2515,7 +3212,10 @@ export interface operations {
 	cancelEmailChange: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2528,6 +3228,7 @@ export interface operations {
 			404: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2549,14 +3250,32 @@ export interface operations {
 		responses: {
 			200: components['responses']['Status'];
 			401: components['responses']['Error'];
-			403: components['responses']['Error'];
+			/** @description Administrator rights are required. */
+			403: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'forbidden';
+						};
+					};
+				};
+			};
 			default: components['responses']['Error'];
 		};
 	};
 	register: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2567,23 +3286,59 @@ export interface operations {
 		};
 		responses: {
 			202: components['responses']['Message'];
-			409: components['responses']['Error'];
+			403: components['responses']['CSRFRejected'];
+			/** @description Nickname already in use or reserved. */
+			409: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'nickname_exists';
+						};
+					};
+				};
+			};
+			415: components['responses']['BadContentType'];
+			/** @description Invalid registration fields or nickname. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'invalid_nickname';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	login: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
 				'application/json': {
-					/** Format: email */
-					email: string;
-					password: string;
+					email: components['schemas']['EmailAddressInput'];
+					password: components['schemas']['CurrentPassword'];
 				};
 			};
 		};
@@ -2591,6 +3346,9 @@ export interface operations {
 			/** @description Session cookie and user */
 			200: {
 				headers: {
+					'Set-Cookie': components['headers']['SessionCookie'];
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2599,28 +3357,39 @@ export interface operations {
 					};
 				};
 			};
-			401: components['responses']['Error'];
+			401: components['responses']['LoginCredentials'];
 			403: components['responses']['LoginForbidden'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	logout: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			200: components['responses']['Message'];
+			200: components['responses']['SignedOut'];
+			403: components['responses']['CSRFRejected'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	verifyEmail: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2633,6 +3402,9 @@ export interface operations {
 			/** @description Email verified and session created atomically; sets HttpOnly session cookie */
 			200: {
 				headers: {
+					'Set-Cookie': components['headers']['SessionCookie'];
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2641,14 +3413,36 @@ export interface operations {
 					};
 				};
 			};
-			403: components['responses']['LoginForbidden'];
+			400: components['responses']['InvalidToken'];
+			/** @description Origin or CSRF was invalid, or a valid verification token belongs to a blocked account. */
+			403: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'csrf' | 'account_blocked';
+						};
+					};
+				};
+			};
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	previewVerification: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2661,6 +3455,8 @@ export interface operations {
 			/** @description Email address to display before confirmation */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2670,13 +3466,21 @@ export interface operations {
 					};
 				};
 			};
+			400: components['responses']['InvalidToken'];
+			403: components['responses']['CSRFRejected'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	resendVerification: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2687,46 +3491,80 @@ export interface operations {
 		};
 		responses: {
 			202: components['responses']['Message'];
+			403: components['responses']['CSRFRejected'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	changeUnverifiedEmail: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
 				'application/json': {
-					/** Format: email */
-					email: string;
-					/** Format: email */
-					newEmail: string;
-					password: string;
+					email: components['schemas']['EmailAddressInput'];
+					newEmail: components['schemas']['EmailAddressInput'];
+					password: components['schemas']['CurrentPassword'];
 				};
 			};
 		};
 		responses: {
 			202: components['responses']['Message'];
-			401: components['responses']['Error'];
-			/** @description email_exists or email_already_verified */
-			409: {
+			/** @description Incorrect credentials or a blocked account. */
+			401: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Error'];
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'credentials';
+						};
+					};
 				};
 			};
+			403: components['responses']['CSRFRejected'];
+			/** @description The current account is already verified. Use the signed-in email change flow. */
+			409: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'email_already_verified';
+						};
+					};
+				};
+			};
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	forgotPassword: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
@@ -2737,27 +3575,53 @@ export interface operations {
 		};
 		responses: {
 			202: components['responses']['Message'];
+			403: components['responses']['CSRFRejected'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	resetPassword: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
 				'application/json': {
-					token: string;
+					token: components['schemas']['ActionToken'];
 					password: components['schemas']['Password'];
 				};
 			};
 		};
 		responses: {
 			200: components['responses']['Message'];
-			422: components['responses']['Error'];
+			400: components['responses']['InvalidToken'];
+			403: components['responses']['CSRFRejected'];
+			415: components['responses']['BadContentType'];
+			/** @description Invalid request or the new password is unchanged. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'password_unchanged';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2776,15 +3640,18 @@ export interface operations {
 			/** @description Session owner and own profile, which is null until first save */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': {
-						ownerId: string;
+						ownerId: components['schemas']['EntityID'];
 						profile: components['schemas']['Profile'] | null;
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
 			412: components['responses']['AccountChanged'];
 			default: components['responses']['Error'];
 		};
@@ -2792,9 +3659,11 @@ export interface operations {
 	saveProfile: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path?: never;
 			cookie?: never;
@@ -2806,19 +3675,42 @@ export interface operations {
 		};
 		responses: {
 			200: components['responses']['Profile'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			/** @description Nickname is taken or reserved. */
+			409: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'nickname_exists';
+						};
+					};
+				};
+			};
 			412: components['responses']['AccountChanged'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	uploadProfileImage: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
-				kind: 'avatar' | 'cover';
+				kind: components['parameters']['ProfileImageKind'];
 			};
 			cookie?: never;
 		};
@@ -2831,26 +3723,55 @@ export interface operations {
 		};
 		responses: {
 			200: components['responses']['Profile'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			/** @description Invalid image format, dimensions, content type or size. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'invalid_image';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
+			503: components['responses']['StorageUnavailable'];
 			default: components['responses']['Error'];
 		};
 	};
 	removeProfileImage: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
-				kind: 'avatar' | 'cover';
+				kind: components['parameters']['ProfileImageKind'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Profile'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2858,7 +3779,8 @@ export interface operations {
 		parameters: {
 			query?: {
 				q?: string;
-				offset?: number;
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
 			};
 			header?: never;
 			path?: never;
@@ -2869,6 +3791,8 @@ export interface operations {
 			/** @description Up to 24 public authors; literal case-insensitive search across nickname, name and description */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2878,6 +3802,7 @@ export interface operations {
 					};
 				};
 			};
+			422: components['responses']['InvalidRequest'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2886,7 +3811,8 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				nickname: string;
+				/** @description Case-insensitive public author nickname. Responses use lowercase. */
+				nickname: components['parameters']['AuthorNickname'];
 			};
 			cookie?: never;
 		};
@@ -2895,6 +3821,8 @@ export interface operations {
 			/** @description Public profile and active tiers ordered highest first; no email or storage keys */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2913,8 +3841,9 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				nickname: string;
-				kind: 'avatar' | 'cover';
+				/** @description Case-insensitive public author nickname. Responses use lowercase. */
+				nickname: components['parameters']['AuthorNickname'];
+				kind: components['parameters']['ProfileImageKind'];
 			};
 			cookie?: never;
 		};
@@ -2923,6 +3852,8 @@ export interface operations {
 			/** @description Validated image streamed from private storage */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -2931,6 +3862,7 @@ export interface operations {
 				};
 			};
 			404: components['responses']['ModerationNotFound'];
+			503: components['responses']['StorageUnavailable'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -2947,6 +3879,7 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Tiers'];
+			401: components['responses']['Unauthorized'];
 			412: components['responses']['AccountChanged'];
 			default: components['responses']['Error'];
 		};
@@ -2954,9 +3887,11 @@ export interface operations {
 	createTier: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path?: never;
 			cookie?: never;
@@ -2968,19 +3903,42 @@ export interface operations {
 		};
 		responses: {
 			201: components['responses']['Tier'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			415: components['responses']['BadContentType'];
+			/** @description Invalid fields or the author already has 50 active tiers. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'tier_limit';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	updateTier: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
-				id: string;
+				id: components['parameters']['TierID'];
 			};
 			cookie?: never;
 		};
@@ -2991,54 +3949,77 @@ export interface operations {
 		};
 		responses: {
 			200: components['responses']['Tier'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	deleteTier: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
-				id: string;
+				id: components['parameters']['TierID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			200: components['responses']['Message'];
+			200: components['responses']['TierRetired'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	archiveTier: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
-				id: string;
+				id: components['parameters']['TierID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			200: components['responses']['Message'];
+			200: components['responses']['TierRetired'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	reorderTiers: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path?: never;
 			cookie?: never;
@@ -3046,15 +4027,19 @@ export interface operations {
 		requestBody: {
 			content: {
 				'application/json': {
-					ids: string[];
+					ids: components['schemas']['EntityID'][];
 				};
 			};
 		};
 		responses: {
 			200: components['responses']['Tiers'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
 			/** @description tier_order_locked if a used tier would change position, or profile_required if the creator profile is missing. */
 			409: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3067,13 +4052,17 @@ export interface operations {
 				};
 			};
 			412: components['responses']['AccountChanged'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	ownPosts: {
 		parameters: {
 			query?: {
-				offset?: components['parameters']['PostOffset'];
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
 				status?: 'draft' | 'published';
 			};
 			header?: {
@@ -3086,16 +4075,20 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['OwnPosts'];
+			401: components['responses']['Unauthorized'];
 			412: components['responses']['AccountChanged'];
+			422: components['responses']['InvalidRequest'];
 			default: components['responses']['Error'];
 		};
 	};
 	createPost: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path?: never;
 			cookie?: never;
@@ -3103,7 +4096,28 @@ export interface operations {
 		requestBody: components['requestBodies']['Post'];
 		responses: {
 			201: components['responses']['Post'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			415: components['responses']['BadContentType'];
+			/** @description Invalid post input or the chosen minimum tier is unavailable. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'invalid_tier';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -3122,6 +4136,8 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Post'];
+			401: components['responses']['Unauthorized'];
+			404: components['responses']['ModerationNotFound'];
 			412: components['responses']['AccountChanged'];
 			default: components['responses']['Error'];
 		};
@@ -3129,9 +4145,11 @@ export interface operations {
 	updatePost: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
 				id: components['parameters']['PostID'];
@@ -3141,16 +4159,40 @@ export interface operations {
 		requestBody: components['requestBodies']['Post'];
 		responses: {
 			200: components['responses']['Post'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			415: components['responses']['BadContentType'];
+			/** @description Invalid post input or the chosen minimum tier is unavailable. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'invalid_tier';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	deletePost: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
 				id: components['parameters']['PostID'];
@@ -3160,16 +4202,23 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Message'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	publishPost: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
 				id: components['parameters']['PostID'];
@@ -3179,16 +4228,23 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Post'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	unpublishPost: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
 				id: components['parameters']['PostID'];
@@ -3198,7 +4254,12 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Post'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -3206,11 +4267,14 @@ export interface operations {
 		parameters: {
 			query: {
 				kind: 'image' | 'audio' | 'video' | 'attachment';
+				/** @description 1–200 Unicode code points after trimming. Slashes, backslashes and control characters are forbidden. */
 				filename: string;
 			};
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
 				id: components['parameters']['PostID'];
@@ -3226,6 +4290,8 @@ export interface operations {
 			/** @description Ready file attached to the post */
 			201: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3234,17 +4300,56 @@ export interface operations {
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
-			413: components['responses']['Error'];
+			/** @description The file exceeds the 100 MiB upload limit. */
+			413: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'file_too_large';
+						};
+					};
+				};
+			};
+			/** @description Invalid file, filename or kind. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'invalid_file' | 'validation';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
+			503: components['responses']['StorageUnavailable'];
 			default: components['responses']['Error'];
 		};
 	};
 	detachPostMedia: {
 		parameters: {
 			query?: never;
-			header?: {
+			header: {
 				/** @description Optional canonical decimal ID of the account whose Studio editor initiated the request. Repeated or nonmatching values fail the precondition. */
 				'X-Expected-User-ID'?: components['parameters']['ExpectedUserId'];
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
 			};
 			path: {
 				id: components['parameters']['PostID'];
@@ -3255,18 +4360,25 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Message'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CreatorForbidden'];
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	authorPosts: {
 		parameters: {
 			query?: {
-				offset?: components['parameters']['PostOffset'];
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
 			};
 			header?: never;
 			path: {
-				nickname: string;
+				/** @description Case-insensitive public author nickname. Responses use lowercase. */
+				nickname: components['parameters']['AuthorNickname'];
 			};
 			cookie?: never;
 		};
@@ -3297,8 +4409,13 @@ export interface operations {
 		parameters: {
 			query?: never;
 			header?: {
-				/** @description HTTP byte ranges */
+				/** @description An asterisk matches an existing authorized representation. An explicit entity tag fails with 412 because the API does not emit ETags. */
+				'If-Match'?: components['parameters']['IfMatch'];
+				/** @description An asterisk returns 304 for an existing authorized representation. Explicit entity tags do not match. */
+				'If-None-Match'?: components['parameters']['IfNoneMatch'];
+				/** @description HTTP byte ranges for GET, including open-ended, suffix and multiple ranges. Unknown units are ignored. */
 				Range?: string;
+				/** @description The API emits neither ETag nor Last-Modified. A GET with If-Range therefore returns the full representation when preconditions succeed. */
 				'If-Range'?: string;
 			};
 			path: {
@@ -3310,11 +4427,13 @@ export interface operations {
 		requestBody?: never;
 		responses: {
 			200: components['responses']['MediaBytes'];
-			206: components['responses']['MediaBytes'];
-			403: components['responses']['Error'];
+			206: components['responses']['MediaPartial'];
+			304: components['responses']['MediaNotModified'];
+			403: components['responses']['MediaForbidden'];
 			404: components['responses']['ModerationNotFound'];
-			412: components['responses']['Error'];
-			416: components['responses']['Error'];
+			412: components['responses']['MediaPrecondition'];
+			416: components['responses']['MediaRangeError'];
+			503: components['responses']['StorageUnavailable'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -3322,9 +4441,10 @@ export interface operations {
 		parameters: {
 			query?: never;
 			header?: {
-				/** @description HTTP byte ranges */
-				Range?: string;
-				'If-Range'?: string;
+				/** @description An asterisk matches an existing authorized representation. An explicit entity tag fails with 412 because the API does not emit ETags. */
+				'If-Match'?: components['parameters']['IfMatch'];
+				/** @description An asterisk returns 304 for an existing authorized representation. Explicit entity tags do not match. */
+				'If-None-Match'?: components['parameters']['IfNoneMatch'];
 			};
 			path: {
 				mediaID: components['parameters']['MediaID'];
@@ -3334,38 +4454,95 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			200: components['responses']['MediaBytes'];
-			206: components['responses']['MediaBytes'];
-			403: components['responses']['Error'];
-			404: components['responses']['ModerationNotFound'];
-			412: components['responses']['Error'];
-			416: components['responses']['Error'];
-			default: components['responses']['Error'];
+			200: components['responses']['MediaHeaders'];
+			304: components['responses']['MediaNotModified'];
+			/** @description The visible parent requires a subscription for paid content. */
+			403: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description The file, variant or parent is unavailable to the caller. */
+			404: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If-Match did not match. */
+			412: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description File storage or the operation is temporarily unavailable. */
+			503: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Other error status. */
+			default: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
 		};
 	};
 	checkout: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path?: never;
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
-				'application/json': {
-					tierId: string;
-					priceKopecks: number;
-					/** @description Explicit consent; false by default in UI */
-					autoRenew: boolean;
-				};
+				'application/json': components['schemas']['CheckoutInput'];
 			};
 		};
 		responses: {
 			202: components['responses']['Payment'];
+			401: components['responses']['Unauthorized'];
+			/** @description CSRF failed or the subscriber became unavailable during checkout. */
+			403: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'csrf' | 'forbidden';
+						};
+					};
+				};
+			};
 			404: components['responses']['CheckoutTierUnavailable'];
 			/** @description price_changed if the tier price differs from the confirmed price, checkout_terms_conflict if an open payment is an automatic renewal or has different confirmed terms, own_subscription for the subscriber's own tier, subscription_active if the subscription is already paid, or payment_in_progress for an attempt held for moderation. */
 			409: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3382,9 +4559,12 @@ export interface operations {
 					};
 				};
 			};
+			415: components['responses']['BadContentType'];
 			/** @description invalid_price if the confirmed price matches the tier price but is below 100 kopecks, or validation if the request is invalid. */
 			422: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3392,6 +4572,23 @@ export interface operations {
 						error?: {
 							/** @enum {string} */
 							code?: 'invalid_price' | 'validation';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
+			/** @description Payments are disabled, or the API is temporarily unavailable. */
+			503: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'payments_disabled' | 'unavailable';
 						};
 					};
 				};
@@ -3404,20 +4601,23 @@ export interface operations {
 			query?: never;
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['PaymentID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Payment'];
+			401: components['responses']['Unauthorized'];
+			404: components['responses']['ModerationNotFound'];
 			default: components['responses']['Error'];
 		};
 	};
 	payments: {
 		parameters: {
 			query?: {
-				offset?: number;
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
 			};
 			header?: never;
 			path?: never;
@@ -3425,9 +4625,11 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Test shop only; authoritative server verification */
+			/** @description Up to 24 payment attempts and a flag indicating whether another page is available. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3437,13 +4639,16 @@ export interface operations {
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			422: components['responses']['InvalidRequest'];
 			default: components['responses']['Error'];
 		};
 	};
 	subscriptions: {
 		parameters: {
 			query?: {
-				offset?: number;
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
 			};
 			header?: never;
 			path?: never;
@@ -3451,9 +4656,11 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Test shop only; authoritative server verification */
+			/** @description Up to 24 billing agreements, the next-page flag and the payment configuration flag. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3464,30 +4671,42 @@ export interface operations {
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			422: components['responses']['InvalidRequest'];
 			default: components['responses']['Error'];
 		};
 	};
 	cancelSubscription: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
-				id: string;
+				id: components['parameters']['AgreementID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
 			200: components['responses']['Message'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
+			404: components['responses']['ModerationNotFound'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	changeSubscriptionTier: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
-				id: string;
+				id: components['parameters']['AgreementID'];
 			};
 			cookie?: never;
 		};
@@ -3498,6 +4717,58 @@ export interface operations {
 		};
 		responses: {
 			200: components['responses']['Message'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
+			/** @description The agreement is unavailable to this subscriber or the target tier is unavailable. */
+			404: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'not_found' | 'tier_unavailable';
+						};
+					};
+				};
+			};
+			/** @description The agreement is inactive, a payment is unresolved, or the confirmed price is stale. */
+			409: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'subscription_inactive' | 'payment_in_progress' | 'price_changed';
+						};
+					};
+				};
+			};
+			415: components['responses']['BadContentType'];
+			/** @description Invalid JSON or fields. A matching tier price below 100 kopecks cannot be charged. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'invalid_price';
+						};
+					};
+				};
+			};
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
@@ -3521,14 +4792,72 @@ export interface operations {
 			};
 		};
 		responses: {
-			200: components['responses']['Message'];
+			/** @description Notification acknowledged after verification, or ignored as an unsupported event or unmatched payment. */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Message'];
+				};
+			};
+			/** @description Origin or Cookie header is present. */
+			403: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'forbidden';
+						};
+					};
+				};
+			};
+			/** @description Invalid notification envelope. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'validation';
+						};
+					};
+				};
+			};
+			/** @description Server could not verify or apply the provider notification. */
+			503: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'provider_unavailable';
+						};
+					};
+				};
+			};
 			default: components['responses']['Error'];
 		};
 	};
 	feed: {
 		parameters: {
 			query?: {
-				cursor?: string;
+				cursor?: components['schemas']['FeedCursor'];
 			};
 			header?: never;
 			path?: never;
@@ -3536,25 +4865,32 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Server-authorized response, private no-store */
+			/** @description Feed page and opaque position for the next page. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': {
 						posts: components['schemas']['FeedPost'][];
-						nextCursor: string | null;
+						/** @description Null on the last page. */
+						nextCursor: components['schemas']['FeedCursor'] | null;
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			422: components['responses']['InvalidRequest'];
 			default: components['responses']['Error'];
 		};
 	};
 	analytics: {
 		parameters: {
 			query?: {
+				/** @description Inclusive start in YYYY-MM-DD. Defaults to UTC today minus 29 days. */
 				from?: string;
+				/** @description Inclusive end in YYYY-MM-DD. Defaults to UTC today. */
 				to?: string;
 			};
 			header?: {
@@ -3566,63 +4902,95 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Server-authorized response, private no-store */
+			/** @description Daily test payment totals and a current active subscription snapshot. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': components['schemas']['Analytics'];
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			409: components['responses']['ProfileRequired'];
 			412: components['responses']['AccountChanged'];
+			/** @description Malformed date or an invalid inclusive range. */
+			422: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @enum {string} */
+							code?: 'validation' | 'invalid_period';
+						};
+					};
+				};
+			};
 			default: components['responses']['Error'];
 		};
 	};
 	discussion: {
 		parameters: {
 			query?: {
-				before?: string;
+				/** @description Exclusive comment ID. Pass the previous nextCursor, or omit to start from the newest comment. */
+				before?: components['schemas']['EntityIDInput'];
 			};
 			header?: never;
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Server-authorized response, private no-store */
+			/** @description Interaction counts and current comment page. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': {
 						summary: components['schemas']['InteractionSummary'];
 						comments: components['schemas']['Comment'][];
-						nextCursor: string | null;
+						/** @description Last returned comment ID if another page is available, otherwise null. */
+						nextCursor: components['schemas']['NullableEntityID'];
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['PostAccessRequired'];
 			404: components['responses']['ModerationNotFound'];
+			422: components['responses']['InvalidRequest'];
 			default: components['responses']['Error'];
 		};
 	};
 	likePost: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Server-authorized response, private no-store */
+			/** @description Interaction counts after the update. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3631,24 +4999,32 @@ export interface operations {
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['PostWriteForbidden'];
 			404: components['responses']['ModerationNotFound'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	unlikePost: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Server-authorized response, private no-store */
+			/** @description Interaction counts after the update. */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3657,30 +5033,39 @@ export interface operations {
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['PostWriteForbidden'];
 			404: components['responses']['ModerationNotFound'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	createComment: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
-				id: string;
+				id: components['parameters']['PostID'];
 			};
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
 				'application/json': {
+					/** @description 1–2000 Unicode code points after trimming whitespace. NUL is rejected. */
 					body: string;
 				};
 			};
 		};
 		responses: {
-			/** @description Server-authorized response, private no-store */
+			/** @description Created comment and updated interaction counts. */
 			201: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3690,17 +5075,41 @@ export interface operations {
 					};
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['PostWriteForbidden'];
 			404: components['responses']['ModerationNotFound'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			/** @description Comment quota of 20 per account over 15 minutes or the shared IP write quota was exceeded. */
+			429: {
+				headers: {
+					'Retry-After': components['headers']['RetryAfter'];
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Error'] & {
+						error?: {
+							/** @constant */
+							code?: 'rate_limit';
+						};
+					};
+				};
+			};
 			default: components['responses']['Error'];
 		};
 	};
 	deleteComment: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
-				id: string;
-				commentID: string;
+				id: components['parameters']['PostID'];
+				commentID: components['parameters']['CommentID'];
 			};
 			cookie?: never;
 		};
@@ -3709,20 +5118,28 @@ export interface operations {
 			/** @description Server-authorized response, private no-store */
 			200: {
 				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': components['schemas']['Message'];
 				};
 			};
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
 			404: components['responses']['ModerationNotFound'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};
 	reportPost: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['PostID'];
 			};
@@ -3747,7 +5164,10 @@ export interface operations {
 	reportComment: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['PostID'];
 				commentID: components['parameters']['CommentID'];
@@ -3773,8 +5193,12 @@ export interface operations {
 	reportAuthor: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
+				/** @description Case-insensitive public author nickname. Responses use lowercase. */
 				nickname: components['parameters']['AuthorNickname'];
 			};
 			cookie?: never;
@@ -3798,7 +5222,8 @@ export interface operations {
 	adminReports: {
 		parameters: {
 			query?: {
-				offset?: components['parameters']['PostOffset'];
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
 				status?: 'open' | 'resolved' | 'dismissed';
 				targetType?: components['schemas']['ModerationTargetType'];
 			};
@@ -3812,6 +5237,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3839,6 +5265,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3854,7 +5281,10 @@ export interface operations {
 	adminResolveReport: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['ReportID'];
 			};
@@ -3870,6 +5300,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3889,7 +5320,10 @@ export interface operations {
 	adminDismissReport: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['ReportID'];
 			};
@@ -3905,6 +5339,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3936,6 +5371,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -3951,7 +5387,10 @@ export interface operations {
 	adminHidePost: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['PostID'];
 			};
@@ -3977,7 +5416,10 @@ export interface operations {
 	adminRestorePost: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['PostID'];
 			};
@@ -4015,6 +5457,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -4030,7 +5473,10 @@ export interface operations {
 	adminHideComment: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['AdminCommentID'];
 			};
@@ -4056,7 +5502,10 @@ export interface operations {
 	adminRestoreComment: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				id: components['parameters']['AdminCommentID'];
 			};
@@ -4094,6 +5543,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {
@@ -4109,7 +5559,10 @@ export interface operations {
 	adminBlockAccount: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				userId: components['parameters']['UserID'];
 			};
@@ -4135,7 +5588,10 @@ export interface operations {
 	adminUnblockAccount: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
 			path: {
 				userId: components['parameters']['UserID'];
 			};
@@ -4174,17 +5630,19 @@ export interface operations {
 			401: components['responses']['ModerationUnauthorized'];
 			403: components['responses']['ModerationForbidden'];
 			404: components['responses']['ModerationNotFound'];
+			503: components['responses']['StorageUnavailable'];
 			default: components['responses']['Error'];
 		};
 	};
 	adminModerationAudit: {
 		parameters: {
 			query?: {
-				offset?: components['parameters']['PostOffset'];
-				actorId?: components['schemas']['ModerationID'];
+				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
+				offset?: components['parameters']['Offset'];
+				actorId?: components['schemas']['EntityIDInput'];
 				action?: components['schemas']['ModerationAuditAction'];
 				targetType?: components['schemas']['ModerationTargetType'];
-				targetId?: components['schemas']['ModerationID'];
+				targetId?: components['schemas']['EntityIDInput'];
 				/** @description Inclusive RFC 3339 UTC timestamp */
 				from?: string;
 				/** @description Exclusive RFC 3339 UTC timestamp */
@@ -4200,6 +5658,7 @@ export interface operations {
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
 					[name: string]: unknown;
 				};
 				content: {

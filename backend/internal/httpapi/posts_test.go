@@ -171,10 +171,13 @@ func mediaRequest(t *testing.T, h *harness, method, path, byteRange string, stat
 	if byteRange != "" {
 		req.Header.Set("Range", byteRange)
 	}
-	if status == 403 || status == 404 {
+	if status == 304 || status == 403 || status == 404 {
 		req.Header.Set("If-None-Match", "*")
 	} else {
 		req.Header.Set("If-None-Match", `"old-etag"`)
+	}
+	if status == 412 {
+		req.Header.Set("If-Match", `"old-etag"`)
 	}
 	req.Header.Set("If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
 	resp, err := h.client.Do(req)
@@ -452,6 +455,20 @@ func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 			if !strings.Contains(string(failure), `"code":"invalid_range"`) || !strings.HasPrefix(hdr.Get("Content-Type"), "application/json") {
 				t.Fatal("unstable range error", string(failure))
 			}
+			if hdr.Get("Content-Range") != fmt.Sprintf("bytes */%d", len(sample.data)) || hdr.Get("Content-Disposition") != "" {
+				t.Fatal("incorrect range error headers", hdr)
+			}
+			full, _ := mediaRequest(t, h, "GET", sample.file.URL, "items=0-1", 200)
+			if !bytes.Equal(full, sample.data) {
+				t.Fatal("unknown range unit changed the representation")
+			}
+			for _, status := range []int{200, 304, 412} {
+				body, hdr := mediaRequest(t, h, "HEAD", sample.file.URL, "bytes=999999-", status)
+				if len(body) != 0 || hdr.Get("Content-Range") != "" {
+					t.Fatal("HEAD served a range or response body")
+				}
+			}
+			mediaRequest(t, h, "GET", sample.file.URL, "bytes=0-1", 304)
 			mediaRequest(t, h, "HEAD", sample.file.URL, "", 200)
 		}
 	}

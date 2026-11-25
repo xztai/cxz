@@ -284,6 +284,17 @@ func (q *Queries) MailTokenActive(ctx context.Context, arg MailTokenActiveParams
 	return exists, err
 }
 
+const nicknameExists = `-- name: NicknameExists :one
+SELECT EXISTS(SELECT 1 FROM users WHERE nickname = $1)
+`
+
+func (q *Queries) NicknameExists(ctx context.Context, nickname string) (bool, error) {
+	row := q.db.QueryRow(ctx, nicknameExists, nickname)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const putActionToken = `-- name: PutActionToken :exec
 INSERT INTO action_tokens (token_hash, user_id, purpose, expires_at)
 VALUES ($1, $2, $3, $4)

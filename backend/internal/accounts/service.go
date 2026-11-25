@@ -110,6 +110,9 @@ func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, passw
 	if !validNickname {
 		return problem("invalid_nickname", "Никнейм должен содержать от 3 до 30 символов: латинские буквы, цифры, _ и -. Без точек и пробелов.")
 	}
+	if nickname == auth.DeletedAuthorNickname {
+		return problem("nickname_exists", "Этот никнейм уже занят. Выберите другой.")
+	}
 	if !valid || !auth.ValidPassword(password) {
 		return invalid()
 	}
@@ -126,12 +129,20 @@ func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, passw
 	}
 	defer rollback(tx)
 	q := s.q.WithTx(tx)
+	// Nickname availability is public. Return the same conflict regardless of email availability.
+	taken, err := q.NicknameExists(ctx, nickname)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return problem("nickname_exists", "Этот никнейм уже занят. Выберите другой.")
+	}
 	u, err := q.CreateUser(ctx, store.CreateUserParams{Email: email, Nickname: nickname, PasswordHash: hash})
 	if err != nil {
 		if pgerr, ok := errors.AsType[*pgconn.PgError](err); ok && pgerr.Code == "23505" {
 			switch pgerr.ConstraintName {
 			case "users_email_key":
-				return problem("email_exists", "Этот email уже зарегистрирован. Войдите в аккаунт.")
+				return nil
 			case "users_nickname_key":
 				return problem("nickname_exists", "Этот никнейм уже занят. Выберите другой.")
 			}
@@ -266,7 +277,7 @@ func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmai
 	u, err = q.UpdateUnverifiedEmail(ctx, store.UpdateUnverifiedEmailParams{ID: u.ID, Email: newEmail})
 	if err != nil {
 		if pgerr, ok := errors.AsType[*pgconn.PgError](err); ok && pgerr.Code == "23505" && pgerr.ConstraintName == "users_email_key" {
-			return problem("email_exists", "Этот email уже зарегистрирован. Укажите другой адрес.")
+			return nil
 		}
 		return err
 	}

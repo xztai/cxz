@@ -145,10 +145,11 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 }
 
 const listFeed = `-- name: ListFeed :many
-SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,p.published_at,u.nickname,cp.display_name,
+SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,t.name AS minimum_tier_name,p.published_at,u.nickname,cp.display_name,
  post_readable(p,$1::bigint)::boolean AS can_read
 FROM posts p JOIN users u ON u.id=p.author_id JOIN creator_profiles cp ON cp.user_id=p.author_id
 JOIN subscriptions sub ON sub.author_id=p.author_id AND sub.subscriber_id=$1
+LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
 WHERE p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id)
  AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
  AND ($2::bigint=0 OR (p.published_at,p.id)<($3::timestamptz,$2))
@@ -162,15 +163,16 @@ type ListFeedParams struct {
 }
 
 type ListFeedRow struct {
-	ID            int64
-	AuthorID      int64
-	Title         string
-	Teaser        string
-	MinimumTierID pgtype.Int8
-	PublishedAt   pgtype.Timestamptz
-	Nickname      string
-	DisplayName   string
-	CanRead       bool
+	ID              int64
+	AuthorID        int64
+	Title           string
+	Teaser          string
+	MinimumTierID   pgtype.Int8
+	MinimumTierName pgtype.Text
+	PublishedAt     pgtype.Timestamptz
+	Nickname        string
+	DisplayName     string
+	CanRead         bool
 }
 
 func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedRow, error) {
@@ -188,6 +190,7 @@ func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedR
 			&i.Title,
 			&i.Teaser,
 			&i.MinimumTierID,
+			&i.MinimumTierName,
 			&i.PublishedAt,
 			&i.Nickname,
 			&i.DisplayName,

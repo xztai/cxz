@@ -105,7 +105,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := r.PathValue("id")
-	if len(id) != 36 {
+	if len(id) != 36 || strings.ContainsRune(id, 0) {
 		return missing()
 	}
 	current, err := s.accounts.RevokeSession(r.Context(), u.ID, auth.Digest(s.oldSession(r)), id)

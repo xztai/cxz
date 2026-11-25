@@ -141,7 +141,9 @@ func TestIntegrationCreatorsAndTiers(t *testing.T) {
 	if _, err := h.pool.Exec(t.Context(), "UPDATE subscription_tiers SET used_at=NULL WHERE id=$1", mustID(t, low.ID)); err == nil {
 		t.Fatal("database erased usage")
 	}
-	h.expect("DELETE", "/me/tiers/"+low.ID, "", 200)
+	if body := h.expect("DELETE", "/me/tiers/"+low.ID, "", 200); !strings.Contains(body, `"archived":true`) {
+		t.Fatal("response did not report archival")
+	}
 	var archived bool
 	if err := h.pool.QueryRow(t.Context(), "SELECT archived_at IS NOT NULL FROM subscription_tiers WHERE id=$1", mustID(t, low.ID)).Scan(&archived); err != nil || !archived {
 		t.Fatal("used tier not archived", err)
@@ -151,9 +153,18 @@ func TestIntegrationCreatorsAndTiers(t *testing.T) {
 	if strings.Contains(public, "Читатель+") {
 		t.Fatal("archive is public")
 	}
-	h.expect("DELETE", "/me/tiers/"+high.ID, "", 200)
+	if body := h.expect("DELETE", "/me/tiers/"+high.ID, "", 200); !strings.Contains(body, `"archived":false`) {
+		t.Fatal("response did not report physical deletion")
+	}
+	for _, body := range []string{`null`, `{}`, `{"ids":null}`} {
+		h.expect("PUT", "/me/tiers/order", body, 422)
+	}
+	h.expect("PUT", "/me/tiers/order", `{"ids":[]}`, 200)
 	newTestSession(t, h, "visitor")
 	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Другой","description":""}`, 409)
+	modCode(t, h.expect("PUT", "/me/profile", `{"nickname":"Deleted","displayName":"Другой","description":""}`, 409), "nickname_exists")
+	h.expect("PUT", "/me/profile", `{"nickname":"visitor","displayName":"Другой","description":"\u0000"}`, 422)
+	h.expect("GET", "/authors?q=%00", "", 422)
 	h.expect("PUT", "/me/profile", `{"nickname":"visitor","displayName":"Другой","description":""}`, 200)
 	h.expect("PUT", "/me/tiers/"+low.ID, `{"name":"Взлом","description":"","priceKopecks":0}`, 404)
 	h.expect("POST", "/me/tiers/"+low.ID+"/archive", "", 404)
@@ -228,6 +239,10 @@ func TestIntegrationProfileImages(t *testing.T) {
 		t.Fatal(body)
 	}
 	h.expect("GET", "/authors/painter/images/avatar", "", 200)
+	h.expect("GET", "/authors/PAINTER/images/avatar", "", 200)
+	h.expect("GET", "/authors/PAINTER/posts", "", 200)
+	h.expect("GET", "/authors/pa%00inter/images/avatar", "", 404)
+	h.expect("GET", "/authors/pa%00inter/posts", "", 404)
 	newTestSession(t, h, "intruder")
 	if got := uploadTestProfileImage(t, h, data.Bytes(), "cover", "image/png", true); got != 409 {
 		t.Fatal(got)

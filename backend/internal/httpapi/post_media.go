@@ -204,12 +204,24 @@ func (s *Server) servePostMedia(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": m.Filename}))
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	// ServeContent checks Range/If-Range/HEAD only after authorization. No ETag
-	// or modification date can turn a later unauthorized request into a 304.
+	// ServeContent also applies Range to HEAD and rejects unknown units. Range
+	// is defined for GET only, and unknown units must be ignored.
+	if byteRange := r.Header.Get("Range"); byteRange != "" {
+		unit, spec, ok := strings.Cut(byteRange, "=")
+		if r.Method == http.MethodHead || !ok || !strings.EqualFold(unit, "bytes") {
+			r = r.Clone(r.Context())
+			r.Header.Del("Range")
+		} else if unit != "bytes" {
+			r = r.Clone(r.Context())
+			r.Header.Set("Range", "bytes="+spec)
+		}
+	}
+	// Evaluate conditionals only after authorization.
 	stream := &mediaResponse{ResponseWriter: w}
 	http.ServeContent(stream, r, m.Filename, time.Time{}, reader)
 	if stream.failure != 0 {
 		w.Header().Del("Content-Length")
+		w.Header().Del("Content-Disposition")
 		switch stream.failure {
 		case http.StatusRequestedRangeNotSatisfiable:
 			return problem(416, "invalid_range", "Запрошенный диапазон файла недоступен.")

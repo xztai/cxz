@@ -26,7 +26,7 @@ func ValidPassword(password string) bool {
 func NormalizeEmail(value string) (string, bool) {
 	value = strings.ToLower(strings.TrimSpace(value))
 	address, err := mail.ParseAddress(value)
-	return value, err == nil && address.Address == value && len(value) <= 254 && !strings.ContainsAny(value, "\r\n")
+	return value, err == nil && address.Address == value && len(value) <= 254 && !strings.ContainsAny(value, "\x00\r\n")
 }
 
 func HashPassword(password string) (string, error) {
@@ -73,6 +73,9 @@ func Digest(value string) string {
 }
 
 func ValidToken(value string) bool {
-	decoded, err := base64.RawURLEncoding.DecodeString(value)
+	if len(value) != 43 {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
 	return err == nil && len(decoded) == 32
 }

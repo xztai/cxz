@@ -180,7 +180,7 @@ func TestIntegrationAuthLifecycle(t *testing.T) {
 		t.Fatal("registration persisted unsafe user")
 	}
 	originalToken := h.mailToken("verify")
-	h.expect("POST", "/auth/register", `{"email":"PERSON@example.com","nickname":"another_author","password":"different password 456"}`, 409)
+	h.expect("POST", "/auth/register", `{"email":"PERSON@example.com","nickname":"another_author","password":"different password 456"}`, 202)
 	unchanged, err := h.server.q.UserByEmail(t.Context(), u.Email)
 	if err != nil {
 		t.Fatal(err)
@@ -468,6 +468,13 @@ func TestCookieAndProxyBoundaries(t *testing.T) {
 	r.Header.Set("Origin", s.cfg.Origin)
 	if err := s.checkCSRF(r); err != nil {
 		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"Origin": s.cfg.Origin, "X-CSRF-Token": token, "Cookie": s.csrfCookieName() + "=" + token} {
+		duplicate := r.Clone(t.Context())
+		duplicate.Header.Add(name, value)
+		if s.checkCSRF(duplicate) == nil {
+			t.Fatalf("accepted duplicate %s", name)
+		}
 	}
 	r.Header.Set("X-CSRF-Token", "bad")
 	if s.checkCSRF(r) == nil {

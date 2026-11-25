@@ -792,7 +792,7 @@ const firstProfile: Profile = {
 	description: 'Заметки первой мастерской',
 	avatar: {
 		url: '/artwork/garden.webp',
-		contentType: 'image/webp',
+		contentType: 'image/png',
 		sizeBytes: 100,
 		width: 80,
 		height: 80

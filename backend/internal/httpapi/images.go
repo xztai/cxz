@@ -112,10 +112,11 @@ func (s *Server) removeImage(w http.ResponseWriter, r *http.Request) error {
 }
 func (s *Server) publicImage(w http.ResponseWriter, r *http.Request) error {
 	kind := r.PathValue("kind")
-	if !validKind(kind) {
+	nickname, ok := auth.NormalizeNickname(r.PathValue("nickname"))
+	if !ok || !validKind(kind) {
 		return missing()
 	}
-	img, err := s.q.ProfileImage(r.Context(), store.ProfileImageParams{Nickname: r.PathValue("nickname"), Kind: kind})
+	img, err := s.q.ProfileImage(r.Context(), store.ProfileImageParams{Nickname: nickname, Kind: kind})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return missing()
 	}

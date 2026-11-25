@@ -17,7 +17,7 @@ const profile: Profile = {
 	avatar: null,
 	cover: null
 };
-const avatar = {
+const avatar: NonNullable<Profile['avatar']> = {
 	url: '/avatar.png',
 	contentType: 'image/png',
 	sizeBytes: 312,

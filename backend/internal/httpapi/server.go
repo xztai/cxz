@@ -271,14 +271,15 @@ func respond(w http.ResponseWriter, status int, value any) error {
 	return json.MarshalWrite(w, value)
 }
 func decode[T any](r *http.Request) (T, error) {
-	var value T
+	var zero T
 	if media, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); media != "application/json" {
-		return value, problem(415, "content_type", "Ожидается JSON.")
+		return zero, problem(415, "content_type", "Ожидается JSON.")
 	}
-	if err := json.UnmarshalRead(r.Body, &value, json.RejectUnknownMembers(true)); err != nil {
-		return value, invalid()
+	var value *T
+	if err := json.UnmarshalRead(r.Body, &value, json.RejectUnknownMembers(true)); err != nil || value == nil {
+		return zero, invalid()
 	}
-	return value, nil
+	return *value, nil
 }
 func (s *Server) sessionCookieName() string {
 	if s.cfg.SecureCookies {
@@ -311,10 +312,10 @@ func (s *Server) csrf(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]string{"token": value})
 }
 func (s *Server) checkCSRF(r *http.Request) error {
-	c, err := r.Cookie(s.csrfCookieName())
-	header := r.Header.Get("X-CSRF-Token")
+	cookies := r.CookiesNamed(s.csrfCookieName())
+	header := r.Header.Values("X-CSRF-Token")
 	origin := r.Header.Values("Origin")
-	if len(origin) != 1 || origin[0] != s.cfg.Origin || err != nil || !auth.ValidToken(header) || subtle.ConstantTimeCompare([]byte(c.Value), []byte(header)) != 1 {
+	if len(origin) != 1 || origin[0] != s.cfg.Origin || len(cookies) != 1 || len(header) != 1 || !auth.ValidToken(header[0]) || subtle.ConstantTimeCompare([]byte(cookies[0].Value), []byte(header[0])) != 1 {
 		return problem(403, "csrf", "Не удалось проверить запрос. Обновите страницу и попробуйте снова.")
 	}
 	return nil

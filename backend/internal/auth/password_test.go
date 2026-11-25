@@ -52,4 +52,9 @@ func TestEmailAndTokens(t *testing.T) {
 	if !ValidToken(a) || a == b || len(Digest(a)) != 64 || Digest(a) == a || ValidToken("bad") {
 		t.Fatal("invalid random token")
 	}
+	for _, token := range []string{a + "\n", a + "=", a[:42] + "B", a[:42] + "/"} {
+		if ValidToken(token) {
+			t.Fatal("accepted noncanonical token")
+		}
+	}
 }

@@ -145,7 +145,8 @@ test('seeded moderation on the real API', async ({ browser, baseURL }) => {
 		await readerPage.goto('/subscriptions');
 		await expect(readerPage.getByText('Материалы автора сейчас недоступны')).toBeVisible();
 		await expect(readerPage.getByText(/Оплачено до/)).toBeVisible();
-		await expect(readerPage.getByRole('button', { name: 'Оформить снова' })).toBeDisabled();
+		await expect(readerPage.getByRole('link', { name: /К автору/ })).toHaveCount(0);
+		await expect(readerPage.getByRole('link', { name: /Оформить снова/ })).toHaveCount(0);
 		await readerPage.goto('/authors/seed-anna-shum');
 		await expect(readerPage.getByRole('heading', { name: /Страница не найдена/ })).toBeVisible();
 
@@ -171,12 +172,17 @@ test('seeded moderation on the real API', async ({ browser, baseURL }) => {
 			await expect(admin.getByRole('button', { name: 'Заблокировать', exact: true })).toBeVisible();
 			await seededAccount(blocked, 'seed-anna-shum');
 			await readerPage.goto('/subscriptions');
-			// The isolated seed can run with checkout disabled.
-			await expect(readerPage.getByText('Оформить снова', { exact: true })).toBeVisible();
+			await expect(readerPage.getByRole('link', { name: /К автору/ })).toBeVisible();
+			await expect(readerPage.getByRole('link', { name: /Оформить снова/ })).toHaveCount(0);
 			await expect(readerPage.getByText('Материалы автора сейчас недоступны')).toHaveCount(0);
 			await expect(
 				readerPage.getByText('Автор был заблокирован. Продления остановлены')
 			).toBeVisible();
+			const subscriptions = await readerPage.request.get('/api/v1/me/subscriptions');
+			await expect(subscriptions).toBeOK();
+			expect((await subscriptions.json()).subscriptions).toContainEqual(
+				expect.objectContaining({ nickname: 'seed-anna-shum', active: true, autoRenew: false })
+			);
 		} finally {
 			await admin.goto(accountPath);
 			const block = admin.getByRole('button', { name: 'Заблокировать', exact: true });

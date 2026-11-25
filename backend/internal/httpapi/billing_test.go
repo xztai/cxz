@@ -634,7 +634,8 @@ func TestIntegrationBillingWebhookBeforeCreateResponse(t *testing.T) {
 func TestIntegrationBillingLongWorkerOutageDoesNotBackBill(t *testing.T) {
 	f := billingHarness(t, true)
 	f.paid(t)
-	if _, err := f.h.pool.Exec(t.Context(), "UPDATE billing_agreements SET paid_until=now()-interval '4 months'"); err != nil {
+	const anchor = 31
+	if _, err := f.h.pool.Exec(t.Context(), "UPDATE billing_agreements SET paid_until=now()-interval '4 months',anchor_day=$1", anchor); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.Schedule(t.Context()); err != nil {
@@ -650,6 +651,67 @@ func TestIntegrationBillingLongWorkerOutageDoesNotBackBill(t *testing.T) {
 	if f.provider.count() != 2 {
 		t.Fatal("outage caused multiple charges")
 	}
+	var storedAnchor int
+	if err := f.h.pool.QueryRow(t.Context(), "SELECT anchor_day FROM billing_agreements").Scan(&storedAnchor); err != nil || storedAnchor != anchor {
+		t.Fatal("outage lost the original billing day", storedAnchor, err)
+	}
+}
+
+func TestIntegrationBillingLateSettlementKeepsRenewalStop(t *testing.T) {
+	for _, tc := range []struct {
+		outcome, reason string
+	}{
+		{outcome: "succeeded", reason: "canceled"},
+		{outcome: "succeeded", reason: "tier_archived"},
+		{outcome: "canceled", reason: "tier_archived"},
+	} {
+		t.Run(tc.outcome+"/"+tc.reason, func(t *testing.T) {
+			f := billingHarness(t, true)
+			f.process(t)
+			path := "/me/payments/" + f.payment.ID
+			if raw := f.h.expect("GET", path, "", 200); !strings.Contains(raw, `"confirmationUrl":"https://`) {
+				t.Fatal("pending manual checkout omitted the redirect")
+			}
+			if tc.reason == "canceled" {
+				f.h.expect("POST", "/me/subscriptions/"+f.payment.AgreementID+"/cancel", "", 200)
+			} else {
+				accountExec(t, f.h, "UPDATE subscription_tiers SET archived_at=now() WHERE id=$1", mustID(t, f.low.ID))
+			}
+			if tc.outcome == "succeeded" {
+				f.provider.succeed(f.payment.ID)
+			} else {
+				f.provider.mu.Lock()
+				remote := f.provider.payments[f.payment.ID]
+				remote.Status = "canceled"
+				f.provider.payments[f.payment.ID] = remote
+				f.provider.mu.Unlock()
+			}
+			if err := f.svc.Webhook(t.Context(), "remote-"+f.payment.ID); err != nil {
+				t.Fatal(err)
+			}
+			if raw := f.h.expect("GET", path, "", 200); !strings.Contains(raw, `"confirmationUrl":""`) || !strings.Contains(raw, `"status":"`+tc.outcome+`"`) {
+				t.Fatal("terminal payment exposed a redirect or an incorrect status")
+			}
+			if raw := f.h.expect("GET", "/me/subscriptions", "", 200); !strings.Contains(raw, `"stoppedReason":"`+tc.reason+`"`) || !strings.Contains(raw, `"autoRenew":false`) {
+				t.Fatal("settlement erased the earlier stop or enabled renewal")
+			}
+			if canRead := postResult(t, f.h.expect("GET", "/posts/"+f.post.ID, "", 200)).CanRead; canRead != (tc.outcome == "succeeded") {
+				t.Fatal("settlement granted incorrect paid access")
+			}
+		})
+	}
+}
+
+func TestIntegrationBillingDisabledAndStrictInput(t *testing.T) {
+	h := setup(t)
+	newTestSession(t, h, "reader")
+	if raw := h.expect("GET", "/me/subscriptions", "", 200); !strings.Contains(raw, `"paymentsEnabled":false`) {
+		t.Fatal("disabled payments reported as configured")
+	}
+	modCode(t, h.expect("POST", "/billing/checkout", `{"tierId":"1","priceKopecks":100,"autoRenew":false,"unknown":true}`, 422), "validation")
+	modCode(t, h.expect("PUT", "/me/subscriptions/1/tier", `{"tierId":"1","priceKopecks":100,"unknown":true}`, 422), "validation")
+	modCode(t, h.expect("POST", "/billing/checkout", `{"tierId":"1","priceKopecks":100,"autoRenew":false}`, 503), "payments_disabled")
+	h.expect("GET", "/me/payments", "", 200)
 }
 func TestIntegrationBillingDuplicateFailureNotification(t *testing.T) {
 	f := billingHarness(t, true)

@@ -30,11 +30,15 @@ export function formatFeedDate(value: FeedPost['publishedAt'], now = new Date())
 }
 
 export function accessLabel(
-	{ minimumTierId, canRead }: Pick<FeedPost, 'minimumTierId' | 'canRead'>,
+	{
+		minimumTierId,
+		minimumTierName,
+		canRead
+	}: Pick<FeedPost, 'minimumTierId' | 'minimumTierName' | 'canRead'>,
 	tiers?: TierNames
 ) {
 	if (minimumTierId === null) return { text: 'Публично', kind: 'public' } as const;
-	const tier = tiers?.get(minimumTierId);
+	const tier = minimumTierName ?? tiers?.get(minimumTierId);
 	const text = tier
 		? canRead
 			? tier

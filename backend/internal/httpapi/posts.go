@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"etheyl.local/backend/internal/auth"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -115,6 +116,9 @@ func readPost(r *http.Request) (postInput, pgtype.Int8, error) {
 	}
 	in.Title = strings.TrimSpace(in.Title)
 	if utf8.RuneCountInString(in.Title) < 1 || utf8.RuneCountInString(in.Title) > 200 || utf8.RuneCountInString(in.Teaser) > 2000 || utf8.RuneCountInString(in.BodyMarkdown) > 100000 {
+		return in, tier, invalid()
+	}
+	if strings.ContainsRune(in.Title, 0) || strings.ContainsRune(in.Teaser, 0) || strings.ContainsRune(in.BodyMarkdown, 0) {
 		return in, tier, invalid()
 	}
 	if in.MinimumTierID != nil {
@@ -417,6 +421,10 @@ func (s *Server) ownPosts(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) authorPosts(w http.ResponseWriter, r *http.Request) error {
+	nickname, ok := auth.NormalizeNickname(r.PathValue("nickname"))
+	if !ok {
+		return missing()
+	}
 	ctx := r.Context()
 	tx, err := readSnapshot(ctx, s.pool)
 	if err != nil {
@@ -424,7 +432,7 @@ func (s *Server) authorPosts(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer socialRollback(tx)
 	q := store.New(tx)
-	p, err := q.PublicCreator(ctx, r.PathValue("nickname"))
+	p, err := q.PublicCreator(ctx, nickname)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return missing()
 	}

@@ -1,8 +1,9 @@
 -- name: ListFeed :many
-SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,p.published_at,u.nickname,cp.display_name,
+SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,t.name AS minimum_tier_name,p.published_at,u.nickname,cp.display_name,
  post_readable(p,sqlc.arg(viewer_id)::bigint)::boolean AS can_read
 FROM posts p JOIN users u ON u.id=p.author_id JOIN creator_profiles cp ON cp.user_id=p.author_id
 JOIN subscriptions sub ON sub.author_id=p.author_id AND sub.subscriber_id=sqlc.arg(viewer_id)
+LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
 WHERE p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id)
  AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
  AND (sqlc.arg(before_id)::bigint=0 OR (p.published_at,p.id)<(sqlc.arg(before_time)::timestamptz,sqlc.arg(before_id)))

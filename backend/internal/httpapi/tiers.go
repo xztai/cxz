@@ -51,6 +51,9 @@ func readTier(r *http.Request) (tierInput, error) {
 	if utf8.RuneCountInString(in.Name) < 1 || utf8.RuneCountInString(in.Name) > 80 || utf8.RuneCountInString(in.Description) > 5000 || in.PriceKopecks < 0 || in.PriceKopecks > 100000000 {
 		return tierInput{}, invalid()
 	}
+	if strings.ContainsRune(in.Name, 0) || strings.ContainsRune(in.Description, 0) {
+		return tierInput{}, invalid()
+	}
 	return in, nil
 }
 func (s *Server) ownTiers(w http.ResponseWriter, r *http.Request) error {
@@ -149,7 +152,8 @@ func (s *Server) retireTier(w http.ResponseWriter, r *http.Request, remove bool)
 			return err
 		}
 	}
-	if n == 0 {
+	archived := n == 0
+	if archived {
 		n, err = q.ArchiveTier(r.Context(), store.ArchiveTierParams{ID: tierID, AuthorID: id})
 		if err != nil {
 			return err
@@ -161,7 +165,7 @@ func (s *Server) retireTier(w http.ResponseWriter, r *http.Request, remove bool)
 	if err := tx.Commit(r.Context()); err != nil {
 		return err
 	}
-	return respond(w, 200, map[string]string{"message": "Уровень убран с публичной страницы."})
+	return respond(w, 200, map[string]any{"message": "Уровень убран с публичной страницы.", "archived": archived})
 }
 func (s *Server) reorderTiers(w http.ResponseWriter, r *http.Request) error {
 	in, err := decode[struct {
@@ -169,6 +173,9 @@ func (s *Server) reorderTiers(w http.ResponseWriter, r *http.Request) error {
 	}](r)
 	if err != nil {
 		return err
+	}
+	if in.IDs == nil {
+		return invalid()
 	}
 	tx, q, id, err := s.creatorTx(r)
 	if err != nil {

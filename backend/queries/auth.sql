@@ -2,6 +2,9 @@
 INSERT INTO users (email, name, nickname, password_hash, email_verified, is_admin)
 VALUES (sqlc.arg(email), sqlc.arg(nickname), sqlc.arg(nickname), sqlc.arg(password_hash), sqlc.arg(email_verified), sqlc.arg(is_admin)) RETURNING *;
 
+-- name: NicknameExists :one
+SELECT EXISTS(SELECT 1 FROM users WHERE nickname = $1);
+
 -- name: UserByEmail :one
 SELECT * FROM users WHERE email = $1;
 

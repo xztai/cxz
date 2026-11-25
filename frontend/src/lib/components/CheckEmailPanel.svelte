@@ -53,7 +53,7 @@
 			await api.resend(pending.email);
 			session.setVerification(pending.email, true);
 			now = Date.now();
-			notice = 'Письмо отправлено повторно. Проверьте также папку «Спам».';
+			notice = 'Запрос на повторную отправку принят. Проверьте также папку «Спам».';
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.status === 429) {
@@ -92,8 +92,7 @@
 			session.setVerification(newEmail, true);
 			now = Date.now();
 			editing = false;
-			notice =
-				'Email изменён. Мы отправили письмо на новый адрес. Прежняя ссылка больше не действует.';
+			notice = 'Запрос принят. Если письмо не придёт, попробуйте войти с прежним адресом.';
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.code === 'email_exists') errors.email = message;
@@ -166,7 +165,7 @@
 			</form>
 		{:else}
 			<p class="intro">
-				{#if pending.sent}Мы отправили письмо на <strong>{pending.email}</strong>.
+				{#if pending.sent}Проверьте почту по адресу <strong>{pending.email}</strong>.
 				{:else}Адрес <strong>{pending.email}</strong> ещё не подтверждён.{/if}
 				Перейдите по ссылке из письма, чтобы подтвердить email и войти в аккаунт.
 			</p>
