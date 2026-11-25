@@ -1928,86 +1928,57 @@ components:
               { "type": "integer", "minimum": 100, "maximum": 100000000 },
           },
       }
+    PaymentParty:
+      type: object
+      description: Author and tier data available only to the payer. A blocked author's data remains visible here while their public profile returns 404.
+      required: [nickname, displayName, tierId, tierName]
+      properties:
+        nickname:
+          type: string
+          description: Current author nickname. The value is 'deleted' after the author deletes their account.
+        displayName:
+          type: string
+          description: Current author display name. The value is 'Удалённый автор' after account deletion.
+        tierId:
+          type: [string, 'null']
+          pattern: '^[1-9][0-9]*$'
+          description: ID of the tier charged by this payment, including archived tiers. Null after author account deletion. Tiers referenced by payments are retained.
+        tierName:
+          type: string
+          description: Current name of the tier charged by this payment, including renames and archived tiers. The value is 'Удалённый уровень' after author account deletion.
     Payment:
-      {
-        "type": "object",
-        "required":
-          [
-            "id",
-            "agreementId",
-            "status",
-            "amountKopecks",
-            "confirmationUrl",
-            "renewal",
-            "test",
-            "createdAt",
-            "periodStart",
-            "periodEnd",
-            "failureCode",
-          ],
-        "properties":
-          {
-            "id": { "type": "string" },
-            "agreementId": { "type": "string" },
-            "status":
-              {
-                "type": "string",
-                "enum":
-                  ["queued", "pending", "succeeded", "canceled", "review"],
-              },
-            "amountKopecks": { "type": "integer" },
-            "confirmationUrl": { "type": "string" },
-            "renewal": { "type": "boolean" },
-            "test": { "type": "boolean", "const": true },
-            "createdAt": { "type": "string", "format": "date-time" },
-            "periodStart":
-              { "type": ["string", "null"], "format": "date-time" },
-            "periodEnd": { "type": ["string", "null"], "format": "date-time" },
-            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal." },
-          },
-      }
+      allOf:
+        - $ref: '#/components/schemas/PaymentParty'
+        - type: object
+          required: [id, agreementId, status, amountKopecks, confirmationUrl, renewal, test, createdAt, periodStart, periodEnd, failureCode]
+          properties:
+            id: {type: string}
+            agreementId: {type: string}
+            status: {type: string, enum: [queued, pending, succeeded, canceled, review]}
+            amountKopecks: {type: integer}
+            confirmationUrl: {type: string}
+            renewal: {type: boolean}
+            test: {type: boolean, const: true}
+            createdAt: {type: string, format: date-time}
+            periodStart: {type: [string, 'null'], format: date-time}
+            periodEnd: {type: [string, 'null'], format: date-time}
+            failureCode: {type: string, description: "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal."}
     PaymentHistory:
-      {
-        "type": "object",
-        "required":
-          [
-            "id",
-            "agreementId",
-            "status",
-            "amountKopecks",
-            "renewal",
-            "test",
-            "createdAt",
-            "periodStart",
-            "periodEnd",
-            "failureCode",
-            "nickname",
-            "displayName",
-            "tierName",
-          ],
-        "properties":
-          {
-            "id": { "type": "string" },
-            "agreementId": { "type": "string" },
-            "status":
-              {
-                "type": "string",
-                "enum":
-                  ["queued", "pending", "succeeded", "canceled", "review"],
-              },
-            "amountKopecks": { "type": "integer" },
-            "renewal": { "type": "boolean" },
-            "test": { "type": "boolean", "const": true },
-            "createdAt": { "type": "string", "format": "date-time" },
-            "periodStart":
-              { "type": ["string", "null"], "format": "date-time" },
-            "periodEnd": { "type": ["string", "null"], "format": "date-time" },
-            "failureCode": { "type": "string", "description": "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal." },
-            "nickname": { "type": "string" },
-            "displayName": { "type": "string" },
-            "tierName": { "type": "string" },
-          },
-      }
+      allOf:
+        - $ref: '#/components/schemas/PaymentParty'
+        - type: object
+          required: [id, agreementId, status, amountKopecks, renewal, test, createdAt, periodStart, periodEnd, failureCode]
+          properties:
+            id: {type: string}
+            agreementId: {type: string}
+            status: {type: string, enum: [queued, pending, succeeded, canceled, review]}
+            amountKopecks: {type: integer}
+            renewal: {type: boolean}
+            test: {type: boolean, const: true}
+            createdAt: {type: string, format: date-time}
+            periodStart: {type: [string, 'null'], format: date-time}
+            periodEnd: {type: [string, 'null'], format: date-time}
+            failureCode: {type: string, description: "Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal."}
     Subscription:
       {
         "type": "object",

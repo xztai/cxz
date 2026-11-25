@@ -210,9 +210,9 @@ func (s *seeder) createBilling() error {
 		{user: readers[2].nick, tier: silver, until: day(10), months: 1, renew: true, stop: "canceled"},
 		{user: readers[3].nick, tier: silver, until: day(-1), months: 1},
 		{user: readers[4].nick, tier: silver, until: day(14), months: 1, renew: true, next: gold},
-		{user: readers[5].nick, tier: archived, until: day(12), months: 1, renew: true},
+		{user: readers[5].nick, tier: archived, until: day(12), months: 1, renew: true, failed: 1},
 		{user: readers[9].nick, tier: silver, until: day(22), months: 1},
-		{user: readers[9].nick, tier: levEntry, until: day(18), months: 1},
+		{user: readers[9].nick, tier: levEntry, until: day(18), months: 1, failed: 1},
 		{user: readers[9].nick, tier: markUsed, until: day(16), months: 1},
 		{user: readers[11].nick, tier: gold, until: day(6), months: 1, failed: 63},
 		{user: readers[12].nick, tier: levPro, until: day(7), months: 1},
@@ -262,5 +262,14 @@ func (s *seeder) createBilling() error {
 			}
 		}
 	}
+	// Existing payments keep the tier ID and show its new name in the API.
+	tier := s.tiers[levEntry]
+	updated, err := s.q.UpdateTier(s.ctx, store.UpdateTierParams{
+		ID: tier.ID, AuthorID: tier.AuthorID, Name: levEntry, Description: tier.Description, PriceKopecks: tier.PriceKopecks,
+	})
+	if err != nil {
+		return err
+	}
+	s.tiers[levEntry] = updated
 	return nil
 }

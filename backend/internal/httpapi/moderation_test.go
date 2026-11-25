@@ -471,6 +471,14 @@ func TestIntegrationModerationAuthorBlock(t *testing.T) {
 	if raw := reader.expect("GET", "/me/subscriptions", "", 200); !strings.Contains(raw, `"stoppedReason":"author_blocked"`) || !strings.Contains(raw, `"active":false`) {
 		t.Fatal(raw)
 	}
+	paymentRaw := reader.expect("GET", "/me/payments/"+attempt.ID, "", 200)
+	historyRaw := reader.expect("GET", "/me/payments", "", 200)
+	wantParty := PaymentParty{Nickname: "writer", DisplayName: "Автор", TierID: new(f.low.ID), TierName: f.low.Name}
+	assertPaymentParty(t, modJSON[paymentResponse](t, paymentRaw).Payment.PaymentParty, wantParty)
+	assertPaymentParty(t, paymentInHistory(t, modJSON[paymentsResponse](t, historyRaw), attempt.ID).PaymentParty, wantParty)
+	if strings.Contains(paymentRaw, "Проверено модератором.") || strings.Contains(historyRaw, "Проверено модератором.") {
+		t.Error("payments expose a private moderation reason")
+	}
 	checkout := fmt.Sprintf(`{"tierId":%q,"priceKopecks":10000,"autoRenew":true}`, f.low.ID)
 	modCode(t, reader.expect("POST", "/billing/checkout", checkout, 404), "tier_unavailable")
 	after, err := reader.server.q.Agreement(t.Context(), store.AgreementParams{SubscriberID: before.SubscriberID, AuthorID: before.AuthorID})

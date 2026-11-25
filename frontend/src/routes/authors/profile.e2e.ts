@@ -137,6 +137,10 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 	const payment: Payment = {
 		id: 'queued-payment',
 		agreementId: '103',
+		nickname: profile.nickname,
+		displayName: profile.displayName,
+		tierId: '2',
+		tierName: 'Оранжерея',
 		status: 'queued',
 		amountKopecks: 45050,
 		confirmationUrl: '',

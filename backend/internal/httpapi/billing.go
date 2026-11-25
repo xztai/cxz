@@ -12,18 +12,40 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type PaymentParty struct {
+	Nickname    string  `json:"nickname"`
+	DisplayName string  `json:"displayName"`
+	TierID      *string `json:"tierId"`
+	TierName    string  `json:"tierName"`
+}
+
+type PaymentHistory struct {
+	PaymentParty
+	ID            string  `json:"id"`
+	AgreementID   string  `json:"agreementId"`
+	Status        string  `json:"status"`
+	AmountKopecks int64   `json:"amountKopecks"`
+	Renewal       bool    `json:"renewal"`
+	Test          bool    `json:"test"`
+	CreatedAt     string  `json:"createdAt"`
+	PeriodStart   *string `json:"periodStart"`
+	PeriodEnd     *string `json:"periodEnd"`
+	FailureCode   string  `json:"failureCode"`
+}
+
 type Payment struct {
-	ID              string  `json:"id"`
-	AgreementID     string  `json:"agreementId"`
-	Status          string  `json:"status"`
-	AmountKopecks   int64   `json:"amountKopecks"`
-	ConfirmationURL string  `json:"confirmationUrl"`
-	Renewal         bool    `json:"renewal"`
-	Test            bool    `json:"test"`
-	CreatedAt       string  `json:"createdAt"`
-	PeriodStart     *string `json:"periodStart"`
-	PeriodEnd       *string `json:"periodEnd"`
-	FailureCode     string  `json:"failureCode"`
+	PaymentHistory
+	ConfirmationURL string `json:"confirmationUrl"`
+}
+
+func paymentPartyDTO(nickname, displayName string, tierID int64, tierName string, authorDeleted bool) PaymentParty {
+	party := PaymentParty{Nickname: nickname, DisplayName: displayName, TierName: tierName}
+	if authorDeleted {
+		party.Nickname = "deleted"
+	} else {
+		party.TierID = new(strconv.FormatInt(tierID, 10))
+	}
+	return party
 }
 
 func billingTime(t pgtype.Timestamptz) *string {
@@ -32,11 +54,16 @@ func billingTime(t pgtype.Timestamptz) *string {
 	}
 	return new(t.Time.UTC().Format(time.RFC3339))
 }
-func paymentDTO(p store.Payment) Payment {
+func paymentDTO(p store.PaymentDetailsRow) Payment {
 	if p.ModerationHold {
 		p.ConfirmationUrl = ""
 	}
-	return Payment{ID: p.ID, AgreementID: strconv.FormatInt(p.AgreementID, 10), Status: p.Status, AmountKopecks: p.AmountKopecks, ConfirmationURL: p.ConfirmationUrl, Renewal: p.Renewal, Test: true, CreatedAt: p.CreatedAt.Time.UTC().Format(time.RFC3339), PeriodStart: billingTime(p.PeriodStart), PeriodEnd: billingTime(p.PeriodEnd), FailureCode: p.FailureCode}
+	return Payment{
+		PaymentParty: paymentPartyDTO(p.Nickname, p.DisplayName, p.TierID, p.TierName, p.AuthorDeleted),
+		ID:           p.ID, AgreementID: strconv.FormatInt(p.AgreementID, 10), Status: p.Status, AmountKopecks: p.AmountKopecks,
+		ConfirmationURL: p.ConfirmationUrl, Renewal: p.Renewal, Test: true, CreatedAt: p.CreatedAt.Time.UTC().Format(time.RFC3339),
+		PeriodStart: billingTime(p.PeriodStart), PeriodEnd: billingTime(p.PeriodEnd), FailureCode: p.FailureCode,
+	}
 }
 func (s *Server) checkout(w http.ResponseWriter, r *http.Request) error {
 	u, err := s.requireUser(r)
@@ -66,14 +93,10 @@ func (s *Server) getPayment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	a, err := s.q.PaymentOwner(r.Context(), r.PathValue("id"))
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && a.SubscriberID != u.ID {
+	p, err := s.q.PaymentDetails(r.Context(), store.PaymentDetailsParams{ID: r.PathValue("id"), SubscriberID: u.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return missing()
 	}
-	if err != nil {
-		return err
-	}
-	p, err := s.q.PaymentByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -119,9 +142,14 @@ func (s *Server) ownPayments(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	items := make([]map[string]any, 0, min(24, len(rows)))
+	items := make([]PaymentHistory, 0, min(24, len(rows)))
 	for _, p := range rows[:min(24, len(rows))] {
-		items = append(items, map[string]any{"id": p.ID, "agreementId": strconv.FormatInt(p.AgreementID, 10), "amountKopecks": p.AmountKopecks, "status": p.Status, "renewal": p.Renewal, "createdAt": p.CreatedAt.Time.UTC().Format(time.RFC3339), "periodStart": billingTime(p.PeriodStart), "periodEnd": billingTime(p.PeriodEnd), "failureCode": p.FailureCode, "nickname": p.Nickname, "displayName": p.DisplayName, "tierName": p.TierName, "test": true})
+		items = append(items, PaymentHistory{
+			PaymentParty: paymentPartyDTO(p.Nickname, p.DisplayName, p.TierID, p.TierName, p.AuthorDeleted),
+			ID:           p.ID, AgreementID: strconv.FormatInt(p.AgreementID, 10), Status: p.Status, AmountKopecks: p.AmountKopecks,
+			Renewal: p.Renewal, Test: true, CreatedAt: p.CreatedAt.Time.UTC().Format(time.RFC3339),
+			PeriodStart: billingTime(p.PeriodStart), PeriodEnd: billingTime(p.PeriodEnd), FailureCode: p.FailureCode,
+		})
 	}
 	return respond(w, 200, map[string]any{"payments": items, "hasMore": len(rows) > 24})
 }

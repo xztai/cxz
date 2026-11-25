@@ -434,7 +434,7 @@ func (q *Queries) ListAgreements(ctx context.Context, arg ListAgreementsParams) 
 
 const listPayments = `-- name: ListPayments :many
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
- CASE WHEN u.deleted_at IS NULL THEN u.nickname ELSE 'deleted' END::text AS nickname,cp.display_name,t.name AS tier_name
+ u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted
 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
 JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
 WHERE a.subscriber_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 25 OFFSET $2
@@ -457,7 +457,9 @@ type ListPaymentsRow struct {
 	FailureCode   string
 	Nickname      string
 	DisplayName   string
+	TierID        int64
 	TierName      string
+	AuthorDeleted bool
 }
 
 func (q *Queries) ListPayments(ctx context.Context, arg ListPaymentsParams) ([]ListPaymentsRow, error) {
@@ -481,7 +483,9 @@ func (q *Queries) ListPayments(ctx context.Context, arg ListPaymentsParams) ([]L
 			&i.FailureCode,
 			&i.Nickname,
 			&i.DisplayName,
+			&i.TierID,
 			&i.TierName,
+			&i.AuthorDeleted,
 		); err != nil {
 			return nil, err
 		}
@@ -666,6 +670,62 @@ func (q *Queries) PaymentByProvider(ctx context.Context, providerID string) (Pay
 		&i.FailureCode,
 		&i.Attempts,
 		&i.ModerationHold,
+	)
+	return i, err
+}
+
+const paymentDetails = `-- name: PaymentDetails :one
+SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
+ p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted
+FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
+JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
+WHERE p.id=$1 AND a.subscriber_id=$2
+`
+
+type PaymentDetailsParams struct {
+	ID           string
+	SubscriberID int64
+}
+
+type PaymentDetailsRow struct {
+	ID              string
+	AgreementID     int64
+	AmountKopecks   int64
+	Status          string
+	Renewal         bool
+	CreatedAt       pgtype.Timestamptz
+	PeriodStart     pgtype.Timestamptz
+	PeriodEnd       pgtype.Timestamptz
+	FailureCode     string
+	ConfirmationUrl string
+	ModerationHold  bool
+	Nickname        string
+	DisplayName     string
+	TierID          int64
+	TierName        string
+	AuthorDeleted   bool
+}
+
+func (q *Queries) PaymentDetails(ctx context.Context, arg PaymentDetailsParams) (PaymentDetailsRow, error) {
+	row := q.db.QueryRow(ctx, paymentDetails, arg.ID, arg.SubscriberID)
+	var i PaymentDetailsRow
+	err := row.Scan(
+		&i.ID,
+		&i.AgreementID,
+		&i.AmountKopecks,
+		&i.Status,
+		&i.Renewal,
+		&i.CreatedAt,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.FailureCode,
+		&i.ConfirmationUrl,
+		&i.ModerationHold,
+		&i.Nickname,
+		&i.DisplayName,
+		&i.TierID,
+		&i.TierName,
+		&i.AuthorDeleted,
 	)
 	return i, err
 }

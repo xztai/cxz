@@ -67,79 +67,86 @@ func (s *Service) newPayment(ctx context.Context, q *store.Queries, a store.Bill
 	}
 	return q.InsertPayment(ctx, store.InsertPaymentParams{ID: id, AgreementID: a.ID, TierID: tier, AmountKopecks: price, Renewal: renewal, SaveMethod: save, RequestBody: string(body)})
 }
-func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew bool) (store.Payment, error) {
+func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew bool) (store.PaymentDetailsRow, error) {
 	if !s.Enabled() {
-		return store.Payment{}, problem("payments_disabled", "Оплата пока не настроена.")
+		return store.PaymentDetailsRow{}, problem("payments_disabled", "Оплата пока не настроена.")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	defer rollback(tx)
 	q := store.New(tx)
 	t, err := q.BillingTier(ctx, tier)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return store.Payment{}, problem("tier_unavailable", "Уровень недоступен.")
+		return store.PaymentDetailsRow{}, problem("tier_unavailable", "Уровень недоступен.")
 	}
 	if err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	if t.AuthorID == user {
-		return store.Payment{}, problem("own_subscription", "Нельзя подписаться на себя.")
+		return store.PaymentDetailsRow{}, problem("own_subscription", "Нельзя подписаться на себя.")
 	}
 	if err = q.LockCheckoutUsers(ctx, store.LockCheckoutUsersParams{SubscriberID: user, AuthorID: t.AuthorID}); err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	if _, err = q.LockCreator(ctx, t.AuthorID); err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	// Re-read after the author lock: price and archival may have changed.
 	t, err = q.BillingTier(ctx, tier)
 	if err != nil {
-		return store.Payment{}, problem("tier_unavailable", "Уровень недоступен.")
+		return store.PaymentDetailsRow{}, problem("tier_unavailable", "Уровень недоступен.")
 	}
 	if price != t.PriceKopecks {
-		return store.Payment{}, problem("price_changed", "Цена изменилась. Обновите страницу и подтвердите актуальную цену.")
+		return store.PaymentDetailsRow{}, problem("price_changed", "Цена изменилась. Обновите страницу и подтвердите актуальную цену.")
 	}
 	if price < 100 {
-		return store.Payment{}, problem("invalid_price", "Минимальная сумма оплаты — 1 ₽.")
+		return store.PaymentDetailsRow{}, problem("invalid_price", "Минимальная сумма оплаты — 1 ₽.")
 	}
 	allowed, err := q.BillingUserActive(ctx, user)
 	if err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	if !allowed {
-		return store.Payment{}, problem("forbidden", "Аккаунт недоступен.")
+		return store.PaymentDetailsRow{}, problem("forbidden", "Аккаунт недоступен.")
 	}
 	a, err := q.CreateAgreement(ctx, store.CreateAgreementParams{SubscriberID: user, AuthorID: t.AuthorID, TierID: t.ID, PriceKopecks: price})
 	if err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
+	}
+	finish := func(id string) (store.PaymentDetailsRow, error) {
+		details, err := q.PaymentDetails(ctx, store.PaymentDetailsParams{ID: id, SubscriberID: user})
+		if err != nil {
+			return store.PaymentDetailsRow{}, err
+		}
+		return details, tx.Commit(ctx)
 	}
 	if p, e := q.OpenPayment(ctx, a.ID); e == nil {
 		if p.ModerationHold {
-			return store.Payment{}, problem("payment_in_progress", "Платёж требует проверки.")
+			return store.PaymentDetailsRow{}, problem("payment_in_progress", "Платёж требует проверки.")
 		}
 		if p.Renewal || p.TierID != t.ID || p.AmountKopecks != price || p.SaveMethod != renew {
-			return store.Payment{}, problem("checkout_terms_conflict", "Есть незавершённый платёж с другими условиями.")
+			return store.PaymentDetailsRow{}, problem("checkout_terms_conflict", "Есть незавершённый платёж с другими условиями.")
 		}
-		return p, tx.Commit(ctx)
+		return finish(p.ID)
 	} else if !errors.Is(e, pgx.ErrNoRows) {
-		return store.Payment{}, e
+		return store.PaymentDetailsRow{}, e
 	}
 	if a.PaidUntil.Valid && a.PaidUntil.Time.After(time.Now()) {
-		return store.Payment{}, problem("subscription_active", "Подписка уже оплачена. Сменить уровень можно в управлении подписками.")
+		return store.PaymentDetailsRow{}, problem("subscription_active", "Подписка уже оплачена. Сменить уровень можно в управлении подписками.")
 	}
 	if err = q.PrepareAgreement(ctx, store.PrepareAgreementParams{ID: a.ID, TierID: t.ID, PriceKopecks: price, AutoRenew: renew}); err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	if _, err = q.MarkTierUsed(ctx, store.MarkTierUsedParams{ID: t.ID, AuthorID: t.AuthorID}); err != nil {
-		return store.Payment{}, err
+		return store.PaymentDetailsRow{}, err
 	}
 	p, err := s.newPayment(ctx, q, a, t.ID, price, false, renew)
 	if err != nil {
-		return p, err
+		return store.PaymentDetailsRow{}, err
 	}
-	return p, tx.Commit(ctx)
+	return finish(p.ID)
 }
 
 // All billing mutations lock author -> agreement -> payment. Provider calls run outside transactions.

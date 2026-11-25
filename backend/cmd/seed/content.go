@@ -17,16 +17,17 @@ const (
 	ira   = "ira-park"
 	mark  = "mark-volkov"
 
-	bronze   = "Бронза"
-	silver   = "Серебро"
-	gold     = "Золото"
-	platinum = "Платина"
-	levEntry = "Ближний круг"
-	levPro   = "Открытая студия"
-	archived = "Клуб ранних слушателей"
-	retired  = "Полевые записи"
-	markUsed = "Звуковая мастерская"
-	markFree = "Монтажная"
+	bronze         = "Бронза"
+	silver         = "Серебро"
+	gold           = "Золото"
+	platinum       = "Платина"
+	levEntry       = "Ближний круг"
+	levEntryFormer = "Круг эскизов"
+	levPro         = "Открытая студия"
+	archived       = "Клуб ранних слушателей"
+	retired        = "Полевые записи"
+	markUsed       = "Звуковая мастерская"
+	markFree       = "Монтажная"
 )
 
 type account struct {
@@ -168,7 +169,11 @@ func (s *seeder) createTiers() error {
 		{mark, markFree, "Планы занятий по монтажу и склейкам.", 37000},
 	} {
 		author := s.users[t.author]
-		row, err := s.q.CreateTier(s.ctx, store.CreateTierParams{AuthorID: author, Name: t.name, Description: t.description, PriceKopecks: t.price})
+		name := t.name
+		if name == levEntry {
+			name = levEntryFormer
+		}
+		row, err := s.q.CreateTier(s.ctx, store.CreateTierParams{AuthorID: author, Name: name, Description: t.description, PriceKopecks: t.price})
 		if err != nil {
 			return err
 		}

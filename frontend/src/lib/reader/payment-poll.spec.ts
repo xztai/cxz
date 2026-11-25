@@ -5,6 +5,10 @@ import { pollPayment } from './payment-poll.js';
 const payment: Payment = {
 	id: 'payment',
 	agreementId: '1',
+	nickname: 'alina',
+	displayName: 'Алина Вербова',
+	tierId: '1',
+	tierName: 'Мастерская',
 	createdAt: '2026-11-20T12:00:00Z',
 	periodStart: null,
 	periodEnd: null,

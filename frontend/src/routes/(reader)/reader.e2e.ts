@@ -54,6 +54,10 @@ const subscription: Subscription = {
 const payment: Payment = {
 	id: 'test-payment-id',
 	agreementId: subscription.id,
+	nickname: profile.nickname,
+	displayName: profile.displayName,
+	tierId: tier.id,
+	tierName: tier.name,
 	amountKopecks: tier.priceKopecks,
 	confirmationUrl: '',
 	status: 'queued',

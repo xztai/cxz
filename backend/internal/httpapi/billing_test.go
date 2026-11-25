@@ -79,11 +79,15 @@ func (f *fakeYooKassa) Get(_ context.Context, id string) (billing.RemotePayment,
 	return billing.RemotePayment{}, billing.ErrProvider
 }
 func (f *fakeYooKassa) succeed(id string) {
+	f.setStatus(id, "succeeded")
+}
+
+func (f *fakeYooKassa) setStatus(id, status string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p := f.payments[id]
-	p.Status = "succeeded"
-	p.Paid = true
+	p.Status = status
+	p.Paid = status == "succeeded"
 	f.payments[id] = p
 }
 func (f *fakeYooKassa) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.payments) }
@@ -105,7 +109,11 @@ type billingFixture struct {
 
 func billingHarness(t *testing.T, renew bool) *billingFixture {
 	t.Helper()
-	h := setup(t)
+	return setupBilling(t, setup(t), renew)
+}
+
+func setupBilling(t *testing.T, h *harness, renew bool) *billingFixture {
+	t.Helper()
 	newTestSession(t, h, "writer")
 	h.expect("PUT", "/me/profile", `{"nickname":"writer","displayName":"Автор","description":""}`, 200)
 	low := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Читатель","description":"","priceKopecks":10000}`, 201))

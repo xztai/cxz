@@ -50,6 +50,13 @@ SELECT * FROM payments WHERE provider_id=$1;
 -- name: PaymentOwner :one
 SELECT a.* FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id WHERE p.id=$1;
 
+-- name: PaymentDetails :one
+SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
+ p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted
+FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
+JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
+WHERE p.id=$1 AND a.subscriber_id=$2;
+
 -- name: ClaimPayment :one
 UPDATE payments SET lease_until=now()+interval '30 seconds',attempts=attempts+1
 WHERE id=(SELECT id FROM payments WHERE status IN ('queued','pending') AND available_at<=now() AND lease_until<=now()
@@ -89,7 +96,7 @@ WHERE a.subscriber_id=$1 ORDER BY a.id DESC LIMIT 25 OFFSET $2;
 
 -- name: ListPayments :many
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
- CASE WHEN u.deleted_at IS NULL THEN u.nickname ELSE 'deleted' END::text AS nickname,cp.display_name,t.name AS tier_name
+ u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted
 FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id JOIN users u ON u.id=a.author_id
 JOIN creator_profiles cp ON cp.user_id=a.author_id JOIN subscription_tiers t ON t.id=p.tier_id
 WHERE a.subscriber_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 25 OFFSET $2;

@@ -20,6 +20,7 @@ import (
 	"etheyl.local/backend/internal/mailqueue"
 	"etheyl.local/backend/internal/store"
 	"etheyl.local/backend/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -37,6 +38,11 @@ type harness struct {
 
 func setup(t *testing.T) *harness {
 	t.Helper()
+	return setupWithQueryTracer(t, nil)
+}
+
+func setupWithQueryTracer(t *testing.T, tracer pgx.QueryTracer) *harness {
+	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL is required for PostgreSQL integration tests")
@@ -49,6 +55,7 @@ func setup(t *testing.T) *harness {
 		t.Fatal("integration tests require a database ending in _test")
 	}
 	cfg.MaxConns = 16
+	cfg.ConnConfig.Tracer = tracer
 	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)

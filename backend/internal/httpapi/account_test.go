@@ -438,7 +438,23 @@ func TestIntegrationAccountDeletion(t *testing.T) {
 	h.expect("GET", strings.TrimPrefix(attached.URL, "/api/v1"), "", 404)
 	h.expect("GET", "/me/payments", "", 401)
 	h.expect("GET", "/me/payments/incoming", "", 401)
-	reader.expect("GET", "/me/payments/incoming", "", 200)
+	wantParty := PaymentParty{Nickname: "deleted", DisplayName: "Удалённый автор", TierName: "Удалённый уровень"}
+	historyRaw := reader.expect("GET", "/me/payments", "", 200)
+	history := modJSON[paymentsResponse](t, historyRaw)
+	for _, id := range []string{"incoming", "unsent"} {
+		detailRaw := reader.expect("GET", "/me/payments/"+id, "", 200)
+		assertPaymentParty(t, modJSON[paymentResponse](t, detailRaw).Payment.PaymentParty, wantParty)
+		assertPaymentParty(t, paymentInHistory(t, history, id).PaymentParty, wantParty)
+		if !strings.Contains(detailRaw, `"tierId":null`) {
+			t.Error("payment detail must include a null tierId after deletion")
+		}
+		if strings.Contains(detailRaw, "Личное имя") || strings.Contains(detailRaw, "Личный уровень") {
+			t.Error("payment detail exposes deleted account data")
+		}
+	}
+	if strings.Count(historyRaw, `"tierId":null`) != 2 || strings.Contains(historyRaw, "Личное имя") || strings.Contains(historyRaw, "Личный уровень") {
+		t.Error("payment history must include null tier IDs and neutral names after deletion")
+	}
 	h.expect("GET", "/me/subscriptions", "", 401)
 	raw := reader.expect("GET", "/me/subscriptions", "", 200)
 	if !strings.Contains(raw, `"stoppedReason":"author_deleted"`) || !strings.Contains(raw, `"active":false`) ||

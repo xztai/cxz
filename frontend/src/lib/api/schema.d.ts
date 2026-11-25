@@ -1291,7 +1291,18 @@ export interface components {
 			tierId: string;
 			priceKopecks: number;
 		};
-		Payment: {
+		/** @description Author and tier data available only to the payer. A blocked author's data remains visible here while their public profile returns 404. */
+		PaymentParty: {
+			/** @description Current author nickname. The value is 'deleted' after the author deletes their account. */
+			nickname: string;
+			/** @description Current author display name. The value is 'Удалённый автор' after account deletion. */
+			displayName: string;
+			/** @description ID of the tier charged by this payment, including archived tiers. Null after author account deletion. Tiers referenced by payments are retained. */
+			tierId: string | null;
+			/** @description Current name of the tier charged by this payment, including renames and archived tiers. The value is 'Удалённый уровень' after author account deletion. */
+			tierName: string;
+		};
+		Payment: components['schemas']['PaymentParty'] & {
 			id: string;
 			agreementId: string;
 			/** @enum {string} */
@@ -1310,7 +1321,7 @@ export interface components {
 			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal. */
 			failureCode: string;
 		};
-		PaymentHistory: {
+		PaymentHistory: components['schemas']['PaymentParty'] & {
 			id: string;
 			agreementId: string;
 			/** @enum {string} */
@@ -1327,9 +1338,6 @@ export interface components {
 			periodEnd: string | null;
 			/** @description Moderation uses author_blocked or account_blocked for a canceled unsent payment, moderation_unknown_result for an authorized send with unknown provider ID, and moderation_payment_captured for an authenticated capture requiring review without a grant. Account deletion uses author_deleted or account_deleted for a canceled unsent renewal. */
 			failureCode: string;
-			nickname: string;
-			displayName: string;
-			tierName: string;
 		};
 		Subscription: {
 			id: string;

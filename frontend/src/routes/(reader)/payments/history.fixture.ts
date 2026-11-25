@@ -17,5 +17,6 @@ export const historyPayment: PaymentHistory = {
 	failureCode: '',
 	nickname: 'alina',
 	displayName: 'Алина Вербова',
+	tierId: '1',
 	tierName: 'Мастерская'
 };

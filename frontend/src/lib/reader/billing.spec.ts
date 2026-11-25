@@ -21,6 +21,10 @@ const tier: Tier = {
 const payment: Payment = {
 	id: 'local-payment',
 	agreementId: '1',
+	nickname: 'alina',
+	displayName: 'Алина Вербова',
+	tierId: tier.id,
+	tierName: tier.name,
 	createdAt: '2026-11-20T12:00:00Z',
 	periodStart: null,
 	periodEnd: null,

@@ -19,8 +19,8 @@ vi.mock('#lib/session.svelte.js', async (importOriginal) => ({
 	getSession
 }));
 
-const { nickname, displayName, tierName, ...basePayment } = historyPayment;
-const payment: Payment = { ...basePayment, amountKopecks: 15050, confirmationUrl: '' };
+const { nickname, displayName, tierName } = historyPayment;
+const payment: Payment = { ...historyPayment, amountKopecks: 15050, confirmationUrl: '' };
 const authorPath = `/authors/${nickname}`;
 const payHref = 'https://yookassa.ru/checkout';
 const now = Date.now();
@@ -182,7 +182,15 @@ it('shows only the server label for a deleted author and hides unsafe confirmati
 		confirmationUrl: 'https://yookassa.ru.example.test/'
 	});
 	history.mockResolvedValue({
-		payments: [{ ...historyPayment, nickname: 'deleted', displayName: 'Удалённый автор' }],
+		payments: [
+			{
+				...historyPayment,
+				nickname: 'deleted',
+				displayName: 'Удалённый автор',
+				tierId: null,
+				tierName: 'Удалённый уровень'
+			}
+		],
 		hasMore: false
 	});
 	render(PaymentDetail, { id: payment.id });

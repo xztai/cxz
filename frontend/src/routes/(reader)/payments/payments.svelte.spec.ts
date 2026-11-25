@@ -175,6 +175,7 @@ it('displays anonymized history and user text as delivered and skips looking up 
 		...historyPayment,
 		nickname: 'deleted',
 		displayName: 'Удалённый автор',
+		tierId: null,
 		tierName: 'Удалённый уровень'
 	};
 	const custom = '[b]<strong>Мастерская</strong>[/b]';
