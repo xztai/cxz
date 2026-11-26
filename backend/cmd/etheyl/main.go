@@ -21,6 +21,7 @@ import (
 	"etheyl.local/backend/internal/httpapi"
 	"etheyl.local/backend/internal/mailqueue"
 	"etheyl.local/backend/internal/media"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/observability"
 	"etheyl.local/backend/internal/store"
 	"etheyl.local/backend/migrations"
@@ -140,6 +141,7 @@ func run(logger *slog.Logger) error {
 				return err
 			}
 			workers.Go(func() { payments.Run(ctx, logger) })
+			workers.Go(func() { notifications.RunCleanup(ctx, store.New(pool), logger) })
 			if cfg.S3Endpoint != "" {
 				objects, err := media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)
 				if err != nil {

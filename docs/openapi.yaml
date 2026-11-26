@@ -31,6 +31,7 @@ tags:
   - name: Analytics
   - name: Reports
   - name: Moderation
+  - name: Notifications
 paths:
   /health:
     get:
@@ -2536,6 +2537,221 @@ paths:
               $ref: '#/components/headers/VaryCookie'
         default:
           $ref: '#/components/responses/Error'
+  /me/notifications:
+    get:
+      operationId: listNotifications
+      tags: [Notifications]
+      summary: List the current account’s notifications
+      description: |
+        Ordered by updatedAt descending and ID descending. Grouping can move an existing row to the front of the list.
+        Use nextCursor to continue and deduplicate rows by id. The response includes unavailable rows.
+      security:
+        - session: []
+        - localSession: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationCursor'
+          description: Omission or an empty value starts from the newest row.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: unread
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: True selects unread rows only. False selects all rows.
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationCategory'
+          description: Filters by category. Omission selects all categories.
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationPageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/NotificationListValidation'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/notifications/summary:
+    get:
+      operationId: notificationSummary
+      tags: [Notifications]
+      summary: Get the unread notification count
+      description: |
+        Counts unread rows across categories, including unavailable rows, up to 100.
+        Clients can poll every 30–60 seconds. This read does not consume the shared quota for browser mutations.
+      security:
+        - session: []
+        - localSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationSummaryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/notifications/{id}/read:
+    post:
+      operationId: readNotification
+      tags: [Notifications]
+      summary: Mark one notification as read
+      description: |
+        Idempotent. Repeating the operation preserves the original read time and returns the current unread count.
+      security:
+        - session: []
+          csrfCookie: []
+          csrf: []
+        - localSession: []
+          localCsrfCookie: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/NotificationID'
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationSummaryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          $ref: '#/components/responses/NotificationNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/notifications/read-all:
+    post:
+      operationId: readAllNotifications
+      tags: [Notifications]
+      summary: Mark notifications as read through a cutoff
+      description: |
+        Marks unread rows with updatedAt at or before until, optionally in one category. Use the latest activity time
+        already shown to the caller to avoid marking newly updated groups as read. With {} the cutoff is the start
+        of the database update. The response includes the exact number marked and the capped total unread count.
+      security:
+        - session: []
+          csrfCookie: []
+          csrf: []
+        - localSession: []
+          localCsrfCookie: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadAllNotificationsInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadAllNotificationsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '415':
+          $ref: '#/components/responses/BadContentType'
+        '422':
+          $ref: '#/components/responses/InvalidRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/notifications/{id}:
+    delete:
+      operationId: deleteNotification
+      tags: [Notifications]
+      summary: Delete one notification
+      description: |
+        Deletes a row belonging to the current account and returns the current unread count.
+      security:
+        - session: []
+          csrfCookie: []
+          csrf: []
+        - localSession: []
+          localCsrfCookie: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/NotificationID'
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationSummaryResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          $ref: '#/components/responses/NotificationNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/notification-preferences:
+    get:
+      operationId: getNotificationPreferences
+      tags: [Notifications]
+      summary: List notification preferences
+      description: |
+        Returns all six categories in a stable order. A category is enabled by default.
+      security:
+        - session: []
+        - localSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationPreferencesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: updateNotificationPreferences
+      tags: [Notifications]
+      summary: Update notification preferences
+      description: |
+        Applies changes atomically and returns all categories. Categories omitted from the array keep their current setting.
+        Changes apply to future events. Locked categories are always enabled.
+      security:
+        - session: []
+          csrfCookie: []
+          csrf: []
+        - localSession: []
+          localCsrfCookie: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNotificationPreferencesInput'
+      responses:
+        '200':
+          $ref: '#/components/responses/NotificationPreferencesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '415':
+          $ref: '#/components/responses/BadContentType'
+        '422':
+          $ref: '#/components/responses/NotificationPreferenceValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
   /me/feed:
     get:
       operationId: feed
@@ -3691,6 +3907,12 @@ components:
       name: etheyl_csrf
       description: HttpOnly CSRF cookie in local HTTP mode.
   parameters:
+    NotificationID:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/EntityID'
     ReportID:
       in: path
       name: id
@@ -3804,6 +4026,248 @@ components:
           schema:
             $ref: '#/components/schemas/PostInput'
   schemas:
+    NotificationCategory:
+      type: string
+      enum: [content, interactions, audience, billing, moderation, security]
+      description: |
+        content — Публикации авторов; interactions — Комментарии и оценки; audience — Новые подписчики;
+        billing — Платежи и подписки; moderation — Модерация; security — Безопасность.
+        Billing, moderation and security are mandatory.
+    NotificationType:
+      type: string
+      enum:
+        - new_posts
+        - post_comments
+        - post_likes
+        - new_subscription
+        - subscription_expiring
+        - subscription_stopped
+        - payment_succeeded
+        - payment_failed
+        - payment_review
+        - content_hidden
+        - content_restored
+        - account_unblocked
+        - password_changed
+        - email_change_requested
+        - email_changed
+    NotificationCursor:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: ^[A-Za-z0-9_-]+$
+      description: Opaque exclusive position in the caller's list. Pass the returned nextCursor unchanged with the same filters.
+    Notification:
+      type: object
+      required: [id, type, category, count, createdAt, updatedAt, read, available]
+      description: |
+        Related fields that do not apply are null. When available is false, all related fields and code are null.
+        Render a neutral message and keep the item in the list and in the unread count until read or deleted.
+        When available is true, the following fields are populated.
+
+        | Type | Category | Related fields |
+        | --- | --- | --- |
+        | new_posts | content | author, post (latest visible post in the group) |
+        | post_comments, post_likes | interactions | author and post (the recipient's own post) |
+        | new_subscription | audience | tier (the recipient's own level). Subscriber identity is private |
+        | subscription_expiring | billing | author, tier, subscription (paid-until date reported by the event) |
+        | subscription_stopped | billing | author, tier, subscription (current paid-until date), code |
+        | payment_succeeded | billing | payment |
+        | payment_failed, payment_review | billing | payment, code |
+        | content_hidden, content_restored | moderation | author, post (recipient's own target post or parent of a visible comment by the recipient) |
+        | account_unblocked | moderation | None |
+        | password_changed, email_change_requested, email_changed | security | None |
+
+        A published paid post may have a visible title without a paid grant. The owner can see the title of their
+        own published post even when moderation hides it. Comment links require current discussion access.
+        Notification payloads contain no URLs, post bodies, teasers, comment text, identities of actors or private
+        moderation reasons.
+      properties:
+        id:
+          $ref: '#/components/schemas/EntityID'
+          description: Notification ID. Use it to mark as read, delete and deduplicate pages.
+        type:
+          $ref: '#/components/schemas/NotificationType'
+          description: Event type used to select the display message.
+        category:
+          $ref: '#/components/schemas/NotificationCategory'
+          description: Category used to filter the list and configure future delivery.
+        count:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Stored number of grouped events. Independent of how many targets remain visible.
+        createdAt:
+          type: string
+          format: date-time
+          description: Time the notification row was created.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Time of the most recent activity in the row. Marking it read leaves this value unchanged.
+        read:
+          type: boolean
+          description: Whether the caller marked this row as read.
+        available:
+          type: boolean
+          description: Whether the caller can currently see the referenced object. Account-only notices are available.
+        author:
+          anyOf:
+            - type: object
+              required: [nickname, displayName]
+              properties:
+                nickname:
+                  $ref: '#/components/schemas/Nickname'
+                  description: Current public author nickname.
+                displayName:
+                  type: string
+                  description: Current public author display name.
+            - type: 'null'
+        post:
+          anyOf:
+            - type: object
+              required: [id, title]
+              properties:
+                id:
+                  $ref: '#/components/schemas/EntityID'
+                title:
+                  type: string
+                  description: Current visible post title.
+            - type: 'null'
+        tier:
+          anyOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id:
+                  $ref: '#/components/schemas/EntityID'
+                name:
+                  type: string
+                  description: Current name of the associated subscription tier.
+            - type: 'null'
+        subscription:
+          anyOf:
+            - type: object
+              required: [id, paidUntil]
+              properties:
+                id:
+                  $ref: '#/components/schemas/EntityID'
+                  description: ID of the subscriber's billing agreement, as returned by GET /me/subscriptions.
+                paidUntil:
+                  type: [string, 'null']
+                  format: date-time
+                  description: End of the relevant paid period. Null if a stopped agreement has no recorded paid period.
+            - type: 'null'
+        payment:
+          anyOf:
+            - type: object
+              required: [id, amountKopecks, status]
+              properties:
+                id:
+                  $ref: '#/components/schemas/PaymentID'
+                  description: Opaque local payment ID accepted by GET /me/payments/{id}.
+                amountKopecks:
+                  $ref: '#/components/schemas/ChargeAmount'
+                  description: Amount of the payment in RUB kopecks.
+                status:
+                  type: string
+                  enum: [queued, pending, succeeded, canceled, review]
+                  description: Current payment status.
+            - type: 'null'
+        code:
+          type: [string, 'null']
+          enum: [canceled, tier_archived, author_blocked, account_blocked, author_deleted, account_deleted,
+                 payment_canceled, provider_rejected, provider_unavailable, renewal_stopped, unknown_result, null]
+          description: Public subscription stop or payment failure/review code recorded by the event.
+    NotificationPage:
+      type: object
+      required: [notifications, nextCursor]
+      properties:
+        notifications:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Notification'
+        nextCursor:
+          anyOf:
+            - $ref: '#/components/schemas/NotificationCursor'
+            - type: 'null'
+          description: Null when no further page exists at the time of the query.
+    NotificationSummary:
+      type: object
+      required: [unreadCount]
+      properties:
+        unreadCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Unread row count across all categories, including unavailable rows. 100 means 100 or more.
+    ReadAllNotificationsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        until:
+          type: [string, 'null']
+          format: date-time
+          description: Inclusive activity cutoff. Omission or null uses the start of the database update.
+        category:
+          anyOf:
+            - $ref: '#/components/schemas/NotificationCategory'
+            - type: 'null'
+          description: Limits the operation to this category. Omission or null selects all categories.
+    ReadAllNotificationsResult:
+      allOf:
+        - $ref: '#/components/schemas/NotificationSummary'
+        - type: object
+          required: [marked]
+          properties:
+            marked:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Exact number of rows newly marked as read by this request.
+    NotificationPreference:
+      type: object
+      required: [category, enabled, locked]
+      properties:
+        category:
+          $ref: '#/components/schemas/NotificationCategory'
+        enabled:
+          type: boolean
+          description: Whether new events in this category are delivered. Defaults to true.
+        locked:
+          type: boolean
+          description: True for a mandatory category. Its enabled value is always true.
+    NotificationPreferences:
+      type: object
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/NotificationPreference'
+          description: All categories in the order content, interactions, audience, billing, moderation, security.
+    UpdateNotificationPreferencesInput:
+      type: object
+      required: [categories]
+      additionalProperties: false
+      properties:
+        categories:
+          type: array
+          maxItems: 6
+          description: Changes to apply. Each category may appear once. An empty array makes no changes.
+          items:
+            type: object
+            required: [category, enabled]
+            additionalProperties: false
+            properties:
+              category:
+                $ref: '#/components/schemas/NotificationCategory'
+              enabled:
+                type: boolean
+                description: Set to false to stop future notifications from an optional category.
     InteractionSummary:
       type: object
       required: [likeCount, liked, commentCount]
@@ -4776,7 +5240,10 @@ components:
           properties:
             code:
               type: string
-              description: Machine-readable error code. Operations document the codes applicable to their responses.
+              description: |
+                Machine-readable error code. Operations document the codes applicable to their responses.
+                For notifications, invalid_cursor identifies an invalid list cursor and category_locked identifies
+                an attempt to disable a mandatory category.
               examples:
                 - validation
                 - unauthorized
@@ -4798,6 +5265,8 @@ components:
                 - current_password_invalid
                 - pending_payments
                 - report_closed
+                - invalid_cursor
+                - category_locked
                 - internal
                 - unavailable
             message:
@@ -4868,6 +5337,104 @@ components:
       pattern: ^[A-Za-z0-9_-]+$
       description: Opaque feed position. Pass the returned nextCursor unchanged in the next request.
   responses:
+    NotificationPageResponse:
+      description: Notification page with the cursor for the next page.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationPage'
+    NotificationSummaryResponse:
+      description: The current unread count across all categories.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationSummary'
+    ReadAllNotificationsResponse:
+      description: Number marked and the current unread count.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReadAllNotificationsResult'
+    NotificationPreferencesResponse:
+      description: Effective notification preferences for all categories.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationPreferences'
+    NotificationListValidation:
+      description: invalid_cursor for a malformed cursor or validation for invalid filters.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code:
+                        type: string
+                        enum: [invalid_cursor, validation]
+    NotificationPreferenceValidation:
+      description: category_locked when disabling a mandatory category or validation for malformed input.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code:
+                        type: string
+                        enum: [category_locked, validation]
+    NotificationNotFound:
+      description: The ID is invalid, the row does not exist or the row belongs to another account.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code:
+                        type: string
+                        const: not_found
     AccountMessage:
       description: Account operation accepted or completed, as indicated by the status code.
       headers:

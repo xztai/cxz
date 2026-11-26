@@ -355,7 +355,7 @@ func (s *Service) DeleteAccount(ctx context.Context, userID int64, currentHash, 
 		return err
 	}
 	for _, step := range []func(context.Context, int64) error{
-		q.RevokeSessions, q.RevokeActionTokens, q.ClearCurrentPasswordFailures,
+		q.RevokeSessions, q.RevokeActionTokens, q.ClearCurrentPasswordFailures, q.DeleteAccountNotifications,
 		q.DeleteAccountPostMedia, q.DeleteAccountProfileImages,
 		q.DeleteAccountComments, q.DeleteAccountLikes, q.DeleteAccountPosts,
 		q.DeleteAccountUnusedTiers, q.AnonymizeAccountTiers,

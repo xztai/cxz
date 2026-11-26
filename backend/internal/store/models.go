@@ -103,6 +103,27 @@ type ModerationTarget struct {
 	State      string
 }
 
+type Notification struct {
+	ID        int64
+	UserID    int64
+	Type      string
+	Category  string
+	Count     int64
+	Params    []byte
+	GroupKey  pgtype.Text
+	DedupeKey pgtype.Text
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+	ReadAt    pgtype.Timestamptz
+}
+
+type NotificationPreference struct {
+	UserID    int64
+	Category  string
+	Enabled   bool
+	UpdatedAt pgtype.Timestamptz
+}
+
 type Payment struct {
 	ID              string
 	AgreementID     int64
