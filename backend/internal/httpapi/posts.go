@@ -230,6 +230,11 @@ func (s *Server) changePublication(w http.ResponseWriter, r *http.Request, publi
 	if n == 0 {
 		return missing()
 	}
+	if publish {
+		if err := q.EnqueuePublicationNotification(r.Context(), id); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		return err
 	}

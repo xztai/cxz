@@ -18,6 +18,7 @@ import (
 	"etheyl.local/backend/internal/billing"
 	"etheyl.local/backend/internal/config"
 	"etheyl.local/backend/internal/media"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/observability"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,7 @@ type Server struct {
 	cfg      config.Config
 	log      *slog.Logger
 	accounts *accounts.Service
+	notices  *notifications.Service
 	images   media.Storage
 	files    media.Objects
 }
@@ -70,7 +72,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*Server, e
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{billing: payments, pool: pool, q: store.New(pool), cfg: cfg, log: logger, accounts: service}
+	s := &Server{billing: payments, pool: pool, q: store.New(pool), cfg: cfg, log: logger, accounts: service, notices: notifications.New(logger)}
 	if cfg.S3Endpoint != "" {
 		var storage *media.S3
 		storage, err = media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)

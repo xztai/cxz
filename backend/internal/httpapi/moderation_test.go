@@ -616,6 +616,7 @@ func TestIntegrationModerationPaymentReview(t *testing.T) {
 			if err != nil || again.Status != "review" || !again.CompletedAt.Time.Equal(p.CompletedAt.Time) {
 				t.Fatal(again.Status, again.CompletedAt, err)
 			}
+			assertPaymentEvent(t, reader, mustID(t, modID(t, reader, "reader")), p.ID, "review", "moderation_payment_captured", false)
 			if postResult(t, reader.expect("GET", "/posts/"+f.post.ID, "", 200)).CanRead {
 				t.Fatal("review granted access")
 			}
@@ -695,12 +696,15 @@ func TestIntegrationModerationUnknownPaymentIsNeverResent(t *testing.T) {
 	if err != nil || p.Status != "review" || p.ProviderID != "" || p.FailureCode != "moderation_unknown_result" || f.provider.calls() != 1 {
 		t.Fatal(p.Status, p.FailureCode, f.provider.calls(), err)
 	}
+	readerID := mustID(t, modID(t, f.h, "reader"))
+	assertPaymentEvent(t, f.h, readerID, p.ID, "review", "moderation_unknown_result", false)
 	f.provider.succeed(f.payment.ID)
 	modWebhook(t, f.h, "remote-"+f.payment.ID)
 	p, err = f.h.server.q.PaymentByID(t.Context(), f.payment.ID)
 	if err != nil || p.Status != "review" || p.FailureCode != "moderation_payment_captured" || !p.CompletedAt.Valid {
 		t.Fatal(p.Status, p.FailureCode, err)
 	}
+	assertPaymentEvent(t, f.h, readerID, p.ID, "review", "moderation_payment_captured", false)
 }
 
 func TestIntegrationModerationConcurrentBlockAndCheckout(t *testing.T) {

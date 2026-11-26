@@ -3,11 +3,13 @@ package accounts
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"etheyl.local/backend/internal/auth"
 	"etheyl.local/backend/internal/config"
 	"etheyl.local/backend/internal/mailqueue"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -22,6 +24,7 @@ type Service struct {
 	q             *store.Queries
 	cfg           config.Config
 	box           *mailqueue.Cipher
+	notices       *notifications.Service
 	dummyPassword string
 	passwordSlots chan struct{}
 }
@@ -52,7 +55,7 @@ func New(pool *pgxpool.Pool, cfg config.Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{pool: pool, q: store.New(pool), cfg: cfg, box: box, dummyPassword: dummy, passwordSlots: make(chan struct{}, 4)}, nil
+	return &Service{pool: pool, q: store.New(pool), cfg: cfg, box: box, notices: notifications.New(slog.Default()), dummyPassword: dummy, passwordSlots: make(chan struct{}, 4)}, nil
 }
 func (s *Service) passwordSlot(ctx context.Context) (func(), error) {
 	if err := ctx.Err(); err != nil {
@@ -439,6 +442,12 @@ func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSess
 	}
 	if err != nil {
 		return Session{}, err
+	}
+	if purpose == "reset" {
+		if err := clearEmailChangeNotice(ctx, q, u.ID); err != nil {
+			return Session{}, err
+		}
+		s.notifySecurity(ctx, tx, u.ID, notifications.PasswordChanged)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Session{}, err

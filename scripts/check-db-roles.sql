@@ -14,7 +14,8 @@ BEGIN
   'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
   'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
   'moderation_reports', 'moderation_audit', 'goose_db_version',
-  'pending_email_changes', 'current_password_failures', 'account_media_deletions'
+  'pending_email_changes', 'current_password_failures', 'account_media_deletions',
+  'notifications', 'notification_preferences', 'notification_jobs', 'notification_stopped_subscriptions', 'notified_post_likes'
  ] LOOP
   SELECT c.oid, c.relowner INTO table_oid, owner_oid
    FROM pg_class c
@@ -29,7 +30,7 @@ BEGIN
 
   -- Each application identity column, including goose's, must still have an owned sequence.
   IF table_name IN ('users', 'mail_outbox', 'subscription_tiers', 'posts', 'post_media',
-                    'billing_agreements', 'post_comments', 'moderation_reports', 'moderation_audit', 'goose_db_version')
+                    'billing_agreements', 'notifications', 'post_comments', 'moderation_reports', 'moderation_audit', 'goose_db_version')
      AND pg_get_serial_sequence(format('public.%I', table_name), 'id') IS NULL THEN
    RAISE EXCEPTION 'Missing owned sequence for public.%.id', table_name;
   END IF;
@@ -48,7 +49,8 @@ BEGIN
   'public.protect_used_tier()', 'public.mark_referenced_tier()',
   'public.stop_billing_for_tier()', 'public.stop_billing_for_user()',
   'public.post_readable(public.posts,bigint)', 'public.account_visible(timestamptz,boolean)',
-  'public.content_visible(timestamptz,bigint)', 'public.protect_moderation_audit()'
+  'public.content_visible(timestamptz,bigint)', 'public.protect_moderation_audit()',
+  'public.notification_publication_recipients(bigint,bigint,integer)'
  ] LOOP
   SELECT p.proowner INTO owner_oid
    FROM pg_proc p WHERE p.oid = to_regprocedure(function_signature) AND p.prokind = 'f';
@@ -59,6 +61,9 @@ BEGIN
    RAISE EXCEPTION 'Application function % must be owned by etheyl_migrator', function_signature;
   END IF;
  END LOOP;
+ IF has_function_privilege('etheyl_api', 'public.notification_publication_recipients(bigint,bigint,integer)', 'EXECUTE') THEN
+  RAISE EXCEPTION 'API unexpectedly can run the publication fan-out selection';
+ END IF;
  IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('public.moderation_targets')
                 AND relkind='v' AND relowner=migrator) THEN
   RAISE EXCEPTION 'Moderation view must be owned by etheyl_migrator';
@@ -81,6 +86,11 @@ SELECT id,auto_renew FROM billing_agreements LIMIT 0;
 SELECT id,evidence FROM moderation_reports LIMIT 0;
 SELECT id,reason FROM moderation_audit LIMIT 0;
 SELECT state FROM moderation_targets LIMIT 0;
+SELECT id,params FROM notifications LIMIT 0;
+SELECT enabled FROM notification_preferences LIMIT 0;
+INSERT INTO notification_jobs(kind,subject_id)
+ SELECT 'new_posts',1 WHERE false ON CONFLICT DO NOTHING;
+INSERT INTO notified_post_likes(post_id,user_id) SELECT 1,1 WHERE false ON CONFLICT DO NOTHING;
 DELETE FROM mail_outbox WHERE recipient_user_id IS NULL AND token_hash='' AND recipient='' AND kind='action' AND false;
 SELECT new_email FROM pending_email_changes LIMIT 0;
 DELETE FROM current_password_failures WHERE user_id=0;
@@ -113,6 +123,15 @@ RESET ROLE;
 SET LOCAL ROLE etheyl_worker;
 SELECT object_key FROM profile_images LIMIT 0;
 SELECT id,email,blocked_at FROM users LIMIT 0;
+SELECT id FROM users WHERE false FOR SHARE;
+SELECT p.id,u.id FROM posts p JOIN users u ON u.id=p.author_id
+ WHERE p.published_at IS NOT NULL AND p.hidden_at IS NULL AND u.deleted_at IS NULL AND false FOR SHARE OF p,u;
+SELECT subscriber_id,can_read FROM notification_publication_recipients(0,0,1);
+SELECT kind FROM notification_jobs WHERE false FOR UPDATE SKIP LOCKED;
+SELECT enabled FROM notification_preferences LIMIT 0;
+INSERT INTO notifications(user_id,type,category,params)
+ SELECT 1,'new_posts','content','{}'::jsonb WHERE false;
+DELETE FROM notification_stopped_subscriptions WHERE false;
 SELECT id,status FROM payments LIMIT 0;
 SELECT id,auto_renew FROM billing_agreements LIMIT 0;
 UPDATE subscriptions SET expires_at=expires_at WHERE false;

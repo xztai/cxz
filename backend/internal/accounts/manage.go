@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"errors"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"etheyl.local/backend/internal/billing"
 	"etheyl.local/backend/internal/mailqueue"
 	"etheyl.local/backend/internal/media"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -133,6 +135,10 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, currentHash,
 	if err := s.securityNotice(ctx, q, u.Email, "Пароль изменён"); err != nil {
 		return err
 	}
+	if err := clearEmailChangeNotice(ctx, q, u.ID); err != nil {
+		return err
+	}
+	s.notifySecurity(ctx, tx, u.ID, notifications.PasswordChanged)
 	return tx.Commit(ctx)
 }
 
@@ -236,6 +242,10 @@ func (s *Service) RequestEmailChange(ctx context.Context, userID int64, currentH
 			return err
 		}
 	}
+	if err := clearEmailChangeNotice(ctx, q, u.ID); err != nil {
+		return err
+	}
+	s.notifySecurity(ctx, tx, u.ID, notifications.EmailChangeRequested)
 	return tx.Commit(ctx)
 }
 
@@ -291,6 +301,10 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, token string) error {
 	if err := s.securityNotice(ctx, q, u.Email, "Email изменён"); err != nil {
 		return err
 	}
+	if err := clearEmailChangeNotice(ctx, q, u.ID); err != nil {
+		return err
+	}
+	s.notifySecurity(ctx, tx, u.ID, notifications.EmailChanged)
 	return tx.Commit(ctx)
 }
 
@@ -316,6 +330,9 @@ func (s *Service) CancelEmailChange(ctx context.Context, userID int64, currentHa
 	}
 	if count == 0 {
 		return problem("email_change_not_pending", "Нет ожидающей смены email.")
+	}
+	if err := clearEmailChangeNotice(ctx, store.New(tx), userID); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
@@ -343,7 +360,7 @@ func (s *Service) DeleteAccount(ctx context.Context, userID int64, currentHash, 
 	if u.IsAdmin {
 		return problem("admin_cannot_delete", "Администратор не может удалить свой аккаунт.")
 	}
-	if err := billing.StopForAccountDeletion(ctx, q, u.ID); err != nil {
+	if err := billing.StopForAccountDeletion(ctx, tx, s.notices, u.ID); err != nil {
 		return err
 	}
 	if err := q.DeleteAccountAuthMail(ctx, store.DeleteAccountAuthMailParams{UserID: u.ID, Email: u.Email}); err != nil {
@@ -357,7 +374,7 @@ func (s *Service) DeleteAccount(ctx context.Context, userID int64, currentHash, 
 	for _, step := range []func(context.Context, int64) error{
 		q.RevokeSessions, q.RevokeActionTokens, q.ClearCurrentPasswordFailures, q.DeleteAccountNotifications,
 		q.DeleteAccountPostMedia, q.DeleteAccountProfileImages,
-		q.DeleteAccountComments, q.DeleteAccountLikes, q.DeleteAccountPosts,
+		q.DeleteAccountComments, q.DeleteAccountLikes, q.DeleteAccountNotifiedLikes, q.DeleteAccountPosts,
 		q.DeleteAccountUnusedTiers, q.AnonymizeAccountTiers,
 		q.DeleteEmptyAccountProfile, q.AnonymizeAccountProfile, q.MarkAccountDeleted,
 	} {
@@ -369,6 +386,17 @@ func (s *Service) DeleteAccount(ctx context.Context, userID int64, currentHash, 
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func clearEmailChangeNotice(ctx context.Context, q *store.Queries, userID int64) error {
+	return notifications.DeleteByPrefix(ctx, q, userID, notifications.EmailChangeRequested, "email_change_requested:", false)
+}
+
+func (s *Service) notifySecurity(ctx context.Context, tx pgx.Tx, userID int64, kind notifications.Type) {
+	// The random event identifier is independent of credentials and action tokens.
+	_ = s.notices.Emit(ctx, tx, notifications.Event{
+		Type: kind, RecipientID: userID, DedupeKey: string(kind) + ":" + rand.Text(),
+	})
 }
 
 func (s *Service) securityNotice(ctx context.Context, q *store.Queries, email, event string) error {

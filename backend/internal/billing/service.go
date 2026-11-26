@@ -2,8 +2,10 @@ package billing
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"etheyl.local/backend/internal/auth"
 	"etheyl.local/backend/internal/config"
 	"etheyl.local/backend/internal/mailqueue"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/observability"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -35,6 +38,7 @@ type Service struct {
 	cfg      config.Config
 	provider Provider
 	box      *mailqueue.Cipher
+	notices  *notifications.Service
 }
 
 func New(pool *pgxpool.Pool, cfg config.Config) (*Service, error) {
@@ -46,7 +50,7 @@ func NewWithProvider(pool *pgxpool.Pool, cfg config.Config, provider Provider) (
 	if err != nil {
 		return nil, err
 	}
-	return &Service{pool: pool, q: store.New(pool), cfg: cfg, provider: provider, box: box}, nil
+	return &Service{pool: pool, q: store.New(pool), cfg: cfg, provider: provider, box: box, notices: notifications.New(slog.Default())}, nil
 }
 func (s *Service) Enabled() bool { return s.cfg.YooKassaShopID != "" && s.cfg.YooKassaAPIKey != "" }
 func (s *Service) newPayment(ctx context.Context, q *store.Queries, a store.BillingAgreement, tier, price int64, renewal, save bool) (store.Payment, error) {
@@ -155,12 +159,11 @@ func (s *Service) Checkout(ctx context.Context, user, tier, price int64, renew b
 	return finish(p.ID)
 }
 
-// All billing mutations lock author -> agreement -> payment. Provider calls run outside transactions.
+// All billing mutations lock users -> creator -> agreement -> payment. Provider calls run outside transactions.
 func (s *Service) lockAgreement(ctx context.Context, id, user int64) (pgx.Tx, *store.Queries, store.BillingAgreement, error) {
 	var a store.BillingAgreement
 	// Owner lookup is read-only; revalidate after locking.
-	authorID, err := s.q.AgreementAuthor(ctx, store.AgreementAuthorParams{ID: id, SubscriberID: user})
-	a.AuthorID = authorID
+	owner, err := s.q.AgreementAuthor(ctx, store.AgreementAuthorParams{ID: id, SubscriberID: user})
 	if err != nil {
 		return nil, nil, a, err
 	}
@@ -169,7 +172,11 @@ func (s *Service) lockAgreement(ctx context.Context, id, user int64) (pgx.Tx, *s
 		return nil, nil, a, err
 	}
 	q := store.New(tx)
-	if _, err = q.LockCreator(ctx, a.AuthorID); err != nil {
+	if err := q.LockCheckoutUsers(ctx, store.LockCheckoutUsersParams{SubscriberID: owner.SubscriberID, AuthorID: owner.AuthorID}); err != nil {
+		rollback(tx)
+		return nil, nil, a, err
+	}
+	if _, err = q.LockCreator(ctx, owner.AuthorID); err != nil {
 		rollback(tx)
 		return nil, nil, a, err
 	}
@@ -314,7 +321,7 @@ func (s *Service) prepareSend(ctx context.Context, p store.Payment) (store.Payme
 	// A blocked, previously authorized attempt without a provider ID can
 	// still be reconciled by a verified webhook. A new POST could create a charge.
 	if p.ModerationHold && p.ProviderID == "" {
-		if err = q.ReviewPayment(ctx, store.ReviewPaymentParams{ID: p.ID, FailureCode: "moderation_unknown_result"}); err != nil {
+		if err = s.reviewPayment(ctx, tx, q, a, p, "moderation_unknown_result"); err != nil {
 			return p, false, err
 		}
 		return p, false, tx.Commit(ctx)
@@ -332,7 +339,7 @@ func (s *Service) prepareSend(ctx context.Context, p store.Payment) (store.Payme
 			return p, false, tierErr
 		}
 		if !a.AutoRenew || !allowed || tierErr != nil {
-			if err = q.FinishPayment(ctx, store.FinishPaymentParams{ID: p.ID, Status: "canceled", FailureCode: "renewal_stopped"}); err != nil {
+			if err = s.finishPayment(ctx, tx, q, a, p, store.FinishPaymentParams{ID: p.ID, Status: "canceled", FailureCode: "renewal_stopped"}); err != nil {
 				return p, false, err
 			}
 			return p, false, tx.Commit(ctx)
@@ -357,12 +364,12 @@ func (s *Service) process(ctx context.Context, p store.Payment) error {
 	if p.ProviderID == "" {
 		// YooKassa remembers idempotence keys for 24h. Never POST after that window.
 		if time.Since(p.FirstSentAt.Time) >= 23*time.Hour {
-			return s.q.ReviewPayment(ctx, store.ReviewPaymentParams{ID: p.ID, FailureCode: "unknown_result"})
+			return s.markForReview(ctx, p, "unknown_result")
 		}
 		remote, err = s.provider.Create(ctx, p.ID, p.RequestBody)
 		if err == nil {
 			if !s.matches(p, remote) {
-				return s.q.ReviewPayment(ctx, store.ReviewPaymentParams{ID: p.ID, FailureCode: "provider_mismatch"})
+				return s.markForReview(ctx, p, "provider_mismatch")
 			}
 			if err = s.q.UpdateProviderPayment(ctx, store.UpdateProviderPaymentParams{ID: p.ID, ProviderID: remote.ID, ConfirmationUrl: safeConfirmation(remote.Confirmation.URL)}); err != nil {
 				return err
@@ -457,13 +464,13 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 		return outcome, nil
 	}
 	if !matched {
-		if err = q.ReviewPayment(ctx, store.ReviewPaymentParams{ID: p.ID, FailureCode: "provider_mismatch"}); err != nil {
+		if err = s.reviewPayment(ctx, tx, q, a, p, "provider_mismatch"); err != nil {
 			return "", err
 		}
 		return commit(ReconciliationReview)
 	}
 	if r.Status == "canceled" {
-		if err = s.finishFailure(ctx, q, a, p, r.ID, "payment_canceled"); err != nil {
+		if err = s.finishFailure(ctx, tx, q, a, p, r.ID, "payment_canceled"); err != nil {
 			return "", err
 		}
 		return commit(ReconciliationCanceled)
@@ -475,7 +482,7 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 		return commit(ReconciliationPending)
 	}
 	if r.Status != "succeeded" {
-		if err = q.ReviewPayment(ctx, store.ReviewPaymentParams{ID: p.ID, FailureCode: "unexpected_status"}); err != nil {
+		if err = s.reviewPayment(ctx, tx, q, a, p, "unexpected_status"); err != nil {
 			return "", err
 		}
 		return commit(ReconciliationReview)
@@ -484,7 +491,7 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 		return "", ErrProvider
 	}
 	if p.ModerationHold {
-		if err = q.FinishPayment(ctx, store.FinishPaymentParams{ID: p.ID, ProviderID: r.ID, Status: "review", FailureCode: "moderation_payment_captured"}); err != nil {
+		if err = s.finishPayment(ctx, tx, q, a, p, store.FinishPaymentParams{ID: p.ID, ProviderID: r.ID, Status: "review", FailureCode: "moderation_payment_captured"}); err != nil {
 			return "", err
 		}
 		return commit(ReconciliationReview)
@@ -510,13 +517,22 @@ func (s *Service) apply(ctx context.Context, p store.Payment, r RemotePayment) (
 	if err = q.PutPaidAccess(ctx, store.PutPaidAccessParams{SubscriberID: a.SubscriberID, AuthorID: a.AuthorID, TierID: p.TierID, StartsAt: ts(start), ExpiresAt: ts(end)}); err != nil {
 		return "", err
 	}
-	if err = q.FinishPayment(ctx, store.FinishPaymentParams{ID: p.ID, ProviderID: r.ID, Status: "succeeded", PeriodStart: ts(start), PeriodEnd: ts(end)}); err != nil {
+	if err = s.finishPayment(ctx, tx, q, a, p, store.FinishPaymentParams{ID: p.ID, ProviderID: r.ID, Status: "succeeded", PeriodStart: ts(start), PeriodEnd: ts(end)}); err != nil {
 		return "", err
+	}
+	if err := notifications.DeleteByPrefix(ctx, q, a.SubscriberID, notifications.SubscriptionExpiring, fmt.Sprintf("expiring:%d:", a.ID), true); err != nil {
+		return "", err
+	}
+	if !p.Renewal && !a.PaidUntil.Valid {
+		_ = s.notices.Emit(ctx, tx, notifications.Event{
+			Type: notifications.NewSubscription, RecipientID: a.AuthorID,
+			Params: jsontext.Value(fmt.Sprintf(`{"tierId":%d}`, p.TierID)),
+		})
 	}
 	return commit(ReconciliationSucceeded)
 }
-func (s *Service) finishFailure(ctx context.Context, q *store.Queries, a store.BillingAgreement, p store.Payment, provider, reason string) error {
-	if err := q.FinishPayment(ctx, store.FinishPaymentParams{ID: p.ID, ProviderID: provider, Status: "canceled", FailureCode: reason}); err != nil {
+func (s *Service) finishFailure(ctx context.Context, tx pgx.Tx, q *store.Queries, a store.BillingAgreement, p store.Payment, provider, reason string) error {
+	if err := s.finishPayment(ctx, tx, q, a, p, store.FinishPaymentParams{ID: p.ID, ProviderID: provider, Status: "canceled", FailureCode: reason}); err != nil {
 		return err
 	}
 	if err := q.StopAgreement(ctx, store.StopAgreementParams{ID: a.ID, StoppedReason: reason}); err != nil {
@@ -544,7 +560,7 @@ func (s *Service) reject(ctx context.Context, p store.Payment, reason string) er
 	if p.Status == "succeeded" || p.Status == "canceled" {
 		return nil
 	}
-	if err = s.finishFailure(ctx, q, a, p, p.ProviderID, reason); err != nil {
+	if err = s.finishFailure(ctx, tx, q, a, p, p.ProviderID, reason); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -576,7 +592,8 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 // StopForAccountDeletion runs under the deleting user's row lock. The same lock
 // excludes new checkouts. The creator and agreement locks exclude renewal and
 // reconciliation until the deletion commits.
-func StopForAccountDeletion(ctx context.Context, q *store.Queries, userID int64) error {
+func StopForAccountDeletion(ctx context.Context, tx pgx.Tx, notices *notifications.Service, userID int64) error {
+	q := store.New(tx)
 	if _, err := q.LockCreator(ctx, userID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -590,8 +607,22 @@ func StopForAccountDeletion(ctx context.Context, q *store.Queries, userID int64)
 	if pending {
 		return problem("pending_payments", "Дождитесь завершения платежей перед удалением аккаунта.")
 	}
+	if err := q.StageStoppedSubscriptions(ctx, store.StageStoppedSubscriptionsParams{AuthorID: userID, Code: notifications.AuthorDeleted}); err != nil {
+		return err
+	}
 	if err := q.StopDeletedAccountAgreements(ctx, userID); err != nil {
 		return err
 	}
-	return q.CancelDeletedAccountRenewals(ctx, userID)
+	rows, err := q.CancelDeletedAccountRenewals(ctx, userID)
+	if err != nil {
+		return err
+	}
+	events := make([]notifications.Event, 0, len(rows))
+	for _, row := range rows {
+		if row.SubscriberID != userID {
+			events = append(events, notifications.PaymentEvent(row.SubscriberID, row.PaymentID, "canceled", row.FailureCode, row.Renewal))
+		}
+	}
+	_ = notices.EmitBatch(ctx, tx, events)
+	return nil
 }

@@ -94,9 +94,9 @@ func (q *Queries) HasOpenModerationReport(ctx context.Context, arg HasOpenModera
 	return column_1, err
 }
 
-const insertModerationAudit = `-- name: InsertModerationAudit :exec
+const insertModerationAudit = `-- name: InsertModerationAudit :one
 INSERT INTO moderation_audit(actor_id,action,target_type,target_id,report_id,reason,created_at)
-VALUES($1,$2,$3,$4,$5,$6,statement_timestamp())
+VALUES($1,$2,$3,$4,$5,$6,statement_timestamp()) RETURNING id
 `
 
 type InsertModerationAuditParams struct {
@@ -108,8 +108,8 @@ type InsertModerationAuditParams struct {
 	Reason     string
 }
 
-func (q *Queries) InsertModerationAudit(ctx context.Context, arg InsertModerationAuditParams) error {
-	_, err := q.db.Exec(ctx, insertModerationAudit,
+func (q *Queries) InsertModerationAudit(ctx context.Context, arg InsertModerationAuditParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertModerationAudit,
 		arg.ActorID,
 		arg.Action,
 		arg.TargetType,
@@ -117,7 +117,9 @@ func (q *Queries) InsertModerationAudit(ctx context.Context, arg InsertModeratio
 		arg.ReportID,
 		arg.Reason,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listModerationAudit = `-- name: ListModerationAudit :many

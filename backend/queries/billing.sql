@@ -75,7 +75,7 @@ ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *;
 -- name: RetryPayment :exec
 UPDATE payments SET available_at=now()+interval '30 seconds',lease_until=now(),failure_code=$2 WHERE id=$1 AND status IN ('queued','pending');
 
--- name: ReviewPayment :exec
+-- name: ReviewPayment :execrows
 UPDATE payments SET status='review',failure_code=$2,lease_until=now() WHERE id=$1 AND status IN ('queued','pending');
 
 -- name: UpdateProviderPayment :exec
@@ -119,7 +119,7 @@ VALUES($1,$2,$3,'',now()+interval '7 days','billing',$4);
 SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email=$2 AND account_visible(blocked_at,email_verified));
 
 -- name: AgreementAuthor :one
-SELECT author_id FROM billing_agreements WHERE id=$1 AND (sqlc.arg('subscriber_id')::bigint=0 OR subscriber_id=sqlc.arg('subscriber_id'));
+SELECT author_id,subscriber_id FROM billing_agreements WHERE id=$1 AND (sqlc.arg('subscriber_id')::bigint=0 OR subscriber_id=sqlc.arg('subscriber_id'));
 
 -- name: BillingUserActive :one
 SELECT account_visible(blocked_at,email_verified)::boolean FROM users WHERE id=$1;
@@ -148,7 +148,20 @@ UPDATE billing_agreements SET auto_renew=false,payment_method_id='',next_tier_id
  stopped_reason=CASE WHEN author_id=$1 OR stopped_reason='author_deleted' THEN 'author_deleted' ELSE 'account_deleted' END
 WHERE subscriber_id=$1 OR author_id=$1;
 
--- name: CancelDeletedAccountRenewals :exec
+-- name: LockAuthorUnsentPaymentIDs :many
+SELECT p.id
+FROM billing_agreements a JOIN payments p ON p.agreement_id=a.id
+WHERE a.author_id=$1 AND a.subscriber_id<>a.author_id AND p.status='queued'
+ AND p.first_sent_at IS NULL AND p.provider_id='' AND p.completed_at IS NULL
+ORDER BY a.subscriber_id FOR UPDATE OF p;
+
+-- name: CanceledPaymentNotificationDetails :many
+SELECT p.id AS payment_id,p.renewal,a.subscriber_id,p.failure_code
+FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id
+WHERE p.id=ANY(sqlc.arg(payment_ids)::text[]) AND p.status='canceled';
+
+-- name: CancelDeletedAccountRenewals :many
 UPDATE payments p SET status='canceled',failure_code=a.stopped_reason,completed_at=now(),lease_until=now()
 FROM billing_agreements a WHERE p.agreement_id=a.id AND (a.subscriber_id=$1 OR a.author_id=$1)
-AND p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id='';
+AND p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id=''
+RETURNING p.id AS payment_id,p.renewal,a.subscriber_id,p.failure_code;

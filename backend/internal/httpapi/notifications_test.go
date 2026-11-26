@@ -520,7 +520,10 @@ func TestIntegrationNotificationManagement(t *testing.T) {
 		return reader.expect("DELETE", notificationPath+"/"+id, "", status)
 	}
 	assertUnread(t, reader.expect("GET", notificationPath+"/summary", "", 200), 4)
-	if read(otherID, 404) != read("99999", 404) || remove(otherID, 404) != remove("99999", 404) {
+	sameError := func(a, b string) bool {
+		return reflect.DeepEqual(modJSON[map[string]any](t, a), modJSON[map[string]any](t, b))
+	}
+	if !sameError(read(otherID, 404), read("99999", 404)) || !sameError(remove(otherID, 404), remove("99999", 404)) {
 		t.Fatal("missing and foreign IDs return different errors")
 	}
 	read("0"+first, 404)

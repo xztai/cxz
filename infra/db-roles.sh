@@ -30,7 +30,8 @@ SELECT format('ALTER TABLE public.%I OWNER TO etheyl_migrator', c.relname)
   'creator_profiles', 'profile_images', 'subscription_tiers', 'posts', 'post_media',
   'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
   'moderation_reports', 'moderation_audit', 'goose_db_version',
-  'pending_email_changes', 'current_password_failures', 'account_media_deletions'
+  'pending_email_changes', 'current_password_failures', 'account_media_deletions',
+  'notifications', 'notification_preferences', 'notification_jobs', 'notification_stopped_subscriptions', 'notified_post_likes'
  )
  AND NOT EXISTS (
   SELECT FROM pg_depend d
@@ -48,7 +49,8 @@ SELECT format('ALTER FUNCTION public.%I(%s) OWNER TO etheyl_migrator',
   OR (p.proname = 'post_readable' AND p.pronargs = 2
       AND p.proargtypes[0] = to_regtype('public.posts') AND p.proargtypes[1] = 'bigint'::regtype)
   OR p.oid IN (to_regprocedure('public.account_visible(timestamptz,boolean)'),
-               to_regprocedure('public.content_visible(timestamptz,bigint)'))
+               to_regprocedure('public.content_visible(timestamptz,bigint)'),
+               to_regprocedure('public.notification_publication_recipients(bigint,bigint,integer)'))
  )
  AND NOT EXISTS (
   SELECT FROM pg_depend d
@@ -92,7 +94,19 @@ GRANT SELECT, UPDATE, DELETE ON account_media_deletions TO etheyl_worker;
 GRANT USAGE ON SEQUENCE users_id_seq, mail_outbox_id_seq TO etheyl_api;
 GRANT SELECT, UPDATE, DELETE ON mail_outbox TO etheyl_worker;
 GRANT SELECT, DELETE ON action_tokens TO etheyl_worker;
-GRANT SELECT (id, blocked_at, email_verified) ON users TO etheyl_worker;
+GRANT SELECT (id, blocked_at, email_verified, deleted_at) ON users TO etheyl_worker;
+GRANT UPDATE (created_at) ON users TO etheyl_worker;
+GRANT SELECT (id,author_id,published_at,hidden_at), UPDATE (updated_at) ON posts TO etheyl_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON notifications TO etheyl_api, etheyl_worker;
+GRANT USAGE ON SEQUENCE notifications_id_seq TO etheyl_api, etheyl_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON notification_preferences TO etheyl_api;
+GRANT SELECT ON notification_preferences TO etheyl_worker;
+GRANT SELECT, INSERT, UPDATE ON notification_jobs TO etheyl_api, etheyl_worker;
+GRANT SELECT, INSERT ON notification_stopped_subscriptions TO etheyl_api;
+GRANT SELECT, DELETE ON notification_stopped_subscriptions TO etheyl_worker;
+GRANT SELECT, INSERT, DELETE ON notified_post_likes TO etheyl_api;
+REVOKE ALL ON FUNCTION notification_publication_recipients(bigint,bigint,integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION notification_publication_recipients(bigint,bigint,integer) TO etheyl_worker;
 GRANT SELECT (expires_at), DELETE ON sessions, rate_limits TO etheyl_worker;
 SQL
 fi

@@ -49,6 +49,7 @@ func (s *seeder) reset() error {
 		return errors.New("reset остановлен: найдены подписки, соглашения или реакции обычных аккаунтов, связанные с сидом")
 	}
 	for _, statement := range []string{
+		"DELETE FROM notification_jobs WHERE (kind='new_posts' AND subject_id IN (SELECT id FROM posts WHERE author_id=ANY($1))) OR (kind IN ('author_blocked','author_deleted') AND subject_id=ANY($1))",
 		"DELETE FROM payments WHERE agreement_id IN (SELECT id FROM billing_agreements WHERE subscriber_id=ANY($1) AND author_id=ANY($1))",
 		"DELETE FROM billing_agreements WHERE subscriber_id=ANY($1) AND author_id=ANY($1)",
 		"DELETE FROM subscriptions WHERE subscriber_id=ANY($1) AND author_id=ANY($1)",
@@ -120,6 +121,7 @@ func (s *seeder) summary() error {
 		UNION ALL SELECT 'moderation audit',count(*) FROM moderation_audit WHERE actor_id IN (SELECT id FROM owned)
 		UNION ALL SELECT 'blocked accounts',count(*) FROM users WHERE id IN (SELECT id FROM owned) AND blocked_at IS NOT NULL
 		UNION ALL SELECT 'explicitly hidden posts',count(*) FROM posts WHERE author_id IN (SELECT id FROM owned) AND hidden_at IS NOT NULL
+		UNION ALL SELECT 'notifications',count(*) FROM notifications WHERE user_id IN (SELECT id FROM owned)
 	`, emailSuffix)
 	if err != nil {
 		return phaseError{"сводка сидовых строк", err}
@@ -241,6 +243,24 @@ var invariants = []invariant{
 		AND (SELECT count(DISTINCT stopped_reason)=2 FROM billing_agreements
 		    WHERE subscriber_id IN (SELECT id FROM owned) AND author_id IN (SELECT id FROM owned)
 		    AND stopped_reason IN ('author_blocked','account_blocked') AND NOT auto_renew AND paid_until>now())
+	`},
+	{"уведомления всех типов, прочитанные и непрочитанные группы, скрытая цель и отключённая категория", `
+		SELECT EXISTS (
+			SELECT 1 FROM notifications n JOIN users u ON u.id=n.user_id
+			WHERE u.nickname='seed-denis-orlov'
+			HAVING count(*)>=60 AND count(DISTINCT n.type)=15 AND min(n.read_at) IS NOT NULL
+			  AND count(*) FILTER (WHERE n.read_at IS NULL)>0 AND max(n.count)>1
+		) AND EXISTS (
+			SELECT 1 FROM notification_preferences n JOIN users u ON u.id=n.user_id
+			WHERE u.nickname='seed-olga-river' AND n.category='content' AND NOT n.enabled
+		) AND EXISTS (
+			SELECT 1 FROM notifications n JOIN users u ON u.id=n.user_id
+			JOIN posts p ON p.id=(n.params->'postIds'->>0)::bigint
+			WHERE u.nickname='seed-denis-orlov' AND n.type='new_posts' AND p.hidden_at IS NOT NULL
+		) AND (
+			SELECT count(*)=3 FROM notifications n JOIN users u ON u.id=n.user_id
+			WHERE u.nickname='seed-alina-verbova' AND n.count>1 AND n.type IN ('post_likes','post_comments','new_subscription')
+		)
 	`},
 }
 

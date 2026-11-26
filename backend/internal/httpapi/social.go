@@ -3,14 +3,17 @@ package httpapi
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -105,26 +108,30 @@ func socialRollback(tx pgx.Tx) {
 func noPostAccess() error {
 	return problem(403, "post_access_required", "Для обсуждения нужен доступ к публикации.")
 }
-func (s *Server) interactionTx(r *http.Request) (pgx.Tx, *store.Queries, store.User, int64, error) {
+func (s *Server) interactionTx(r *http.Request) (pgx.Tx, *store.Queries, store.User, store.LockInteractionPostRow, error) {
 	u, err := s.requireUser(r)
 	if err != nil {
-		return nil, nil, u, 0, err
+		return nil, nil, u, store.LockInteractionPostRow{}, err
 	}
 	id, err := pathID(r, "id")
 	if err != nil {
-		return nil, nil, u, 0, err
+		return nil, nil, u, store.LockInteractionPostRow{}, err
 	}
 	tx, err := s.pool.Begin(r.Context())
 	if err != nil {
-		return nil, nil, u, 0, err
+		return nil, nil, u, store.LockInteractionPostRow{}, err
 	}
 	q := store.New(tx)
+	if err := q.LockInteractionUsers(r.Context(), store.LockInteractionUsersParams{ActorID: u.ID, PostID: id}); err != nil {
+		socialRollback(tx)
+		return nil, nil, u, store.LockInteractionPostRow{}, err
+	}
 	u, err = q.LockUser(r.Context(), u.ID)
 	if err == nil && (u.BlockedAt.Valid || !u.EmailVerified) {
 		err = problem(401, "unauthorized", "Войдите в аккаунт.")
 	}
+	var p store.LockInteractionPostRow
 	if err == nil {
-		var p store.LockInteractionPostRow
 		p, err = q.LockInteractionPost(r.Context(), store.LockInteractionPostParams{ID: id, ViewerID: u.ID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = missing()
@@ -134,9 +141,9 @@ func (s *Server) interactionTx(r *http.Request) (pgx.Tx, *store.Queries, store.U
 	}
 	if err != nil {
 		socialRollback(tx)
-		return nil, nil, u, 0, err
+		return nil, nil, u, store.LockInteractionPostRow{}, err
 	}
-	return tx, q, u, id, nil
+	return tx, q, u, p, nil
 }
 func (s *Server) discussion(w http.ResponseWriter, r *http.Request) error {
 	u, err := s.requireUser(r)
@@ -201,20 +208,28 @@ func (s *Server) unlikePost(w http.ResponseWriter, r *http.Request) error {
 	return s.changeLike(w, r, false)
 }
 func (s *Server) changeLike(w http.ResponseWriter, r *http.Request, like bool) error {
-	tx, q, u, id, err := s.interactionTx(r)
+	tx, q, u, post, err := s.interactionTx(r)
 	if err != nil {
 		return err
 	}
 	defer socialRollback(tx)
 	if like {
-		err = q.LikePost(r.Context(), store.LikePostParams{PostID: id, UserID: u.ID})
+		var added int64
+		added, err = q.LikePost(r.Context(), store.LikePostParams{PostID: post.ID, UserID: u.ID})
+		if err == nil && added > 0 && u.ID != post.AuthorID {
+			var first int64
+			first, err = q.RecordFirstNotifiedLike(r.Context(), store.RecordFirstNotifiedLikeParams{PostID: post.ID, UserID: u.ID})
+			if err == nil && first > 0 {
+				s.notifyPostInteraction(r.Context(), tx, notifications.PostLikes, post, u.ID)
+			}
+		}
 	} else {
-		err = q.UnlikePost(r.Context(), store.UnlikePostParams{PostID: id, UserID: u.ID})
+		err = q.UnlikePost(r.Context(), store.UnlikePostParams{PostID: post.ID, UserID: u.ID})
 	}
 	if err != nil {
 		return err
 	}
-	summary, err := q.InteractionSummary(r.Context(), store.InteractionSummaryParams{PostID: id, ViewerID: u.ID})
+	summary, err := q.InteractionSummary(r.Context(), store.InteractionSummaryParams{PostID: post.ID, ViewerID: u.ID})
 	if err != nil {
 		return err
 	}
@@ -234,7 +249,7 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request) error {
 	if n := utf8.RuneCountInString(in.Body); n < 1 || n > 2000 || strings.ContainsRune(in.Body, 0) {
 		return invalid()
 	}
-	tx, q, u, id, err := s.interactionTx(r)
+	tx, q, u, post, err := s.interactionTx(r)
 	if err != nil {
 		return err
 	}
@@ -242,18 +257,26 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request) error {
 	if err = limit(r.Context(), q, "comment:"+strconv.FormatInt(u.ID, 10), 20); err != nil {
 		return err
 	}
-	c, err := q.CreateComment(r.Context(), store.CreateCommentParams{PostID: id, UserID: u.ID, Body: in.Body})
+	c, err := q.CreateComment(r.Context(), store.CreateCommentParams{PostID: post.ID, UserID: u.ID, Body: in.Body})
 	if err != nil {
 		return err
 	}
-	summary, err := q.InteractionSummary(r.Context(), store.InteractionSummaryParams{PostID: id, ViewerID: u.ID})
+	summary, err := q.InteractionSummary(r.Context(), store.InteractionSummaryParams{PostID: post.ID, ViewerID: u.ID})
 	if err != nil {
 		return err
 	}
+	s.notifyPostInteraction(r.Context(), tx, notifications.PostComments, post, u.ID)
 	if err = tx.Commit(r.Context()); err != nil {
 		return err
 	}
-	return respond(w, 201, map[string]any{"comment": Comment{ID: strconv.FormatInt(c.ID, 10), PostID: strconv.FormatInt(id, 10), Nickname: u.Nickname, Body: c.Body, CreatedAt: c.CreatedAt.Time.UTC(), Own: true}, "summary": summaryDTO(summary)})
+	return respond(w, 201, map[string]any{"comment": Comment{ID: strconv.FormatInt(c.ID, 10), PostID: strconv.FormatInt(post.ID, 10), Nickname: u.Nickname, Body: c.Body, CreatedAt: c.CreatedAt.Time.UTC(), Own: true}, "summary": summaryDTO(summary)})
+}
+
+func (s *Server) notifyPostInteraction(ctx context.Context, tx pgx.Tx, kind notifications.Type, post store.LockInteractionPostRow, actor int64) {
+	_ = s.notices.Emit(ctx, tx, notifications.Event{
+		Type: kind, RecipientID: post.AuthorID, InitiatorID: actor,
+		Params: jsontext.Value(fmt.Sprintf(`{"postId":%d}`, post.ID)),
+	})
 }
 
 // Users may remove their own text even after access expires or a post is unpublished.

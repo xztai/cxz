@@ -10,7 +10,7 @@ WHERE p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id)
 ORDER BY p.published_at DESC,p.id DESC LIMIT 25;
 
 -- name: LockInteractionPost :one
-SELECT p.id,post_readable(p,sqlc.arg(viewer_id)::bigint)::boolean AS can_read
+SELECT p.id,p.author_id,post_readable(p,sqlc.arg(viewer_id)::bigint)::boolean AS can_read
 FROM posts p
 WHERE p.id=$1 AND p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id) FOR SHARE OF p;
 
@@ -20,7 +20,7 @@ SELECT
  EXISTS(SELECT 1 FROM post_likes own_like WHERE own_like.post_id=sqlc.arg(post_id) AND own_like.user_id=sqlc.arg(viewer_id))::boolean AS liked,
  (SELECT count(*) FROM post_comments c WHERE c.post_id=sqlc.arg(post_id) AND content_visible(c.hidden_at,c.user_id))::bigint AS comment_count;
 
--- name: LikePost :exec
+-- name: LikePost :execrows
 INSERT INTO post_likes(post_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING;
 
 -- name: UnlikePost :exec

@@ -17,6 +17,8 @@ TABLES = (
     'subscriptions', 'billing_agreements', 'payments', 'post_likes', 'post_comments',
     'moderation_reports', 'moderation_audit', 'goose_db_version',
     'pending_email_changes', 'current_password_failures', 'account_media_deletions',
+    'notifications', 'notification_preferences', 'notification_jobs',
+    'notification_stopped_subscriptions', 'notified_post_likes',
 )
 
 

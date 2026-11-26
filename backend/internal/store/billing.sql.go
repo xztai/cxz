@@ -58,7 +58,7 @@ func (q *Queries) Agreement(ctx context.Context, arg AgreementParams) (BillingAg
 }
 
 const agreementAuthor = `-- name: AgreementAuthor :one
-SELECT author_id FROM billing_agreements WHERE id=$1 AND ($2::bigint=0 OR subscriber_id=$2)
+SELECT author_id,subscriber_id FROM billing_agreements WHERE id=$1 AND ($2::bigint=0 OR subscriber_id=$2)
 `
 
 type AgreementAuthorParams struct {
@@ -66,11 +66,16 @@ type AgreementAuthorParams struct {
 	SubscriberID int64
 }
 
-func (q *Queries) AgreementAuthor(ctx context.Context, arg AgreementAuthorParams) (int64, error) {
+type AgreementAuthorRow struct {
+	AuthorID     int64
+	SubscriberID int64
+}
+
+func (q *Queries) AgreementAuthor(ctx context.Context, arg AgreementAuthorParams) (AgreementAuthorRow, error) {
 	row := q.db.QueryRow(ctx, agreementAuthor, arg.ID, arg.SubscriberID)
-	var author_id int64
-	err := row.Scan(&author_id)
-	return author_id, err
+	var i AgreementAuthorRow
+	err := row.Scan(&i.AuthorID, &i.SubscriberID)
+	return i, err
 }
 
 const billingMailActive = `-- name: BillingMailActive :one
@@ -138,15 +143,81 @@ func (q *Queries) BillingUserActive(ctx context.Context, id int64) (bool, error)
 	return column_1, err
 }
 
-const cancelDeletedAccountRenewals = `-- name: CancelDeletedAccountRenewals :exec
+const cancelDeletedAccountRenewals = `-- name: CancelDeletedAccountRenewals :many
 UPDATE payments p SET status='canceled',failure_code=a.stopped_reason,completed_at=now(),lease_until=now()
 FROM billing_agreements a WHERE p.agreement_id=a.id AND (a.subscriber_id=$1 OR a.author_id=$1)
 AND p.status='queued' AND p.renewal AND p.first_sent_at IS NULL AND p.provider_id=''
+RETURNING p.id AS payment_id,p.renewal,a.subscriber_id,p.failure_code
 `
 
-func (q *Queries) CancelDeletedAccountRenewals(ctx context.Context, subscriberID int64) error {
-	_, err := q.db.Exec(ctx, cancelDeletedAccountRenewals, subscriberID)
-	return err
+type CancelDeletedAccountRenewalsRow struct {
+	PaymentID    string
+	Renewal      bool
+	SubscriberID int64
+	FailureCode  string
+}
+
+func (q *Queries) CancelDeletedAccountRenewals(ctx context.Context, subscriberID int64) ([]CancelDeletedAccountRenewalsRow, error) {
+	rows, err := q.db.Query(ctx, cancelDeletedAccountRenewals, subscriberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CancelDeletedAccountRenewalsRow{}
+	for rows.Next() {
+		var i CancelDeletedAccountRenewalsRow
+		if err := rows.Scan(
+			&i.PaymentID,
+			&i.Renewal,
+			&i.SubscriberID,
+			&i.FailureCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const canceledPaymentNotificationDetails = `-- name: CanceledPaymentNotificationDetails :many
+SELECT p.id AS payment_id,p.renewal,a.subscriber_id,p.failure_code
+FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id
+WHERE p.id=ANY($1::text[]) AND p.status='canceled'
+`
+
+type CanceledPaymentNotificationDetailsRow struct {
+	PaymentID    string
+	Renewal      bool
+	SubscriberID int64
+	FailureCode  string
+}
+
+func (q *Queries) CanceledPaymentNotificationDetails(ctx context.Context, paymentIds []string) ([]CanceledPaymentNotificationDetailsRow, error) {
+	rows, err := q.db.Query(ctx, canceledPaymentNotificationDetails, paymentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CanceledPaymentNotificationDetailsRow{}
+	for rows.Next() {
+		var i CanceledPaymentNotificationDetailsRow
+		if err := rows.Scan(
+			&i.PaymentID,
+			&i.Renewal,
+			&i.SubscriberID,
+			&i.FailureCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const changeAgreementTier = `-- name: ChangeAgreementTier :exec
@@ -537,6 +608,34 @@ func (q *Queries) LockAgreement(ctx context.Context, id int64) (BillingAgreement
 	return i, err
 }
 
+const lockAuthorUnsentPaymentIDs = `-- name: LockAuthorUnsentPaymentIDs :many
+SELECT p.id
+FROM billing_agreements a JOIN payments p ON p.agreement_id=a.id
+WHERE a.author_id=$1 AND a.subscriber_id<>a.author_id AND p.status='queued'
+ AND p.first_sent_at IS NULL AND p.provider_id='' AND p.completed_at IS NULL
+ORDER BY a.subscriber_id FOR UPDATE OF p
+`
+
+func (q *Queries) LockAuthorUnsentPaymentIDs(ctx context.Context, authorID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockAuthorUnsentPaymentIDs, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockCheckoutUsers = `-- name: LockCheckoutUsers :exec
 SELECT id FROM users WHERE id IN ($1,$2) ORDER BY id FOR NO KEY UPDATE
 `
@@ -862,7 +961,7 @@ func (q *Queries) RetryPayment(ctx context.Context, arg RetryPaymentParams) erro
 	return err
 }
 
-const reviewPayment = `-- name: ReviewPayment :exec
+const reviewPayment = `-- name: ReviewPayment :execrows
 UPDATE payments SET status='review',failure_code=$2,lease_until=now() WHERE id=$1 AND status IN ('queued','pending')
 `
 
@@ -871,9 +970,12 @@ type ReviewPaymentParams struct {
 	FailureCode string
 }
 
-func (q *Queries) ReviewPayment(ctx context.Context, arg ReviewPaymentParams) error {
-	_, err := q.db.Exec(ctx, reviewPayment, arg.ID, arg.FailureCode)
-	return err
+func (q *Queries) ReviewPayment(ctx context.Context, arg ReviewPaymentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reviewPayment, arg.ID, arg.FailureCode)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const startPaymentSend = `-- name: StartPaymentSend :one

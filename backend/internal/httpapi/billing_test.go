@@ -17,6 +17,7 @@ import (
 	"etheyl.local/backend/internal/billing"
 	"etheyl.local/backend/internal/config"
 	"etheyl.local/backend/internal/mailqueue"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/store"
 )
 
@@ -477,6 +478,10 @@ func TestIntegrationBillingDeclineStopsRetriesAndNotifies(t *testing.T) {
 	if n, err := f.h.server.q.RequeueMail(t.Context(), mailID); err != nil || n != 1 {
 		t.Fatal("billing mail cannot be requeued", n, err)
 	}
+	declined := accountQuery[string](t, f.h, "SELECT id FROM payments WHERE renewal")
+	modWebhook(t, f.h, "remote-"+declined)
+	assertPaymentEvent(t, f.h, mustID(t, modID(t, f.h, "reader")), declined, "canceled", "payment_canceled", true)
+
 	box, _ := mailqueue.NewCipher(testOutboxKey)
 	sender := &recordingSender{}
 	found, err := mailqueue.DeliverOne(t.Context(), f.h.pool, sender, box, f.h.server.log)
@@ -596,6 +601,7 @@ func TestIntegrationBillingIdempotencyExpiryBlocksPost(t *testing.T) {
 	if p.Status != "review" {
 		t.Fatal("unknown result not held")
 	}
+	assertPaymentEvent(t, f.h, mustID(t, modID(t, f.h, "reader")), p.ID, "review", "unknown_result", false)
 }
 
 func TestIntegrationBillingStopCancelsUnsentRenewal(t *testing.T) {
@@ -614,6 +620,7 @@ func TestIntegrationBillingStopCancelsUnsentRenewal(t *testing.T) {
 	if err := f.h.pool.QueryRow(t.Context(), "SELECT status FROM payments WHERE renewal").Scan(&status); err != nil || status != "canceled" {
 		t.Fatal(status, err)
 	}
+	assertNoEvent(t, f.h, mustID(t, modID(t, f.h, "reader")), notifications.PaymentFailed, notifications.SubscriptionStopped)
 }
 func TestIntegrationBillingWebhookBeforeCreateResponse(t *testing.T) {
 	f := billingHarness(t, true)

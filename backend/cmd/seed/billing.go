@@ -230,6 +230,7 @@ func (s *seeder) createBilling() error {
 		{readers[6].nick, silver, []payment{{status: "pending", created: s.now.Add(-2 * time.Minute)}}},
 		{readers[6].nick, levEntry, []payment{{status: "queued", created: s.now.Add(-time.Minute)}}},
 		{readers[7].nick, gold, []payment{{status: "review", reason: "unknown_result", created: s.now.Add(-25 * time.Hour)}}},
+		{denis, levEntry, []payment{{status: "review", reason: "unknown_result", created: s.now.Add(-26 * time.Hour)}}},
 		{readers[8].nick, silver, []payment{
 			{status: "canceled", reason: "payment_canceled", created: day(-15)},
 			{status: "canceled", reason: "provider_rejected", created: day(-10)},

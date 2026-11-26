@@ -142,6 +142,7 @@ func run(logger *slog.Logger) error {
 			}
 			workers.Go(func() { payments.Run(ctx, logger) })
 			workers.Go(func() { notifications.RunCleanup(ctx, store.New(pool), logger) })
+			workers.Go(func() { notifications.New(logger).RunJobs(ctx, pool) })
 			if cfg.S3Endpoint != "" {
 				objects, err := media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)
 				if err != nil {

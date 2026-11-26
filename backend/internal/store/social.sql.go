@@ -82,7 +82,7 @@ func (q *Queries) InteractionSummary(ctx context.Context, arg InteractionSummary
 	return i, err
 }
 
-const likePost = `-- name: LikePost :exec
+const likePost = `-- name: LikePost :execrows
 INSERT INTO post_likes(post_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING
 `
 
@@ -91,9 +91,12 @@ type LikePostParams struct {
 	UserID int64
 }
 
-func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) error {
-	_, err := q.db.Exec(ctx, likePost, arg.PostID, arg.UserID)
-	return err
+func (q *Queries) LikePost(ctx context.Context, arg LikePostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, likePost, arg.PostID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listComments = `-- name: ListComments :many
@@ -207,7 +210,7 @@ func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedR
 }
 
 const lockInteractionPost = `-- name: LockInteractionPost :one
-SELECT p.id,post_readable(p,$2::bigint)::boolean AS can_read
+SELECT p.id,p.author_id,post_readable(p,$2::bigint)::boolean AS can_read
 FROM posts p
 WHERE p.id=$1 AND p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id) FOR SHARE OF p
 `
@@ -218,14 +221,15 @@ type LockInteractionPostParams struct {
 }
 
 type LockInteractionPostRow struct {
-	ID      int64
-	CanRead bool
+	ID       int64
+	AuthorID int64
+	CanRead  bool
 }
 
 func (q *Queries) LockInteractionPost(ctx context.Context, arg LockInteractionPostParams) (LockInteractionPostRow, error) {
 	row := q.db.QueryRow(ctx, lockInteractionPost, arg.ID, arg.ViewerID)
 	var i LockInteractionPostRow
-	err := row.Scan(&i.ID, &i.CanRead)
+	err := row.Scan(&i.ID, &i.AuthorID, &i.CanRead)
 	return i, err
 }
 

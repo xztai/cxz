@@ -245,6 +245,7 @@ func run(ctx context.Context, cfg settings, reset, dryRun bool) error {
 		{"архивные уровни", s.archiveTiers},
 		{"лайки и комментарии", s.createInteractions},
 		{"модерация", s.createModeration},
+		{"уведомления", s.createNotifications},
 		{"загрузка медиа в локальный S3", func() error { return s.createMedia(ffmpeg) }},
 	} {
 		if err := step.do(); err != nil {

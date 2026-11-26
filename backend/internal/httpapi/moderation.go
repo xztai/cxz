@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"etheyl.local/backend/internal/auth"
+	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -301,7 +304,12 @@ func (s *Server) changeModerationEndpoint(kind string, apply bool) http.HandlerF
 		if err := target.lock(ctx, q); err != nil {
 			return err
 		}
-		action, err := target.change(ctx, q, actor.ID, reason, apply)
+		if kind != "account" {
+			if err := q.LockModerationContentOwner(ctx, store.LockModerationContentOwnerParams{Kind: kind, TargetID: id}); err != nil {
+				return err
+			}
+		}
+		action, owner, err := s.changeModeration(ctx, tx, q, target, actor.ID, reason, apply)
 		if err != nil {
 			return moderationNotFound(err)
 		}
@@ -310,12 +318,22 @@ func (s *Server) changeModerationEndpoint(kind string, apply bool) http.HandlerF
 				return err
 			}
 		}
-		// Moderation actions never enqueue notifications. The audit records the
-		// operator's reason and references to the affected records.
-		if err := q.InsertModerationAudit(ctx, store.InsertModerationAuditParams{
+		auditID, err := q.InsertModerationAudit(ctx, store.InsertModerationAuditParams{
 			ActorID: actor.ID, Action: action, TargetType: kind, TargetID: id, ReportID: pgID(reportID), Reason: reason,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
+		}
+		switch notifications.Type(action) {
+		case notifications.ContentHidden, notifications.ContentRestored, notifications.AccountUnblocked:
+			event := notifications.Event{
+				Type: notifications.Type(action), RecipientID: owner, InitiatorID: actor.ID,
+				DedupeKey: fmt.Sprintf("moderation:%d", auditID),
+			}
+			if kind != "account" {
+				event.Params = jsontext.Value(fmt.Sprintf(`{"targetKind":%q,"targetId":%d}`, kind, id))
+			}
+			_ = s.notices.Emit(ctx, tx, event)
 		}
 		if err := tx.Commit(ctx); err != nil {
 			return err
@@ -324,7 +342,7 @@ func (s *Server) changeModerationEndpoint(kind string, apply bool) http.HandlerF
 	})
 }
 
-func (t moderationTarget) change(ctx context.Context, q *store.Queries, actor int64, reason string, apply bool) (string, error) {
+func (s *Server) changeModeration(ctx context.Context, tx pgx.Tx, q *store.Queries, t moderationTarget, actor int64, reason string, apply bool) (string, int64, error) {
 	var at pgtype.Timestamptz
 	var by pgtype.Int8
 	var note pgtype.Text
@@ -338,41 +356,79 @@ func (t moderationTarget) change(ctx context.Context, q *store.Queries, actor in
 	case "post":
 		p, err := q.LockModerationPost(ctx, t.id)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		if err := checkHidden(p.HiddenAt.Valid, apply); err != nil {
-			return "", err
+			return "", 0, err
 		}
-		return contentAction, q.SetModerationPost(ctx, store.SetModerationPostParams{ID: t.id, HiddenAt: at, HiddenBy: by, HiddenReason: note})
+		return contentAction, p.AuthorID, q.SetModerationPost(ctx, store.SetModerationPostParams{ID: t.id, HiddenAt: at, HiddenBy: by, HiddenReason: note})
 	case "comment":
 		c, err := q.LockModerationComment(ctx, t.id)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		if err := checkHidden(c.HiddenAt.Valid, apply); err != nil {
-			return "", err
+			return "", 0, err
 		}
-		return contentAction, q.SetModerationComment(ctx, store.SetModerationCommentParams{ID: t.id, HiddenAt: at, HiddenBy: by, HiddenReason: note})
+		return contentAction, c.UserID, q.SetModerationComment(ctx, store.SetModerationCommentParams{ID: t.id, HiddenAt: at, HiddenBy: by, HiddenReason: note})
 	case "account":
 		u, err := q.LockUser(ctx, t.id)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		if u.DeletedAt.Valid {
-			return "", missing()
+			return "", 0, missing()
 		}
 		if apply && (t.id == actor || u.IsAdmin) {
-			return "", problem(409, "cannot_block_admin", "Нельзя заблокировать администратора.")
+			return "", 0, problem(409, "cannot_block_admin", "Нельзя заблокировать администратора.")
 		}
 		if apply && u.BlockedAt.Valid {
-			return "", problem(409, "already_blocked", "Аккаунт уже заблокирован.")
+			return "", 0, problem(409, "already_blocked", "Аккаунт уже заблокирован.")
 		}
 		if !apply && !u.BlockedAt.Valid {
-			return "", problem(409, "not_blocked", "Аккаунт не заблокирован.")
+			return "", 0, problem(409, "not_blocked", "Аккаунт не заблокирован.")
 		}
-		return accountAction, q.SetAccountBlock(ctx, store.SetAccountBlockParams{ID: t.id, BlockedAt: at, BlockedBy: by, BlockReason: note})
+		if apply {
+			if err := s.blockAccountBilling(ctx, tx, q, t.id, at, by, note); err != nil {
+				return "", 0, err
+			}
+		} else if err := q.SetAccountBlock(ctx, store.SetAccountBlockParams{ID: t.id, BlockedAt: at, BlockedBy: by, BlockReason: note}); err != nil {
+			return "", 0, err
+		}
+		return accountAction, t.id, nil
 	}
-	return "", missing()
+	return "", 0, missing()
+}
+
+func (s *Server) blockAccountBilling(ctx context.Context, tx pgx.Tx, q *store.Queries, id int64, at pgtype.Timestamptz, by pgtype.Int8, reason pgtype.Text) error {
+	// The existing block trigger stops agreements and cancels unsent payments.
+	// Under its agreement locks, snapshot the exact rows about to change.
+	if err := q.LockAccountAgreements(ctx, id); err != nil {
+		return err
+	}
+	if err := q.StageStoppedSubscriptions(ctx, store.StageStoppedSubscriptionsParams{AuthorID: id, Code: notifications.AuthorBlocked}); err != nil {
+		return err
+	}
+	paymentIDs, err := q.LockAuthorUnsentPaymentIDs(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := q.SetAccountBlock(ctx, store.SetAccountBlockParams{ID: id, BlockedAt: at, BlockedBy: by, BlockReason: reason}); err != nil {
+		return err
+	}
+	if len(paymentIDs) == 0 {
+		return nil
+	}
+	rows, err := q.CanceledPaymentNotificationDetails(ctx, paymentIDs)
+	if err != nil {
+		return err
+	}
+	events := make([]notifications.Event, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, notifications.PaymentEvent(row.SubscriberID, row.PaymentID, "canceled", row.FailureCode, row.Renewal))
+	}
+	_ = s.notices.EmitBatch(ctx, tx, events)
+	return nil
 }
 
 func checkHidden(hidden, apply bool) error {

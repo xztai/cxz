@@ -966,6 +966,135 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/me/notifications': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List the current account’s notifications
+		 * @description Ordered by updatedAt descending and ID descending. Grouping can move an existing row to the front of the list.
+		 *     Use nextCursor to continue and deduplicate rows by id. The response includes unavailable rows.
+		 */
+		get: operations['listNotifications'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/notifications/summary': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Get the unread notification count
+		 * @description Counts unread rows across categories, including unavailable rows, up to 100.
+		 *     Clients can poll every 30–60 seconds. This read does not consume the shared quota for browser mutations.
+		 */
+		get: operations['notificationSummary'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/notifications/{id}/read': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Mark one notification as read
+		 * @description Idempotent. Repeating the operation preserves the original read time and returns the current unread count.
+		 */
+		post: operations['readNotification'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/notifications/read-all': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Mark notifications as read through a cutoff
+		 * @description Marks unread rows with updatedAt at or before until, optionally in one category. Use the latest activity time
+		 *     already shown to the caller to avoid marking newly updated groups as read. With {} the cutoff is the start
+		 *     of the database update. The response includes the exact number marked and the capped total unread count.
+		 */
+		post: operations['readAllNotifications'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/notifications/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Delete one notification
+		 * @description Deletes a row belonging to the current account and returns the current unread count.
+		 */
+		delete: operations['deleteNotification'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/notification-preferences': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List notification preferences
+		 * @description Returns all six categories in a stable order. A category is enabled by default.
+		 */
+		get: operations['getNotificationPreferences'];
+		/**
+		 * Update notification preferences
+		 * @description Applies changes atomically and returns all categories. Categories omitted from the array keep their current setting.
+		 *     Changes apply to future events. Locked categories are always enabled.
+		 */
+		put: operations['updateNotificationPreferences'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/me/feed': {
 		parameters: {
 			query?: never;
@@ -1465,6 +1594,180 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/**
+		 * @description content — Публикации авторов; interactions — Комментарии и оценки; audience — Новые подписчики;
+		 *     billing — Платежи и подписки; moderation — Модерация; security — Безопасность.
+		 *     Billing, moderation and security are mandatory.
+		 * @enum {string}
+		 */
+		NotificationCategory:
+			'content' | 'interactions' | 'audience' | 'billing' | 'moderation' | 'security';
+		/** @enum {string} */
+		NotificationType:
+			| 'new_posts'
+			| 'post_comments'
+			| 'post_likes'
+			| 'new_subscription'
+			| 'subscription_expiring'
+			| 'subscription_stopped'
+			| 'payment_succeeded'
+			| 'payment_failed'
+			| 'payment_review'
+			| 'content_hidden'
+			| 'content_restored'
+			| 'account_unblocked'
+			| 'password_changed'
+			| 'email_change_requested'
+			| 'email_changed';
+		/** @description Opaque exclusive position in the caller's list. Pass the returned nextCursor unchanged with the same filters. */
+		NotificationCursor: string;
+		/**
+		 * @description Related fields that do not apply are null. When available is false, all related fields and code are null.
+		 *     Render a neutral message and keep the item in the list and in the unread count until read or deleted.
+		 *     When available is true, the following fields are populated.
+		 *
+		 *     | Type | Category | Related fields |
+		 *     | --- | --- | --- |
+		 *     | new_posts | content | author, post (latest visible post in the group) |
+		 *     | post_comments, post_likes | interactions | author and post (the recipient's own post) |
+		 *     | new_subscription | audience | tier (the recipient's own level). Subscriber identity is private |
+		 *     | subscription_expiring | billing | author, tier, subscription (paid-until date reported by the event) |
+		 *     | subscription_stopped | billing | author, tier, subscription (current paid-until date), code |
+		 *     | payment_succeeded | billing | payment |
+		 *     | payment_failed, payment_review | billing | payment, code |
+		 *     | content_hidden, content_restored | moderation | author, post (recipient's own target post or parent of a visible comment by the recipient) |
+		 *     | account_unblocked | moderation | None |
+		 *     | password_changed, email_change_requested, email_changed | security | None |
+		 *
+		 *     A published paid post may have a visible title without a paid grant. The owner can see the title of their
+		 *     own published post even when moderation hides it. Comment links require current discussion access.
+		 *     Notification payloads contain no URLs, post bodies, teasers, comment text, identities of actors or private
+		 *     moderation reasons.
+		 */
+		Notification: {
+			/** @description Notification ID. Use it to mark as read, delete and deduplicate pages. */
+			id: components['schemas']['EntityID'];
+			/** @description Event type used to select the display message. */
+			type: components['schemas']['NotificationType'];
+			/** @description Category used to filter the list and configure future delivery. */
+			category: components['schemas']['NotificationCategory'];
+			/**
+			 * Format: int64
+			 * @description Stored number of grouped events. Independent of how many targets remain visible.
+			 */
+			count: number;
+			/**
+			 * Format: date-time
+			 * @description Time the notification row was created.
+			 */
+			createdAt: string;
+			/**
+			 * Format: date-time
+			 * @description Time of the most recent activity in the row. Marking it read leaves this value unchanged.
+			 */
+			updatedAt: string;
+			/** @description Whether the caller marked this row as read. */
+			read: boolean;
+			/** @description Whether the caller can currently see the referenced object. Account-only notices are available. */
+			available: boolean;
+			author?: {
+				/** @description Current public author nickname. */
+				nickname: components['schemas']['Nickname'];
+				/** @description Current public author display name. */
+				displayName: string;
+			} | null;
+			post?: {
+				id: components['schemas']['EntityID'];
+				/** @description Current visible post title. */
+				title: string;
+			} | null;
+			tier?: {
+				id: components['schemas']['EntityID'];
+				/** @description Current name of the associated subscription tier. */
+				name: string;
+			} | null;
+			subscription?: {
+				/** @description ID of the subscriber's billing agreement, as returned by GET /me/subscriptions. */
+				id: components['schemas']['EntityID'];
+				/**
+				 * Format: date-time
+				 * @description End of the relevant paid period. Null if a stopped agreement has no recorded paid period.
+				 */
+				paidUntil: string | null;
+			} | null;
+			payment?: {
+				/** @description Opaque local payment ID accepted by GET /me/payments/{id}. */
+				id: components['schemas']['PaymentID'];
+				/** @description Amount of the payment in RUB kopecks. */
+				amountKopecks: components['schemas']['ChargeAmount'];
+				/**
+				 * @description Current payment status.
+				 * @enum {string}
+				 */
+				status: 'queued' | 'pending' | 'succeeded' | 'canceled' | 'review';
+			} | null;
+			/**
+			 * @description Public subscription stop or payment failure/review code recorded by the event.
+			 * @enum {string|null}
+			 */
+			code?:
+				| 'canceled'
+				| 'tier_archived'
+				| 'author_blocked'
+				| 'account_blocked'
+				| 'author_deleted'
+				| 'account_deleted'
+				| 'payment_canceled'
+				| 'provider_rejected'
+				| 'provider_unavailable'
+				| 'renewal_stopped'
+				| 'unknown_result'
+				| null;
+		};
+		NotificationPage: {
+			notifications: components['schemas']['Notification'][];
+			/** @description Null when no further page exists at the time of the query. */
+			nextCursor: components['schemas']['NotificationCursor'] | null;
+		};
+		NotificationSummary: {
+			/** @description Unread row count across all categories, including unavailable rows. 100 means 100 or more. */
+			unreadCount: number;
+		};
+		ReadAllNotificationsInput: {
+			/**
+			 * Format: date-time
+			 * @description Inclusive activity cutoff. Omission or null uses the start of the database update.
+			 */
+			until?: string | null;
+			/** @description Limits the operation to this category. Omission or null selects all categories. */
+			category?: components['schemas']['NotificationCategory'] | null;
+		};
+		ReadAllNotificationsResult: components['schemas']['NotificationSummary'] & {
+			/**
+			 * Format: int64
+			 * @description Exact number of rows newly marked as read by this request.
+			 */
+			marked: number;
+		};
+		NotificationPreference: {
+			category: components['schemas']['NotificationCategory'];
+			/** @description Whether new events in this category are delivered. Defaults to true. */
+			enabled: boolean;
+			/** @description True for a mandatory category. Its enabled value is always true. */
+			locked: boolean;
+		};
+		NotificationPreferences: {
+			/** @description All categories in the order content, interactions, audience, billing, moderation, security. */
+			categories: components['schemas']['NotificationPreference'][];
+		};
+		UpdateNotificationPreferencesInput: {
+			/** @description Changes to apply. Each category may appear once. An empty array makes no changes. */
+			categories: {
+				category: components['schemas']['NotificationCategory'];
+				/** @description Set to false to stop future notifications from an optional category. */
+				enabled: boolean;
+			}[];
+		};
 		InteractionSummary: {
 			likeCount: number;
 			liked: boolean;
@@ -1959,6 +2262,8 @@ export interface components {
 			error: {
 				/**
 				 * @description Machine-readable error code. Operations document the codes applicable to their responses.
+				 *     For notifications, invalid_cursor identifies an invalid list cursor and category_locked identifies
+				 *     an attempt to disable a mandatory category.
 				 * @example validation
 				 * @example unauthorized
 				 * @example credentials
@@ -1979,6 +2284,8 @@ export interface components {
 				 * @example current_password_invalid
 				 * @example pending_payments
 				 * @example report_closed
+				 * @example invalid_cursor
+				 * @example category_locked
 				 * @example internal
 				 * @example unavailable
 				 */
@@ -2012,6 +2319,98 @@ export interface components {
 		FeedCursor: string;
 	};
 	responses: {
+		/** @description Notification page with the cursor for the next page. */
+		NotificationPageResponse: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['NotificationPage'];
+			};
+		};
+		/** @description The current unread count across all categories. */
+		NotificationSummaryResponse: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['NotificationSummary'];
+			};
+		};
+		/** @description Number marked and the current unread count. */
+		ReadAllNotificationsResponse: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['ReadAllNotificationsResult'];
+			};
+		};
+		/** @description Effective notification preferences for all categories. */
+		NotificationPreferencesResponse: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['NotificationPreferences'];
+			};
+		};
+		/** @description invalid_cursor for a malformed cursor or validation for invalid filters. */
+		NotificationListValidation: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'invalid_cursor' | 'validation';
+					};
+				};
+			};
+		};
+		/** @description category_locked when disabling a mandatory category or validation for malformed input. */
+		NotificationPreferenceValidation: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'category_locked' | 'validation';
+					};
+				};
+			};
+		};
+		/** @description The ID is invalid, the row does not exist or the row belongs to another account. */
+		NotificationNotFound: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @constant */
+						code?: 'not_found';
+					};
+				};
+			};
+		};
 		/** @description Account operation accepted or completed, as indicated by the status code. */
 		AccountMessage: {
 			headers: {
@@ -2822,6 +3221,7 @@ export interface components {
 		};
 	};
 	parameters: {
+		NotificationID: components['schemas']['EntityID'];
 		ReportID: components['schemas']['EntityIDInput'];
 		UserID: components['schemas']['EntityIDInput'];
 		CommentID: components['schemas']['EntityIDInput'];
@@ -4853,6 +5253,151 @@ export interface operations {
 					};
 				};
 			};
+			default: components['responses']['Error'];
+		};
+	};
+	listNotifications: {
+		parameters: {
+			query?: {
+				/** @description Omission or an empty value starts from the newest row. */
+				cursor?: components['schemas']['NotificationCursor'];
+				limit?: number;
+				/** @description True selects unread rows only. False selects all rows. */
+				unread?: boolean;
+				/** @description Filters by category. Omission selects all categories. */
+				category?: components['schemas']['NotificationCategory'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['NotificationPageResponse'];
+			401: components['responses']['Unauthorized'];
+			422: components['responses']['NotificationListValidation'];
+			default: components['responses']['Error'];
+		};
+	};
+	notificationSummary: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['NotificationSummaryResponse'];
+			401: components['responses']['Unauthorized'];
+			default: components['responses']['Error'];
+		};
+	};
+	readNotification: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
+			path: {
+				id: components['parameters']['NotificationID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['NotificationSummaryResponse'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
+			404: components['responses']['NotificationNotFound'];
+			429: components['responses']['RateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	readAllNotifications: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReadAllNotificationsInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['ReadAllNotificationsResponse'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['InvalidRequest'];
+			429: components['responses']['RateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	deleteNotification: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
+			path: {
+				id: components['parameters']['NotificationID'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['NotificationSummaryResponse'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
+			404: components['responses']['NotificationNotFound'];
+			429: components['responses']['RateLimited'];
+			default: components['responses']['Error'];
+		};
+	};
+	getNotificationPreferences: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: components['responses']['NotificationPreferencesResponse'];
+			401: components['responses']['Unauthorized'];
+			default: components['responses']['Error'];
+		};
+	};
+	updateNotificationPreferences: {
+		parameters: {
+			query?: never;
+			header: {
+				/** @description Exactly one value matching the configured application origin, including scheme and port. */
+				Origin: components['parameters']['Origin'];
+			};
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UpdateNotificationPreferencesInput'];
+			};
+		};
+		responses: {
+			200: components['responses']['NotificationPreferencesResponse'];
+			401: components['responses']['Unauthorized'];
+			403: components['responses']['CSRFRejected'];
+			415: components['responses']['BadContentType'];
+			422: components['responses']['NotificationPreferenceValidation'];
+			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
 	};

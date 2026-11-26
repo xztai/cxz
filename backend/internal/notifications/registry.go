@@ -124,6 +124,15 @@ func recentPosts(ids []int64) bool {
 
 var paymentIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
+func commonPaymentFailure(code string) bool {
+	switch code {
+	case "payment_canceled", "provider_rejected", "provider_unavailable", "renewal_stopped", "unknown_result",
+		"author_blocked", "account_blocked", "author_deleted", "account_deleted", "tier_archived", "canceled":
+		return true
+	}
+	return false
+}
+
 var (
 	authorID = field("authorId", func(p *parameters) *int64 { return &p.authorID }, positive)
 	postIDs  = field("postIds", func(p *parameters) *[]int64 { return &p.postIDs }, recentPosts)
@@ -145,13 +154,13 @@ var (
 
 	paymentID   = field("paymentId", func(p *parameters) *string { return &p.paymentID }, paymentIDPattern.MatchString)
 	renewal     = field("renewal", func(p *parameters) *bool { return &p.renewal }, nil)
-	failureCode = field("failureCode", func(p *parameters) *string { return &p.code }, func(code string) bool {
+	failureCode = field("failureCode", func(p *parameters) *string { return &p.code }, commonPaymentFailure)
+	reviewCode  = field("failureCode", func(p *parameters) *string { return &p.code }, func(code string) bool {
 		switch code {
-		case "payment_canceled", "provider_rejected", "provider_unavailable", "renewal_stopped", "unknown_result",
-			"author_blocked", "account_blocked", "author_deleted", "account_deleted", "tier_archived", "canceled":
+		case "provider_mismatch", "unexpected_status", "moderation_unknown_result", "moderation_payment_captured":
 			return true
 		}
-		return false
+		return commonPaymentFailure(code)
 	})
 
 	targetKind = field("targetKind", func(p *parameters) *string { return &p.targetKind }, func(kind string) bool {
@@ -169,7 +178,7 @@ var registry = map[Type]definition{
 	SubscriptionStopped:  {Billing, subscriptionOwner, nil, []parameter{subscriptionID, authorID, stopCode}},
 	PaymentSucceeded:     {Billing, paymentOwner, nil, []parameter{paymentID, renewal}},
 	PaymentFailed:        {Billing, paymentOwner, nil, []parameter{paymentID, renewal, failureCode}},
-	PaymentReview:        {Billing, paymentOwner, nil, []parameter{paymentID, renewal, failureCode}},
+	PaymentReview:        {Billing, paymentOwner, nil, []parameter{paymentID, renewal, reviewCode}},
 	ContentHidden:        {Moderation, moderatedContentOwner, nil, []parameter{targetKind, targetID}},
 	ContentRestored:      {Moderation, moderatedContentOwner, nil, []parameter{targetKind, targetID}},
 	AccountUnblocked:     {Moderation, accountOwner, nil, nil},

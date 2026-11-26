@@ -30,6 +30,8 @@ func (s *seeder) createModeration() error {
 	}
 	for _, subscription := range []paidFixture{
 		{user: "reader", tier: "Архив концертов", until: s.now.AddDate(0, 0, 12), months: 1, renew: true},
+		{user: denis, tier: "Архив концертов", until: s.now.AddDate(0, 0, 10), months: 1, renew: true},
+		{user: denis, tier: "Клуб садоводов", until: s.now.AddDate(0, 0, 2), months: 1},
 		{user: blockedSubscriber, tier: "Клуб садоводов", until: s.now.AddDate(0, 0, 16), months: 1, renew: true},
 	} {
 		if err := s.paid(subscription); err != nil {
@@ -104,7 +106,7 @@ func (s *seeder) createModeration() error {
 			if err := s.q.SetModerationPost(s.ctx, store.SetModerationPostParams{ID: hidden.ID, HiddenAt: visible, HiddenBy: nullableID(actor), HiddenReason: note}); err != nil {
 				return err
 			}
-			if err := s.q.InsertModerationAudit(s.ctx, store.InsertModerationAuditParams{
+			if _, err := s.q.InsertModerationAudit(s.ctx, store.InsertModerationAuditParams{
 				ActorID: actor, Action: "content_hidden", TargetType: "post", TargetID: hidden.ID, ReportID: nullableID(id), Reason: reason,
 			}); err != nil {
 				return err
@@ -115,7 +117,7 @@ func (s *seeder) createModeration() error {
 		if err := s.q.SetAccountBlock(s.ctx, store.SetAccountBlockParams{ID: id, BlockedAt: visible, BlockedBy: nullableID(actor), BlockReason: note}); err != nil {
 			return err
 		}
-		if err := s.q.InsertModerationAudit(s.ctx, store.InsertModerationAuditParams{
+		if _, err := s.q.InsertModerationAudit(s.ctx, store.InsertModerationAuditParams{
 			ActorID: actor, Action: "account_blocked", TargetType: "account", TargetID: id, Reason: reason,
 		}); err != nil {
 			return err

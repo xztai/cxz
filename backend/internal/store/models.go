@@ -117,11 +117,37 @@ type Notification struct {
 	ReadAt    pgtype.Timestamptz
 }
 
+type NotificationJob struct {
+	Kind        string
+	SubjectID   int64
+	Status      string
+	Cursor      int64
+	CursorTime  pgtype.Timestamptz
+	PublishedAt pgtype.Timestamptz
+	Attempts    int32
+	AvailableAt pgtype.Timestamptz
+	LastError   string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type NotificationPreference struct {
 	UserID    int64
 	Category  string
 	Enabled   bool
 	UpdatedAt pgtype.Timestamptz
+}
+
+type NotificationStoppedSubscription struct {
+	Kind           string
+	AuthorID       int64
+	SubscriberID   int64
+	SubscriptionID int64
+}
+
+type NotifiedPostLike struct {
+	PostID int64
+	UserID int64
 }
 
 type Payment struct {

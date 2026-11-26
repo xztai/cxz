@@ -73,9 +73,9 @@ WHERE r.target_type=$1 AND r.target_id=$2 ORDER BY r.created_at,r.id;
 -- name: ModerationTarget :one
 SELECT owner_id,nickname,label,post_id,state FROM moderation_targets WHERE target_type=$1 AND target_id=$2;
 
--- name: InsertModerationAudit :exec
+-- name: InsertModerationAudit :one
 INSERT INTO moderation_audit(actor_id,action,target_type,target_id,report_id,reason,created_at)
-VALUES($1,$2,$3,$4,$5,$6,statement_timestamp());
+VALUES($1,$2,$3,$4,$5,$6,statement_timestamp()) RETURNING id;
 
 -- name: ListModerationAudit :many
 SELECT * FROM moderation_audit
