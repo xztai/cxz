@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { getSession } from '#lib/session.svelte.js';
 	import { goHome } from '#lib/auth/navigation.js';
+	import NotificationBell from '#lib/notifications/NotificationBell.svelte';
 	import AccountLinks from './AccountLinks.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 	import MobileNavigation from './MobileNavigation.svelte';
@@ -57,6 +58,7 @@
 			{:else}
 				{#if session.user}
 					{#key session.user.id}
+						<NotificationBell owner={session.user.id} />
 						<AccountMenu
 							user={session.user}
 							profile={session.profile}

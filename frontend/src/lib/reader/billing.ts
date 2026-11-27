@@ -4,6 +4,7 @@ import { formatMoney } from './format.js';
 export const minimumPrice = 100;
 export const minimumPriceNote = 'Минимальный платёж 1 ₽, этот уровень нельзя оформить';
 export const paymentsUnavailable = 'Оплата временно недоступна';
+export const isPaymentId = (id: string) => /^[A-Za-z0-9_-]+$/.test(id);
 
 // Keep provider and moderation details out of user-facing payment messages.
 const failureReasons = new Map([

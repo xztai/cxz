@@ -26,6 +26,7 @@
 			if (
 				isActionLinkRoute(route) ||
 				route === '/settings' ||
+				route === '/notifications' ||
 				route?.startsWith('/(reader)/') ||
 				route === '/admin' ||
 				route?.startsWith('/admin/')
@@ -41,16 +42,28 @@
 			if (ownerId !== undefined) session.recheckStudio(ownerId);
 		};
 		window.addEventListener(studioAccountFailure, recoverStudio);
+		updateVisibility();
 		void session.refresh();
-		return () => window.removeEventListener(studioAccountFailure, recoverStudio);
+		return () => {
+			session.notifications.setOwner(undefined);
+			window.removeEventListener(studioAccountFailure, recoverStudio);
+		};
 	});
 	afterNavigate(({ type }) => {
 		if (type === 'popstate') void session.refresh();
 	});
+
+	function updateVisibility() {
+		session.notifications.setVisible(!document.hidden);
+	}
 </script>
 
+<svelte:document onvisibilitychange={updateVisibility} />
 <svelte:window
-	onfocus={() => void session.refresh()}
+	onfocus={() => {
+		updateVisibility();
+		void session.refresh();
+	}}
 	onpageshow={(event) => {
 		if (event.persisted) void session.refresh();
 	}}

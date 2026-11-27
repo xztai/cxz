@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { ApiError, api, type User } from '#lib/api/client.js';
+import { notification } from '#lib/notifications/fixtures.js';
 import { Session } from '#lib/session.svelte.js';
 import HeaderFixture from './HeaderFixture.svelte';
 
@@ -94,4 +95,63 @@ it('guards a pending logout, shows a failure toast and redirects home after a re
 	await expect.element(page.getByRole('link', { name: 'Войти' })).toBeVisible();
 	expect(session.user).toBeNull();
 	expect(goto).toHaveBeenCalledWith('/', { replace: true, refreshAll: true });
+});
+
+it.each([
+	[0, ''],
+	[1, '1'],
+	[99, '99'],
+	[100, '99+']
+])('renders the notification badge for count %d', async (unreadCount, badge) => {
+	const summary = vi.spyOn(api, 'notificationSummary').mockResolvedValue({ unreadCount });
+	const session = show(true);
+	session.notifications.setOwner(user.id);
+	session.notifications.setVisible(true);
+	try {
+		await expect.poll(() => summary.mock.calls.length).toBe(1);
+		const bell = page.getByRole('button', {
+			name: badge ? `Уведомления, непрочитанных: ${badge}` : 'Уведомления',
+			exact: true
+		});
+		await expect.element(bell).toHaveTextContent(badge);
+		expect(bell.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+	} finally {
+		session.notifications.setOwner(undefined);
+	}
+});
+
+it('opens notifications by keyboard, returns focus on Escape, and reads only on activation', async () => {
+	const summary = vi.spyOn(api, 'notificationSummary').mockResolvedValue({ unreadCount: 3 });
+	const list = vi
+		.spyOn(api, 'notifications')
+		.mockResolvedValue({ notifications: [notification()], nextCursor: null });
+	const read = vi.spyOn(api, 'readNotification').mockResolvedValue({ unreadCount: 2 });
+	const session = show(true);
+	session.notifications.setOwner(user.id);
+	session.notifications.setVisible(true);
+	try {
+		await expect.poll(() => summary.mock.calls.length).toBe(1);
+		const bell = page.getByRole('button', { name: /^Уведомления/ });
+		(bell.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		const link = page.getByRole('link', { name: 'Пароль был изменён' });
+		await expect.element(link).toBeVisible();
+		expect(list).toHaveBeenCalledWith({ limit: 8 }, expect.any(AbortSignal));
+		expect(read).not.toHaveBeenCalled();
+		await userEvent.keyboard('{Tab}{Tab}');
+		await expect.element(link).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(bell).toHaveFocus();
+		await expect.element(bell).toHaveAttribute('aria-expanded', 'false');
+
+		await userEvent.keyboard('{Enter}');
+		await expect.element(link).toBeVisible();
+		link.element().addEventListener('click', (event) => event.preventDefault());
+		await link.click();
+		await expect.element(bell).toHaveAttribute('aria-expanded', 'false');
+		await expect.poll(() => read.mock.calls.length).toBe(1);
+		await expect.element(bell).toHaveAccessibleName('Уведомления, непрочитанных: 2');
+	} finally {
+		session.notifications.setOwner(undefined);
+	}
 });

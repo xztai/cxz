@@ -37,6 +37,8 @@
 				session.resetReaderCache();
 				void refreshAll();
 			}
+			if (!isChecking(current.status) && current.status !== previous)
+				session.notifications.refresh();
 		},
 		onError(error, failures, permanent) {
 			if (handleUnauthorized(error, session, ownerId)) return true;

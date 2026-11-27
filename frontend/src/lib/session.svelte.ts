@@ -8,6 +8,8 @@ import {
 	type User
 } from '#lib/api/client.js';
 import { FeedCache } from '#lib/reader/feed-cache.js';
+import { NotificationStore } from '#lib/notifications/store.svelte.js';
+import { handleUnauthorized } from '#lib/reader/requests.js';
 
 type Verification = {
 	email: string;
@@ -27,6 +29,9 @@ export class Session {
 	verified = $state(false);
 	readerPaymentsEnabled = $state<boolean>();
 	readonly readerFeed = new FeedCache();
+	readonly notifications = new NotificationStore((owner) => {
+		handleUnauthorized(new ApiError('unauthorized', 401), this, owner);
+	});
 	studioStatus = $state<'ready' | 'pending' | 'retry'>('ready');
 	#revision = 0;
 	#accountRevision = 0;
@@ -112,6 +117,7 @@ export class Session {
 		const recovery = this.#studioRecovery;
 		this.#studioRecovery = undefined;
 		if (changed) {
+			this.notifications.setOwner(undefined);
 			this.#accountRevision++;
 			this.#profileRequest?.abort();
 			this.#profileRequest = undefined;
@@ -192,6 +198,7 @@ export class Session {
 	}
 
 	clearAccount() {
+		this.notifications.setOwner(undefined);
 		if (!this.user) this.resetReaderCache();
 		this.verification = null;
 		this.saveVerification();
@@ -244,6 +251,7 @@ export class Session {
 			if (revision !== this.#revision || this.loggingOut) return;
 			const expired = this.user && !user && this.#studioRecovery;
 			this.setUser(user);
+			this.notifications.setOwner(user?.id);
 			if (expired) this.sessionExpired();
 		} catch (error) {
 			if (revision === this.#revision && !this.loggingOut) {

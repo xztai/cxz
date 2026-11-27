@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { api, ApiError, type AccountSession, type User } from '#lib/api/client.js';
+import { preferences } from '#lib/notifications/fixtures.js';
 import { Session } from '#lib/session.svelte.js';
 import Settings from './+page.svelte';
 
@@ -53,6 +54,7 @@ beforeEach(async () => {
 	vi.spyOn(api, 'me');
 	vi.spyOn(api, 'ownProfile').mockResolvedValue({ ownerId: user.id, profile: null });
 	vi.spyOn(api, 'listSessions');
+	vi.spyOn(api, 'notificationPreferences').mockResolvedValue({ categories: preferences });
 	session = new Session(
 		async () => {},
 		() => undefined
@@ -283,4 +285,47 @@ it('shows admin access and prevents an administrator from opening the deletion d
 	await expect
 		.element(page.getByRole('button', { name: 'Удалить аккаунт' }))
 		.not.toBeInTheDocument();
+});
+
+it('locks mandatory notification categories and rolls back a rejected optimistic update', async () => {
+	const pending = Promise.withResolvers<{ categories: typeof preferences }>();
+	const save = vi.spyOn(api, 'updateNotificationPreferences').mockReturnValueOnce(pending.promise);
+	setup();
+	const notifications = page.getByRole('region', { name: 'Уведомления' });
+	for (const name of ['Платежи и подписки', 'Модерация', 'Безопасность']) {
+		const locked = notifications.getByRole('switch', { name });
+		await expect.element(locked).toBeDisabled();
+		await expect.element(locked).toHaveAttribute('aria-checked', 'true');
+	}
+	const content = notifications.getByRole('switch', { name: 'Публикации' });
+	await content.click();
+	await expect.element(content).toHaveAttribute('aria-checked', 'false');
+	expect(save).toHaveBeenCalledWith(
+		{ categories: [{ category: 'content', enabled: false }] },
+		expect.any(AbortSignal)
+	);
+	pending.reject(new ApiError('category_locked', 422));
+	await expect.element(content).toHaveAttribute('aria-checked', 'true');
+	expect(notify).toHaveBeenCalledWith('Эту категорию нельзя отключить.');
+});
+
+it('holds preferences after a rate limit, then allows a clean retry', async () => {
+	const changed = preferences.map((item) =>
+		item.category === 'interactions' ? { ...item, enabled: false } : item
+	);
+	const save = vi
+		.spyOn(api, 'updateNotificationPreferences')
+		.mockRejectedValueOnce(new ApiError('rate_limit', 429, 1))
+		.mockResolvedValueOnce({ categories: changed });
+	setup();
+	const interactions = page.getByRole('switch', { name: 'Активность' });
+	await interactions.click();
+	await expect.element(interactions).toHaveAttribute('aria-checked', 'true');
+	await expect.element(interactions).toHaveAttribute('aria-disabled', 'true');
+	expect(notify).toHaveBeenCalledWith(expect.stringContaining('Слишком много попыток'));
+	await expect.element(interactions).toHaveAttribute('aria-disabled', 'false');
+	await interactions.click();
+	await expect.element(interactions).toHaveAttribute('aria-checked', 'false');
+	await expect.element(page.getByText('Настройки уведомлений сохранены')).toBeInTheDocument();
+	expect(save).toHaveBeenCalledTimes(2);
 });

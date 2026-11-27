@@ -154,10 +154,18 @@ test('network failure allows retry and submitting blocks duplicate requests', as
 
 test('login uses CSRF and opens an authenticated success state', async ({ page }) => {
 	await mockCsrf(page);
-	await page.route('**/api/v1/auth/logout', (route) => route.fulfill({ json: { message: 'ok' } }));
+	let signedIn = false;
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? user : null } })
+	);
+	await page.route('**/api/v1/auth/logout', (route) => {
+		signedIn = false;
+		return route.fulfill({ json: { message: 'ok' } });
+	});
 	await page.route('**/api/v1/auth/login', async (route) => {
 		expect(route.request().headers()['x-csrf-token']).toBe(csrf);
 		expect(route.request().postDataJSON().password).toBe('original password');
+		signedIn = true;
 		await route.fulfill({ json: { user } });
 	});
 	await page.goto('/login');
@@ -213,22 +221,32 @@ test('restores the session on refresh and retries a failed logout without losing
 });
 
 test('a stale session response cannot overwrite a successful login', async ({ page }) => {
+	let signedIn = false;
 	let release = () => {};
 	const hold = new Promise<void>((resolve) => {
 		release = resolve;
 	});
 	await page.route('**/api/v1/me', async (route) => {
+		if (signedIn) return route.fulfill({ json: { user } });
 		await hold;
 		await route.fulfill({ json: { user: null } });
 	});
 	await mockCsrf(page);
-	await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: { user } }));
+	await page.route('**/api/v1/auth/login', (route) => {
+		signedIn = true;
+		return route.fulfill({ json: { user } });
+	});
+	const stale = page.waitForRequest('**/api/v1/me');
 	await page.goto('/login');
+	await stale;
 	await page.getByLabel('Email', { exact: true }).fill(user.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('original password');
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
 	await expect(page.locator('header')).toContainText('@artist');
-	const restored = page.waitForResponse('**/api/v1/me');
+	const restored = page.waitForResponse(
+		async (response) =>
+			response.url().endsWith('/api/v1/me') && (await response.json()).user === null
+	);
 	release();
 	await restored;
 	await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();

@@ -29,6 +29,7 @@
 		menu: 'M4 6h16M4 12h16M4 18h16',
 		settings: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
 		chevron: 'm6 9 6 6 6-6',
+		bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 20a2 2 0 0 0 4 0',
 		grip: 'M9 5.5v1m6-1v1m-6 5v1m6-1v1m-6 5v1m6-1v1',
 		warning: 'M12 3 2.5 20h19L12 3Zm0 6v4m0 3v.5',
 		external: 'M13 5h6v6m0-6-9 9m6-1v6H5V8h6',

@@ -88,6 +88,10 @@ test('guest can read a public post and can return to the discussion after login'
 	page
 }) => {
 	await mockReader(page, null, { ...post, canRead: false });
+	let signedIn = false;
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? reader : null } })
+	);
 	await page.goto(path);
 	const discussion = page.getByRole('region', { name: 'Комментарии' });
 	await expect(discussion).toContainText('Войдите в аккаунт с доступом к публикации');
@@ -99,7 +103,10 @@ test('guest can read a public post and can return to the discussion after login'
 	await page.route('**/api/v1/auth/csrf', (route) =>
 		route.fulfill({ json: { token: 'test-csrf' } })
 	);
-	await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: { user: reader } }));
+	await page.route('**/api/v1/auth/login', (route) => {
+		signedIn = true;
+		return route.fulfill({ json: { user: reader } });
+	});
 	await page.reload();
 	await expect(page.getByText('Публично', { exact: true })).toBeVisible();
 	await expect(page.locator('main article strong')).toHaveText('из мастерской');

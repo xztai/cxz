@@ -213,10 +213,17 @@ test('checkout confirms the chosen tier price and renewal consent before showing
 
 test('a guest returns to checkout with the chosen tier after signing in', async ({ page }) => {
 	await mockProfile(page, null);
+	let signedIn = false;
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? viewer : null } })
+	);
 	await page.route('**/api/v1/auth/csrf', (route) =>
 		route.fulfill({ json: { token: 'test-csrf' } })
 	);
-	await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: { user: viewer } }));
+	await page.route('**/api/v1/auth/login', (route) => {
+		signedIn = true;
+		return route.fulfill({ json: { user: viewer } });
+	});
 	await page.route('**/api/v1/me/subscriptions?*', (route) =>
 		route.fulfill({ json: { subscriptions: [], hasMore: false, paymentsEnabled: true } })
 	);

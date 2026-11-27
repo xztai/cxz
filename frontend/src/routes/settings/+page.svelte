@@ -6,6 +6,7 @@
 	import { goHome } from '#lib/auth/navigation.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { getNotice } from '#lib/moderation/feedback.js';
+	import NotificationPreferences from '#lib/notifications/NotificationPreferences.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
 	import { requestIssue } from '#lib/reader/requests.js';
@@ -117,6 +118,8 @@
 						'История платежей и их статусы'
 					)}
 				</section>
+
+				<NotificationPreferences owner={user.id} />
 
 				{#if access.admin}
 					<section class="settings-card" aria-labelledby="admin-title">

@@ -104,6 +104,7 @@
 		try {
 			if (mode === 'login') {
 				session.setUser((await api.login({ email: email.trim(), password })).user);
+				void session.refresh();
 				if (returnReader) {
 					// The login route validates this return path against its route allowlist.
 					await goto(returnReader, { replace: true });
@@ -111,6 +112,7 @@
 			} else if (mode === 'verify') {
 				confirmedUser = (await api.verify(token)).user;
 				session.setUser(confirmedUser);
+				void session.refresh();
 			} else if (mode === 'forgot') await api.forgot(email.trim());
 			else {
 				await api.reset(token, password);

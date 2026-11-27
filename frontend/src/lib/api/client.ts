@@ -19,6 +19,13 @@ export type Subscription = components['schemas']['Subscription'];
 export type Payment = components['schemas']['Payment'];
 export type PaymentHistory = components['schemas']['PaymentHistory'];
 export type FeedPost = components['schemas']['FeedPost'];
+export type Notification = components['schemas']['Notification'];
+export type NotificationCategory = components['schemas']['NotificationCategory'];
+export type NotificationPreference = components['schemas']['NotificationPreference'];
+export type NotificationQuery = NonNullable<operations['listNotifications']['parameters']['query']>;
+export type ReadAllNotificationsInput = components['schemas']['ReadAllNotificationsInput'];
+export type UpdateNotificationPreferencesInput =
+	components['schemas']['UpdateNotificationPreferencesInput'];
 export type OwnPostStatus = Required<
 	NonNullable<operations['ownPosts']['parameters']['query']>
 >['status'];
@@ -210,7 +217,7 @@ async function request<T>(
 	}
 }
 
-function withQuery(path: string, params: AdminReportsQuery | AdminAuditQuery) {
+function withQuery(path: string, params: Record<string, string | number | boolean | undefined>) {
 	const query = new URLSearchParams();
 	for (const [key, value] of Object.entries(params)) {
 		if (value !== undefined) query.set(key, String(value));
@@ -482,6 +489,30 @@ export const api = {
 			cursor === null ? '/me/feed' : `/me/feed?${new URLSearchParams({ cursor })}`,
 			{ signal }
 		),
+	notifications: (query: NotificationQuery, signal: AbortSignal) =>
+		request<Result<'listNotifications', 200>>(withQuery('/me/notifications', query), { signal }),
+	notificationSummary: (signal: AbortSignal) =>
+		request<Result<'notificationSummary', 200>>('/me/notifications/summary', { signal }),
+	readNotification: (id: Notification['id'], signal: AbortSignal) =>
+		request<Result<'readNotification', 200>>(`/me/notifications/${encodeURIComponent(id)}/read`, {
+			method: 'POST',
+			signal
+		}),
+	readAllNotifications: (body: ReadAllNotificationsInput, signal: AbortSignal) =>
+		request<Result<'readAllNotifications', 200>>('/me/notifications/read-all', { body, signal }),
+	deleteNotification: (id: Notification['id'], signal: AbortSignal) =>
+		request<Result<'deleteNotification', 200>>(`/me/notifications/${encodeURIComponent(id)}`, {
+			method: 'DELETE',
+			signal
+		}),
+	notificationPreferences: (signal: AbortSignal) =>
+		request<Result<'getNotificationPreferences', 200>>('/me/notification-preferences', { signal }),
+	updateNotificationPreferences: (body: UpdateNotificationPreferencesInput, signal: AbortSignal) =>
+		request<Result<'updateNotificationPreferences', 200>>('/me/notification-preferences', {
+			method: 'PUT',
+			body,
+			signal
+		}),
 	payments: (offset: number, signal: AbortSignal) =>
 		request<Result<'payments', 200>>(
 			`/me/payments?${new URLSearchParams({ offset: String(offset) })}`,
