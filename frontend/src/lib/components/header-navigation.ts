@@ -9,7 +9,6 @@ export function primaryNavigation(
 		path: '/authors',
 		label: 'Найти авторов',
 		current:
-			route === '/' ||
 			route === '/authors' ||
 			!!route?.startsWith('/authors/') ||
 			!!route?.startsWith('/(reader)/authors/')
