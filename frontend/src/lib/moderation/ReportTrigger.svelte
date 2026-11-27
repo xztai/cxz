@@ -12,11 +12,13 @@
 		target,
 		own = false,
 		menu = false,
+		preview = false,
 		onMissing
 	}: {
 		target: ReportTarget;
 		own?: boolean;
 		menu?: boolean;
+		preview?: boolean;
 		onMissing: () => void;
 	} = $props();
 	const session = getSession();
@@ -39,20 +41,23 @@
 </script>
 
 {#snippet action()}
-	{#if session.user}
+	{#if preview || session.user}
 		<button
 			type="button"
 			class="report-trigger"
-			onclick={() => {
-				ownerId = session.user?.id;
-			}}>Пожаловаться</button
+			aria-disabled={preview || undefined}
+			onclick={preview
+				? undefined
+				: () => {
+						ownerId = session.user?.id;
+					}}>Пожаловаться</button
 		>
 	{:else}
 		<a class="report-trigger" href={login}>Войти, чтобы пожаловаться</a>
 	{/if}
 {/snippet}
 
-{#if session.ready && !own}
+{#if preview || (session.ready && !own)}
 	{#if menu}
 		<details class="report-menu">
 			<summary aria-label={`Действия: ${reportTitles[target.type].toLowerCase()}`}>⋯</summary>
@@ -61,7 +66,7 @@
 	{:else}
 		{@render action()}
 	{/if}
-	{#if session.user && session.user.id === ownerId}
+	{#if !preview && session.user && session.user.id === ownerId}
 		<ReportDialog
 			{target}
 			onClose={() => (ownerId = undefined)}

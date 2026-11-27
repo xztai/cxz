@@ -47,8 +47,8 @@
 	</nav>
 {/snippet}
 
-<div class={previewingProfile ? 'profile-preview' : 'studio'}>
-	<div class="shell studio-shell">
+<div class={previewingProfile ? undefined : 'studio'}>
+	<div class={previewingProfile ? undefined : 'shell studio-shell'}>
 		{#if ownerId !== null && !previewingProfile}
 			<aside class="sidebar">
 				<p>Студия</p>
@@ -63,7 +63,7 @@
 				{@render links()}
 			</details>
 		{/if}
-		<main id="main" class={{ 'simple-page': previewingProfile }} tabindex="-1">
+		<main id="main" tabindex="-1">
 			{#if ownerId !== null}
 				{#key ownerId}
 					{@render children()}

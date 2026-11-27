@@ -4,15 +4,18 @@
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import {
+		api,
 		ApiError,
 		errorMessage,
 		type Profile,
 		type ProfileImageKind,
-		type ProfileInput
+		type ProfileInput,
+		type Tier
 	} from '#lib/api/client.js';
-	import AuthorProfileHeader from '#lib/components/AuthorProfileHeader.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession, studioEditorIsActive } from '#lib/session.svelte.js';
+	import AuthorProfileView from '../../authors/[nickname]/AuthorProfileView.svelte';
 	import ProfileImageCrop from './ProfileImageCrop.svelte';
 	import type { PageProps } from './$types';
 
@@ -51,17 +54,22 @@
 			: ''
 	);
 
-	const editHref = resolve('/studio/profile');
 	const previewHref = resolve('/studio/profile?preview');
 	const previewing = $derived(page.state.profilePreview || page.url.searchParams.has('preview'));
 	const preview = $derived({
+		id: ownerId,
 		displayName: displayName.trim() || 'Имя автора',
 		nickname: nickname.trim().toLowerCase(),
 		description: description.trim(),
 		cover: profile?.cover ?? null,
 		avatar: profile?.avatar ?? null
 	});
+	let previewTiers = $state.raw<Tier[]>();
+	let previewIssue = $state.raw<RequestIssue | null>(null);
+	let previewRetryCount = $state(0);
 	let returnFocus = false;
+
+	$effect(loadPreviewTiers);
 
 	let saving = $state(false);
 	let saved = $state(false);
@@ -75,6 +83,26 @@
 		cover: { error: false, message: '' },
 		avatar: { error: false, message: '' }
 	});
+
+	function loadPreviewTiers() {
+		const publishedNickname = profile?.nickname;
+		if (!previewing || !publishedNickname) return;
+		void previewRetryCount;
+		const controller = new AbortController();
+		previewTiers = undefined;
+		previewIssue = null;
+		void loadTiers(publishedNickname, controller.signal);
+		return () => controller.abort();
+	}
+
+	async function loadTiers(publishedNickname: string, signal: AbortSignal) {
+		try {
+			const { tiers } = await api.author(publishedNickname, signal);
+			if (!signal.aborted) previewTiers = tiers;
+		} catch (error) {
+			if (!signal.aborted) previewIssue = requestIssue(error);
+		}
+	}
 
 	function focusPreview(heading: HTMLElement) {
 		heading.focus({ preventScroll: true });
@@ -99,8 +127,10 @@
 	}
 
 	function closePreview(event: MouseEvent) {
+		// Fragment links can add history entries inside the preview.
 		if (
 			!page.state.profilePreview ||
+			page.url.hash ||
 			event.button !== 0 ||
 			event.metaKey ||
 			event.ctrlKey ||
@@ -242,11 +272,16 @@
 >
 
 {#if previewing}
-	<div class="preview-toolbar">
-		<h2 tabindex="-1" {@attach focusPreview}>Предпросмотр профиля</h2>
-		<a class="studio-link" href={editHref} onclick={closePreview}>Вернуться к редактированию</a>
-	</div>
-	<AuthorProfileHeader profile={preview} />
+	<AuthorProfileView
+		mode="preview"
+		profile={preview}
+		tiers={profile ? previewTiers : []}
+		publishedNickname={profile?.nickname ?? null}
+		issue={profile ? previewIssue : null}
+		onRetry={() => previewRetryCount++}
+		{focusPreview}
+		{closePreview}
+	/>
 {:else}
 	<div class="editor-heading">
 		<h1 class="studio-heading">{profile ? 'Профиль автора' : 'Создать профиль'}</h1>
@@ -428,19 +463,6 @@
 	}
 	a.studio-link:hover {
 		color: var(--blue);
-	}
-	.preview-toolbar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 10px 24px;
-		margin-block-end: 30px;
-	}
-	.preview-toolbar h2 {
-		margin: 0;
-		font-size: 16px;
-		font-weight: 800;
 	}
 	.media-section h2 {
 		margin: 0 0 10px;

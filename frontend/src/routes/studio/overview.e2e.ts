@@ -662,12 +662,98 @@ test('Studio links to the newest draft when the author has no publications', asy
 	);
 });
 
+test('Profile preview uses public content and keeps the draft after following section links', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 375, height: 800 });
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await mockAccount(page);
+	await page.route('**/api/v1/me/profile', (route) =>
+		route.fulfill({ json: { ownerId: user.id, profile } })
+	);
+	const publicRequests: string[] = [];
+	const privateRequests: string[] = [];
+	await page.route('**/api/v1/authors/**', (route) => {
+		const path = new URL(route.request().url()).pathname;
+		publicRequests.push(path);
+		if (path.endsWith('/posts')) {
+			return route.fulfill({
+				json: {
+					posts: [
+						{
+							id: '7',
+							authorNickname: profile.nickname,
+							title: 'Закрытая публикация',
+							teaser: 'Публичный анонс',
+							minimumTierId: tier.id,
+							minimumTierName: tier.name,
+							publishedAt
+						}
+					],
+					hasMore: false
+				}
+			});
+		}
+		return route.fulfill({ json: { profile, tiers: [tier] } });
+	});
+	await page.route(/\/api\/v1\/(?:me\/(?:subscriptions|tiers|posts)|posts|billing)\b/, (route) => {
+		privateRequests.push(new URL(route.request().url()).pathname);
+		return route.fulfill({ status: 500, json: {} });
+	});
+	await page.goto('/studio/profile');
+	await page.getByLabel('Ник', { exact: true }).fill('Draft_Nickname');
+	await page.getByLabel('Отображаемое имя').fill('Текущее имя');
+	await page.getByLabel('Описание').fill('Текущее описание');
+	await page.getByRole('link', { name: 'Как это видят читатели' }).click();
+
+	const main = page.getByRole('main');
+	await expect(page.getByRole('main')).toHaveCount(1);
+	await expect(main.getByRole('heading', { name: 'Предпросмотр профиля' })).toBeFocused();
+	await expect(main.getByRole('heading', { name: 'Текущее имя' })).toBeVisible();
+	await expect(main.getByText('@draft_nickname')).toBeVisible();
+	await expect(main.getByText('Текущее описание')).toBeVisible();
+	await expect(main.getByRole('link', { name: 'Редактировать профиль' })).toHaveCount(0);
+
+	const checkout = main.getByRole('button', { name: /Подписаться на уровень/ });
+	const cta = main.getByRole('link', { name: 'Подписаться', exact: true });
+	const postLink = main.getByRole('link', { name: 'Закрытая публикация' });
+	await expect(postLink).toHaveAccessibleDescription(/Уровень доступа: Мастерская/);
+	for (const action of [cta, checkout, postLink]) {
+		await expect(action).toBeDisabled();
+		await action.click({ force: true });
+		await action.press('Enter');
+	}
+	await checkout.press('Space');
+	await expect(page).toHaveURL(/\/studio\/profile\?preview$/);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	const nav = main.getByRole('navigation', { name: 'Разделы страницы автора' });
+	await nav.getByRole('link', { name: 'Публикации' }).press('Enter');
+	await expect(main.getByRole('heading', { name: 'Публикации' })).toBeFocused();
+	await expect(page).toHaveURL(/\?preview#author-posts-heading$/);
+	await nav.getByRole('link', { name: 'О себе' }).click();
+	await expect(main.getByRole('heading', { name: 'О себе' })).toBeFocused();
+	await main.getByRole('link', { name: 'Вернуться к редактированию' }).click();
+	await expect(page).toHaveURL(/\/studio\/profile$/);
+	await expect(page.getByLabel('Ник', { exact: true })).toHaveValue('Draft_Nickname');
+	await expect(page.getByLabel('Отображаемое имя')).toHaveValue('Текущее имя');
+	await expect(page.getByLabel('Описание')).toHaveValue('Текущее описание');
+	expect(publicRequests.sort()).toEqual(['/api/v1/authors/artist', '/api/v1/authors/artist/posts']);
+	expect(privateRequests).toEqual([]);
+});
+
 test('Profile previews draft text and applies each image crop independently', async ({ page }) => {
 	await mockAccount(page);
 	let savedProfile = { ...profile };
 	let rejectCover = true;
 	let rejectRemoval = true;
 	let uploadCount = 0;
+	await page.route('**/api/v1/authors/artist', (route) =>
+		route.fulfill({ json: { profile: savedProfile, tiers: [] } })
+	);
+	await page.route('**/api/v1/authors/artist/posts?*', (route) =>
+		route.fulfill({ json: { posts: [], hasMore: false } })
+	);
 	await page.route('**/api/v1/me/profile', async (route) => {
 		if (route.request().method() === 'PUT') {
 			expectStudioMutation(route.request());

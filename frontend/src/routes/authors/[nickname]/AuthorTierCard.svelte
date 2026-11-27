@@ -20,7 +20,7 @@
 		isCurrent?: boolean;
 		hasSubscription?: boolean;
 		subscribeLink?: ReturnType<typeof subscribeHref>;
-		onSubscribe: () => void;
+		onSubscribe?: () => void;
 	} = $props();
 	const noteId = $props.id();
 
@@ -53,6 +53,7 @@
 				class="button button-outline tier-action"
 				type="button"
 				disabled={belowMinimum || hasSubscription}
+				aria-disabled={onSubscribe ? undefined : true}
 				aria-label={belowMinimum ? `Недоступно оформление уровня «${tier.name}»` : subscribeLabel}
 				aria-describedby={belowMinimum
 					? noteId
