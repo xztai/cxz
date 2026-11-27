@@ -17,7 +17,7 @@
 	const teaser = $derived(post.teaser.replace(/\s+/g, ' ').trim());
 	const preview = $derived(post.canRead ? post.previewThumbnailUrl : null);
 	const media = $derived(formatFeedMedia(post.mediaSummary));
-	const tier = $derived(feedTier(post, tiers));
+	const lockedTier = $derived(access.kind === 'locked' ? feedTier(post, tiers) : undefined);
 </script>
 
 <article>
@@ -40,7 +40,12 @@
 			{#if access.kind !== 'accessible'}
 				<Icon name={access.kind === 'locked' ? 'lock' : 'eye'} size={14} />
 			{/if}
-			<span class="access-text">{access.text}</span>
+			{#if lockedTier}
+				<span class="sr-only">{access.text}</span>
+				<span class="access-text" aria-hidden="true">{lockedTier}</span>
+			{:else}
+				<span class="access-text">{access.text}</span>
+			{/if}
 		</span>
 	</div>
 
@@ -69,25 +74,25 @@
 		{/if}
 	</div>
 
-	{#if media.length}
-		<ul class="media" role="list" aria-label="Вложения">
-			{#each media as { icon, count, noun } (icon)}
-				<li><Icon name={icon} size={15} />{count} {noun}</li>
-			{/each}
-		</ul>
-	{/if}
-
-	{#if !post.canRead}
-		<div class="upgrade">
-			<span>{tier ? `Доступно с уровня «${tier}»` : 'Доступно на другом уровне подписки'}</span>
-			<a
-				class="upgrade-link"
-				href={resolve('/authors/[nickname]#author-tiers-heading', {
-					nickname: post.authorNickname
-				})}
-			>
-				Повысить уровень <Icon name="arrow" size={15} />
-			</a>
+	{#if media.length || !post.canRead}
+		<div class="card-footer">
+			{#if media.length}
+				<ul class="media" role="list" aria-label="Вложения">
+					{#each media as { icon, count, noun } (icon)}
+						<li><Icon name={icon} size={14} />{count} {noun}</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if !post.canRead}
+				<a
+					class="upgrade-link"
+					href={resolve('/authors/[nickname]#author-tiers-heading', {
+						nickname: post.authorNickname
+					})}
+				>
+					Повысить уровень <Icon name="arrow" size={15} />
+				</a>
+			{/if}
 		</div>
 	{/if}
 </article>
@@ -164,9 +169,7 @@
 		max-width: 220px;
 		min-height: 26px;
 		padding: 2px 8px;
-		border: 1px solid var(--line);
 		border-radius: 7px;
-		background: var(--white);
 		color: var(--muted);
 		font-size: 12px;
 		font-weight: 700;
@@ -175,17 +178,16 @@
 		flex: none;
 	}
 	.access.public {
-		background: var(--surface);
+		padding-inline: 0;
+		font-weight: 650;
 	}
 	.access.accessible {
-		border-color: var(--blue-soft);
 		background: var(--blue-soft);
 		color: var(--blue-hover);
 	}
 	.access.locked {
-		border-color: #f3dbaf;
-		background: #fff4dc;
-		color: #754717;
+		background: #eef0f4;
+		color: #51596b;
 	}
 	.post-content {
 		display: grid;
@@ -245,12 +247,18 @@
 		background: var(--surface);
 		object-fit: cover;
 	}
+	.card-footer,
 	.media {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
+	}
+	.card-footer {
+		gap: 0 16px;
+	}
+	.media {
 		gap: 4px 16px;
-		margin: 2px 0 0;
+		margin: 0;
 		padding: 0;
 		list-style: none;
 		color: var(--muted);
@@ -261,32 +269,17 @@
 		align-items: center;
 		gap: 5px;
 	}
-	.upgrade {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 0 12px;
-		margin-top: 2px;
-		padding: 0 10px;
-		border-radius: 8px;
-		background: #fff8ee;
-		color: #754717;
-		font-size: 13px;
-		overflow-wrap: anywhere;
-	}
-	.upgrade span {
-		padding-block: 6px;
-	}
 	.upgrade-link {
 		position: relative;
 		z-index: 1;
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
-		min-height: 44px;
+		gap: 6px;
+		min-height: 32px;
+		margin-inline-start: auto;
 		color: var(--blue-hover);
-		font-weight: 800;
+		font-size: 13px;
+		font-weight: 750;
 	}
 	.upgrade-link:hover {
 		text-decoration: underline;

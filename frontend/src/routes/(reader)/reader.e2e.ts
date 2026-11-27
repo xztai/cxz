@@ -143,7 +143,10 @@ for (const observer of ['available', 'unavailable']) {
 			});
 		});
 		await page.goto('/feed');
-		await expect(page.getByText('Нужен уровень Оранжерея')).toBeVisible();
+		await expect(page.getByText('Оранжерея', { exact: true })).toBeVisible();
+		await expect(page.getByRole('link', { name: locked.title })).toHaveAccessibleDescription(
+			'Нужен уровень Оранжерея'
+		);
 		await expect(page.getByText('Закрытый уровень')).toBeVisible();
 		await expect(page.getByText('Анонс: Закрытый дневник')).toBeVisible();
 		if (observer === 'unavailable')
@@ -287,14 +290,25 @@ test('filters reset the cursor and Back restores the filtered feed on mobile', a
 	);
 
 	await page.goto('/feed');
-	const authorGroup = page.getByRole('group', { name: 'Авторы', exact: true });
-	await expect(authorGroup.getByRole('button', { name: 'Все авторы' })).toHaveAttribute(
+	const filters = page.getByRole('group', { name: 'Фильтры ленты', exact: true });
+	const allAuthors = filters.getByRole('button', {
+		name: 'Все авторы',
+		exact: true,
+		expanded: false
+	});
+	const authorsList = filters.getByRole('list', { name: 'Авторы', exact: true });
+	const search = filters.getByRole('searchbox', { name: 'Найти автора' });
+	await allAuthors.press('Enter');
+	await expect(search).toBeFocused();
+	await expect(authorsList.getByRole('button', { name: 'Все авторы' })).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
-	expect(await authorGroup.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
-		true
-	);
+	await search.fill('несуществующий автор');
+	await expect(filters.getByText('Авторы не найдены')).toBeVisible();
+	await search.press('Escape');
+	await expect(authorsList).toBeHidden();
+	await expect(allAuthors).toBeFocused();
 	const lockedCard = page.getByRole('article').filter({ hasText: locked.title });
 	await expect(lockedCard).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 	await expect(lockedCard.getByRole('list', { name: 'Вложения' }).getByRole('listitem')).toHaveText(
@@ -314,11 +328,21 @@ test('filters reset the cursor and Back restores the filtered feed on mobile', a
 	).toBeInViewport();
 	await page.goBack();
 
-	const garden = authorGroup.getByRole('button', { name: profile.displayName, exact: true });
-	const accessible = page.getByRole('button', { name: 'Только доступные' });
-	await garden.click();
+	const garden = filters.getByRole('button', {
+		name: profile.displayName,
+		exact: true,
+		expanded: false
+	});
+	const accessible = page.getByRole('switch', { name: 'Только доступные' });
+	await allAuthors.press('Enter');
+	await search.fill('СаД');
+	const gardenOption = authorsList.getByRole('button', { name: profile.displayName, exact: true });
+	await expect(authorsList.getByRole('button')).toHaveCount(1);
+	await search.press('ArrowDown');
+	await expect(gardenOption).toBeFocused();
+	await gardenOption.press('Enter');
 	await expect(page).toHaveURL('/feed?author=garden');
-	await expect(garden).toHaveAttribute('aria-pressed', 'true');
+	await expect(garden).toBeFocused();
 	await accessible.click();
 	await expect(page).toHaveURL('/feed?author=garden&accessible=1');
 	await expect(lockedCard).toHaveCount(0);
@@ -327,8 +351,8 @@ test('filters reset the cursor and Back restores the filtered feed on mobile', a
 	await expect(page.getByRole('heading', { name: next.title, level: 1 })).toBeVisible();
 	await page.goBack();
 	await expect(page).toHaveURL('/feed?author=garden&accessible=1');
-	await expect(garden).toHaveAttribute('aria-pressed', 'true');
-	await expect(accessible).toHaveAttribute('aria-pressed', 'true');
+	await expect(garden).toBeVisible();
+	await expect(accessible).toBeChecked();
 	await expect(page.getByRole('link', { name: next.title, exact: true })).toBeVisible();
 	expect(queries).toEqual([
 		{},
@@ -337,10 +361,14 @@ test('filters reset the cursor and Back restores the filtered feed on mobile', a
 		{ author: 'garden', accessibleOnly: 'true', cursor: 'next+filtered' }
 	]);
 
-	await authorGroup.getByRole('button', { name: 'Мастерская coast' }).click();
-	await expect(
-		page.getByRole('heading', { name: 'По выбранным фильтрам постов нет' })
-	).toBeVisible();
+	await filters.getByRole('button', { name: 'Сбросить фильтр по автору' }).click();
+	await expect(page).toHaveURL('/feed?accessible=1');
+	await expect(accessible).toBeChecked();
+	await allAuthors.click();
+	await search.fill('@COAST');
+	await authorsList.getByRole('button', { name: 'Мастерская coast' }).click();
+	await expect(page.getByRole('heading', { name: 'Постов пока нет' })).toBeVisible();
+	await expect(page.getByText('Попробуйте изменить фильтры')).toBeVisible();
 	await page.getByRole('button', { name: 'Сбросить фильтры' }).click();
 	await expect(page).toHaveURL('/feed');
 	await expect(lockedCard).toBeVisible();
@@ -831,7 +859,9 @@ test('a successful payment invalidates the saved access labels in the feed', asy
 	);
 
 	await page.goto('/feed');
-	await expect(page.getByText('Нужен уровень Оранжерея', { exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: locked.title })).toHaveAccessibleDescription(
+		'Нужен уровень Оранжерея'
+	);
 	await page
 		.getByRole('navigation', { name: 'Раздел читателя' })
 		.getByRole('link', { name: 'Платежи' })

@@ -290,25 +290,23 @@
 	<div class="feed-footer">
 		{#if issue}
 			<ReaderIssue {issue} retry={() => void load(true)} />
+		{:else if done && !posts.length && (filters.author || filters.accessibleOnly)}
+			<section class="empty filtered" aria-labelledby="feed-empty">
+				<h2 id="feed-empty">Постов пока нет</h2>
+				<p>Попробуйте изменить фильтры</p>
+				<button class="button button-outline" type="button" onclick={() => changeFilters({}, true)}
+					>Сбросить фильтры</button
+				>
+			</section>
 		{:else if done && !posts.length}
 			<section class="empty" aria-labelledby="feed-empty">
 				<span class="empty-icon"><Icon name="post" size={28} /></span>
-				{#if filters.author || filters.accessibleOnly}
-					<h2 id="feed-empty">По выбранным фильтрам постов нет</h2>
-					<button
-						class="button button-outline"
-						type="button"
-						onclick={() => changeFilters({}, true)}>Сбросить фильтры</button
+				<h2 id="feed-empty">Здесь появятся публикации ваших авторов</h2>
+				<div class="empty-actions">
+					<a class="button button-primary" href={resolve('/authors')}>Найти авторов</a>
+					<a class="button button-outline" href={resolve('/(reader)/subscriptions')}>Мои подписки</a
 					>
-				{:else}
-					<h2 id="feed-empty">Здесь появятся публикации ваших авторов</h2>
-					<div class="empty-actions">
-						<a class="button button-primary" href={resolve('/authors')}>Найти авторов</a>
-						<a class="button button-outline" href={resolve('/(reader)/subscriptions')}
-							>Мои подписки</a
-						>
-					</div>
-				{/if}
+				</div>
 			</section>
 		{:else if done}
 			<div class="feed-end">
@@ -338,7 +336,7 @@
 <style>
 	.posts {
 		display: grid;
-		gap: 10px;
+		gap: 12px;
 		margin: 0;
 		padding: 0;
 		list-style: none;
@@ -404,6 +402,25 @@
 		font-size: clamp(1.25rem, 3.3vw, 1.5rem);
 		font-weight: 800;
 		line-height: 1.35;
+	}
+	.empty.filtered {
+		width: min(100%, 340px);
+		gap: 12px;
+		padding-block: 40px;
+		border-radius: 12px;
+	}
+	.filtered h2 {
+		font-size: 18px;
+	}
+	.filtered p {
+		margin: 0;
+		color: var(--muted);
+		font-size: 14px;
+	}
+	.filtered .button {
+		min-height: 44px;
+		padding: 8px 16px;
+		color: var(--blue-hover);
 	}
 	.empty-actions {
 		display: flex;

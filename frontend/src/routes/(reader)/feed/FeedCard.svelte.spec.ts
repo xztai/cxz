@@ -50,10 +50,12 @@ it('omits an empty teaser and keeps the real teaser and lock for a restricted po
 		tiers: new Map([['5', 'Оранжерея']])
 	});
 	expect(container.querySelector('article p')).toBeNull();
-	const label = page.getByText('Нужен уровень Оранжерея');
+	const label = page.getByText('Оранжерея', { exact: true });
 	await expect.element(label).toBeVisible();
 	expect(label.element().parentElement?.querySelector('svg')).toBeTruthy();
-	await expect.element(page.getByText('Доступно с уровня «Оранжерея»')).toBeVisible();
+	await expect
+		.element(page.getByRole('link', { name: post.title }))
+		.toHaveAccessibleDescription('Нужен уровень Оранжерея');
 	await rerender({ post, tiers: undefined });
 	await expect.element(page.getByText(post.teaser)).toBeVisible();
 	await expect.element(page.getByText('Закрытый пост')).toBeVisible();
