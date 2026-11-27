@@ -13,7 +13,10 @@ vi.mock('$app/navigation', () => ({
 	beforeNavigate: () => {},
 	afterNavigate: () => {}
 }));
-vi.mock('$app/state', () => ({ navigating: { type: null } }));
+vi.mock('$app/state', () => ({
+	navigating: { type: null },
+	page: { url: new URL('https://example.com/feed') }
+}));
 
 const first: FeedPost = {
 	id: '1',
@@ -34,6 +37,7 @@ function setup(observe = false) {
 	const readerFeed = new FeedCache();
 	readerFeed.setOwner('1');
 	getSession.mockReturnValue({ user: { id: '1' }, readerFeed });
+	vi.spyOn(api, 'feedAuthors').mockResolvedValue({ authors: [] });
 	const feed = vi.spyOn(api, 'feed');
 	return feed;
 }
@@ -172,7 +176,7 @@ it('deduplicates pages and focuses the first new post after the button is presse
 		.element(page.getByRole('link', { name: 'Найти авторов' }))
 		.toHaveAttribute('href', '/authors');
 	expect(container.querySelector('button.more')?.hasAttribute('hidden')).toBe(true);
-	expect(feed.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'next']);
+	expect(feed.mock.calls.map(([query]) => query.cursor)).toEqual([undefined, 'next']);
 });
 
 it('shows four skeletons and ignores another request while a page is pending', async () => {
@@ -207,7 +211,7 @@ it('keeps posts on a 503 and retries the same cursor', async () => {
 	await expect.element(page.getByRole('link', { name: first.title })).toBeVisible();
 	await page.getByRole('button', { name: 'Повторить' }).click();
 	await expect.element(page.getByRole('link', { name: next.title })).toHaveFocus();
-	expect(feed.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'next', 'next']);
+	expect(feed.mock.calls.map(([query]) => query.cursor)).toEqual([undefined, 'next', 'next']);
 });
 
 it('waits for Retry-After before enabling retry', async () => {

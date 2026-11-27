@@ -1,65 +1,56 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { readerTabs } from './navigation.js';
 	let { current, title }: { current: 'feed' | 'subscriptions' | 'payments'; title?: string } =
 		$props();
 </script>
 
 {#snippet navigation()}
 	<nav aria-label="Раздел читателя">
-		<a href={resolve('/(reader)/feed')} aria-current={current === 'feed' ? 'page' : undefined}
-			>Лента</a
-		>
-		<a
-			href={resolve('/(reader)/subscriptions')}
-			aria-current={current === 'subscriptions' ? 'page' : undefined}
-		>
-			Мои подписки
-		</a>
-		<a
-			href={resolve('/(reader)/payments')}
-			aria-current={current === 'payments' ? 'page' : undefined}
-		>
-			Платежи
-		</a>
+		{#each Object.values(readerTabs) as { path, label } (path)}
+			<a href={resolve(path)} aria-current={readerTabs[current].path === path ? 'page' : undefined}
+				>{label}</a
+			>
+		{/each}
 	</nav>
 {/snippet}
 
-{#if title}
-	<header>
-		<h1>{title}</h1>
-		{@render navigation()}
-	</header>
-{:else}
+<header class={{ 'with-title': !!title }}>
+	<h1 class={{ 'sr-only': !title }}>{title ?? readerTabs[current].label}</h1>
 	{@render navigation()}
-{/if}
+</header>
 
 <style>
 	header {
+		margin-bottom: 16px;
+	}
+	.with-title {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: baseline;
 		gap: 8px 24px;
-		margin-bottom: 16px;
 	}
-	header h1 {
+	.with-title h1 {
 		margin: 0;
 		font-size: clamp(1.875rem, 4.2vw, 2.25rem);
 	}
 	@media (max-width: 540px) {
 		header {
+			margin-bottom: 12px;
+		}
+		.with-title {
 			flex-direction: column;
 			align-items: stretch;
-			margin-bottom: 12px;
 		}
 	}
 	nav {
 		display: flex;
-		gap: 4px 16px;
+		gap: 4px 20px;
 		flex-wrap: wrap;
 		border-bottom: 1px solid var(--line);
-		font-size: 14px;
-		font-weight: 700;
+		font-size: 15px;
+		font-weight: 750;
 	}
 	a {
 		display: inline-flex;

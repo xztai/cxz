@@ -19,6 +19,8 @@ export type Subscription = components['schemas']['Subscription'];
 export type Payment = components['schemas']['Payment'];
 export type PaymentHistory = components['schemas']['PaymentHistory'];
 export type FeedPost = components['schemas']['FeedPost'];
+export type FeedAuthor = components['schemas']['FeedAuthor'];
+export type FeedQuery = NonNullable<operations['feed']['parameters']['query']>;
 export type Notification = components['schemas']['Notification'];
 export type NotificationCategory = components['schemas']['NotificationCategory'];
 export type NotificationPreference = components['schemas']['NotificationPreference'];
@@ -481,11 +483,10 @@ export const api = {
 			>
 		>(`/admin/${adminTargetPaths[type]}/${encodeURIComponent(id)}/${action}`, { body, signal });
 	},
-	feed: (cursor: string | null, signal: AbortSignal) =>
-		request<Result<'feed', 200>>(
-			cursor === null ? '/me/feed' : `/me/feed?${new URLSearchParams({ cursor })}`,
-			{ signal }
-		),
+	feed: (query: FeedQuery, signal: AbortSignal) =>
+		request<Result<'feed', 200>>(withQuery('/me/feed', query), { signal }),
+	feedAuthors: (signal: AbortSignal) =>
+		request<Result<'feedAuthors', 200>>('/me/feed/authors', { signal }),
 	notifications: (query: NotificationQuery, signal: AbortSignal) =>
 		request<Result<'listNotifications', 200>>(withQuery('/me/notifications', query), { signal }),
 	notificationSummary: (signal: AbortSignal) =>

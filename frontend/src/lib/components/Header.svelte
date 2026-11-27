@@ -4,6 +4,7 @@
 	import { getSession } from '#lib/session.svelte.js';
 	import { authHref, authNext, currentPath, goHome } from '#lib/auth/navigation.js';
 	import NotificationBell from '#lib/notifications/NotificationBell.svelte';
+	import { readerTabs } from '#lib/reader/navigation.js';
 	import AccountLinks from './AccountLinks.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 	import MobileNavigation from './MobileNavigation.svelte';
@@ -36,7 +37,11 @@
 {#snippet navigation()}
 	<nav class="primary-nav" aria-label="Основная">
 		{#each links as { path, label, current } (path)}
-			<a href={resolve(path)} aria-current={current ? 'page' : undefined}>{label}</a>
+			{@const inReaderSection = path === readerTabs.feed.path && page.route.id !== path}
+			<a
+				href={resolve(path)}
+				aria-current={current ? (inReaderSection ? 'location' : 'page') : undefined}>{label}</a
+			>
 		{/each}
 	</nav>
 {/snippet}

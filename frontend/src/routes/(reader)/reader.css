@@ -1,3 +1,10 @@
+.reader-surface {
+	min-height: calc(100vh - var(--header-height));
+	background: var(--surface);
+}
+.reader-surface .reader-empty {
+	background: var(--white);
+}
 .reader-page {
 	max-width: 1000px;
 	padding-top: 32px;
@@ -8,6 +15,10 @@
 .reader-page h1 {
 	font-size: 2.125rem;
 	margin: 24px 0 20px;
+}
+.reader-tab-page {
+	width: min(720px, calc(100% - 48px));
+	padding-top: 30px;
 }
 .reader-panel {
 	padding: 20px;
@@ -59,5 +70,11 @@
 	}
 	.reader-panel {
 		padding: 16px;
+	}
+}
+@media (max-width: 540px) {
+	.reader-tab-page {
+		width: calc(100% - 32px);
+		padding-top: 18px;
 	}
 }

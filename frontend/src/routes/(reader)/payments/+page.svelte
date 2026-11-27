@@ -68,15 +68,17 @@
 
 <svelte:head><title>Платежи — etheyl</title></svelte:head>
 
-<main id="main" class="shell simple-page reader-page payments" {@attach trackMain}>
-	<ReaderNav current="payments" title="Платежи" />
+<main id="main" class="shell simple-page reader-page reader-tab-page" {@attach trackMain}>
+	<ReaderNav current="payments" />
 
 	{#if list.busy && !list.items.length}
 		<p class="sr-only" role="status">Загружаем платежи…</p>
 	{/if}
 	<div aria-busy={list.busy}>
 		{#if list.items.length || list.busy}
-			<PaymentHistoryTable items={list.items} loading={!list.items.length} {authors} />
+			<div class="history-card">
+				<PaymentHistoryTable items={list.items} loading={!list.items.length} {authors} />
+			</div>
 		{/if}
 	</div>
 
@@ -108,9 +110,11 @@
 </main>
 
 <style>
-	.payments {
-		width: min(720px, calc(100% - 48px));
-		padding-top: 30px;
+	.history-card {
+		overflow: clip;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		background: var(--white);
 	}
 
 	.reader-empty {
@@ -167,12 +171,5 @@
 
 	.pagination button[aria-disabled='true'] {
 		cursor: wait;
-	}
-
-	@media (max-width: 540px) {
-		.payments {
-			width: calc(100% - 32px);
-			padding-top: 18px;
-		}
 	}
 </style>

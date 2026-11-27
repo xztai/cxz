@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { navigating } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
-	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { api, ApiError } from '#lib/api/client.js';
+	import { SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
+	import { api, ApiError, type FeedAuthor, type FeedQuery } from '#lib/api/client.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderNav from '#lib/reader/ReaderNav.svelte';
@@ -15,38 +15,81 @@
 		type RequestIssue
 	} from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { nicknameError } from '#lib/validation.js';
 	import FeedCard from './FeedCard.svelte';
+	import FeedFilters from './FeedFilters.svelte';
 	import FeedSkeleton from './FeedSkeleton.svelte';
+
+	type Filters = Pick<FeedQuery, 'author' | 'accessibleOnly'>;
+
+	function readFilters(url: typeof page.url): Filters {
+		const author = url.searchParams.get('author');
+		return {
+			author: author && !nicknameError(author) ? author.toLowerCase() : undefined,
+			accessibleOnly: url.searchParams.get('accessible') === '1' || undefined
+		};
+	}
+
+	function filterKey({ author, accessibleOnly }: Filters) {
+		return JSON.stringify([author, accessibleOnly]);
+	}
 
 	const session = getSession();
 	const ownerId = untrack(() => session.user?.id);
 	const cache = session.readerFeed;
-	const restored = untrack(() => (navigating.type === 'popstate' ? cache.restore() : undefined));
+	const initialFilters = untrack(() => readFilters(navigating.to?.url ?? page.url));
+	const initialFeed = untrack(() =>
+		navigating.type === 'popstate' ? cache.restore(filterKey(initialFilters)) : undefined
+	);
 	const revision = cache.revision;
 
-	let posts = $state.raw(restored?.posts ?? []);
-	let nextCursor = $state(restored?.nextCursor ?? null);
-	let loadedAt = $state(restored?.loadedAt);
-	let restoring = $state(!!restored);
-	let busy = $state(!restored);
-	let issue = $state.raw<RequestIssue | null>(restored?.issue ?? null);
+	let filters = $state.raw(initialFilters);
+	let restored = $state.raw(initialFeed);
+	let authors = $state.raw<FeedAuthor[]>(initialFeed?.authors ?? []);
+	let posts = $state.raw(initialFeed?.posts ?? []);
+	let nextCursor = $state(initialFeed?.nextCursor ?? null);
+	let loadedAt = $state(initialFeed?.loadedAt);
+	let restoring = $state(!!initialFeed);
+	let busy = $state(!initialFeed);
+	let issue = $state.raw<RequestIssue | null>(initialFeed?.issue ?? null);
 	let announcement = $state('');
 	let list: HTMLUListElement | undefined;
 	let request: AbortController | undefined;
 	const done = $derived(loadedAt !== undefined && nextCursor === null);
 	const plurals = new Intl.PluralRules('ru');
 
+	function changeFilters(next: Filters, reset = false) {
+		if (filterKey(next) === filterKey(filters)) return;
+		const query = new SvelteURLSearchParams(page.url.search);
+		query.delete('author');
+		query.delete('accessible');
+		if (next.author) query.set('author', next.author);
+		if (next.accessibleOnly) query.set('accessible', '1');
+		const route = query.size ? (`/(reader)/feed?${query}` as const) : '/(reader)/feed';
+		void goto(resolve(route), { reset });
+	}
+
+	async function loadAuthors(signal: AbortSignal) {
+		try {
+			const result = await api.feedAuthors(signal);
+			if (!signal.aborted && ownerId === session.user?.id) authors = result.authors;
+		} catch (error) {
+			if (!signal.aborted) handleUnauthorized(error, session, ownerId);
+		}
+	}
+
 	async function load(manual = false) {
 		if (request || done || (issue && Date.now() < issue.retryAt)) return;
 		const controller = new AbortController();
 		request = controller;
 		const cursor = nextCursor;
+		const key = filterKey(filters);
 		busy = true;
 		issue = null;
 		announcement = '';
 		let firstAdded: string | undefined;
 		try {
-			const page = await api.feed(cursor, controller.signal);
+			const page = await api.feed({ ...filters, cursor: cursor ?? undefined }, controller.signal);
 			if (controller.signal.aborted || ownerId !== session.user?.id) return;
 			const previousCount = posts.length;
 			posts = appendUnique(posts, page.posts);
@@ -69,12 +112,16 @@
 				);
 			}
 		} finally {
-			busy = false;
-			request = undefined;
+			if (request === controller) {
+				busy = false;
+				request = undefined;
+			}
 		}
 		if (manual && firstAdded) {
 			await tick();
-			findPost(firstAdded)?.querySelector<HTMLAnchorElement>('h2 a')?.focus();
+			if (key === filterKey(filters)) {
+				findPost(firstAdded)?.querySelector<HTMLAnchorElement>('h2 a')?.focus();
+			}
 		}
 	}
 
@@ -99,6 +146,8 @@
 			if (!anchor && bottom > 0) anchor = { id, top };
 		}
 		cache.save(revision, {
+			filterKey: filterKey(filters),
+			authors,
 			posts,
 			nextCursor,
 			loadedAt,
@@ -110,6 +159,20 @@
 	});
 
 	afterNavigate(({ type }) => {
+		const next = readFilters(page.url);
+		if (filterKey(next) !== filterKey(filters)) {
+			request?.abort();
+			request = undefined;
+			filters = next;
+			restored = undefined;
+			restoring = false;
+			posts = [];
+			nextCursor = null;
+			loadedAt = undefined;
+			issue = null;
+			void load();
+			return;
+		}
 		if (type !== 'popstate' || !restoring || !restored) return;
 		const anchor = restored.anchor;
 		const item = anchor && findPost(anchor.id);
@@ -124,8 +187,11 @@
 	});
 
 	onMount(() => {
-		if (!restored) void load();
+		const authorsRequest = new AbortController();
+		void loadAuthors(authorsRequest.signal);
+		if (!initialFeed) void load();
 		return () => {
+			authorsRequest.abort();
 			request?.abort();
 			authorObserver?.disconnect();
 			authorObserver = undefined;
@@ -191,38 +257,50 @@
 
 <svelte:head><title>Лента — etheyl</title></svelte:head>
 
-<div class="feed-surface">
-	<main id="main" class="shell simple-page feed-page">
-		<header class="feed-heading">
-			<h1>Лента</h1>
-			<ReaderNav current="feed" />
-		</header>
+<main id="main" class="shell simple-page reader-page reader-tab-page">
+	<ReaderNav current="feed" />
+	<FeedFilters
+		{authors}
+		author={filters.author}
+		accessibleOnly={!!filters.accessibleOnly}
+		onAuthor={(author) => changeFilters({ ...filters, author })}
+		onAccess={() =>
+			changeFilters({ ...filters, accessibleOnly: !filters.accessibleOnly || undefined })}
+	/>
 
-		{#if busy && !posts.length}<FeedSkeleton />{/if}
-		<ul role="list" class="posts" {@attach trackList} aria-label="Публикации" aria-busy={busy}>
-			{#each posts as post (post.id)}
-				{@const height = restored?.itemHeights[post.id]}
-				<li
-					data-post-id={post.id}
-					style:--post-height={height === undefined ? undefined : height + 'px'}
-					{@attach (element) =>
-						observeAuthor(element, post.authorNickname, post.minimumTierId !== null)}
-				>
-					<FeedCard
-						{post}
-						tiers={cache.tierNames(post.authorNickname)}
-						avatar={cache.avatar(post.authorNickname)}
-					/>
-				</li>
-			{/each}
-		</ul>
+	{#if busy && !posts.length}<FeedSkeleton />{/if}
+	<ul role="list" class="posts" {@attach trackList} aria-label="Публикации" aria-busy={busy}>
+		{#each posts as post (post.id)}
+			{@const height = restored?.itemHeights[post.id]}
+			<li
+				data-post-id={post.id}
+				style:--post-height={height === undefined ? undefined : height + 'px'}
+				{@attach (element) =>
+					observeAuthor(element, post.authorNickname, post.minimumTierId !== null)}
+			>
+				<FeedCard
+					{post}
+					tiers={cache.tierNames(post.authorNickname)}
+					avatar={cache.avatar(post.authorNickname)}
+				/>
+			</li>
+		{/each}
+	</ul>
 
-		<div class="feed-footer">
-			{#if issue}
-				<ReaderIssue {issue} retry={() => void load(true)} />
-			{:else if done && !posts.length}
-				<section class="empty" aria-labelledby="feed-empty">
-					<span class="empty-icon"><Icon name="post" size={28} /></span>
+	<div class="feed-footer">
+		{#if issue}
+			<ReaderIssue {issue} retry={() => void load(true)} />
+		{:else if done && !posts.length}
+			<section class="empty" aria-labelledby="feed-empty">
+				<span class="empty-icon"><Icon name="post" size={28} /></span>
+				{#if filters.author || filters.accessibleOnly}
+					<h2 id="feed-empty">По выбранным фильтрам постов нет</h2>
+					<button
+						class="button button-outline"
+						type="button"
+						onclick={() => changeFilters({}, true)}>Сбросить фильтры</button
+					>
+				{:else}
 					<h2 id="feed-empty">Здесь появятся публикации ваших авторов</h2>
 					<div class="empty-actions">
 						<a class="button button-primary" href={resolve('/authors')}>Найти авторов</a>
@@ -230,55 +308,34 @@
 							>Мои подписки</a
 						>
 					</div>
-				</section>
-			{:else if done}
-				<div class="feed-end">
-					<p>Вы дошли до конца</p>
-					<a class="reader-link" href={resolve('/authors')}>Найти авторов</a>
-				</div>
-			{/if}
+				{/if}
+			</section>
+		{:else if done}
+			<div class="feed-end">
+				<p>Вы дошли до конца</p>
+				<a class="reader-link" href={resolve('/authors')}>Найти авторов</a>
+			</div>
+		{/if}
 
-			<button
-				class="button button-outline more"
-				type="button"
-				hidden={done || !!issue || loadedAt === undefined}
-				aria-disabled={busy}
-				{@attach !restoring && !busy && !done && !issue && loadedAt !== undefined
-					? observeNext
-					: undefined}
-				onclick={() => void load(true)}
-			>
-				{#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-				<span>Показать ещё</span>
-			</button>
-			{#if busy && posts.length}<span class="sr-only" role="status">Загружаем публикации…</span
-				>{/if}
-		</div>
-		<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
-	</main>
-</div>
+		<button
+			class="button button-outline more"
+			type="button"
+			hidden={done || !!issue || loadedAt === undefined}
+			aria-disabled={busy}
+			{@attach !restoring && !busy && !done && !issue && loadedAt !== undefined
+				? observeNext
+				: undefined}
+			onclick={() => void load(true)}
+		>
+			{#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+			<span>Показать ещё</span>
+		</button>
+		{#if busy && posts.length}<span class="sr-only" role="status">Загружаем публикации…</span>{/if}
+	</div>
+	<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
+</main>
 
 <style>
-	.feed-surface {
-		min-height: calc(100vh - var(--header-height));
-		background: var(--surface);
-	}
-	.feed-page {
-		width: min(720px, calc(100% - 48px));
-		padding-top: 30px;
-	}
-	.feed-heading {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 8px 24px;
-		margin-bottom: 16px;
-	}
-	.feed-heading h1 {
-		margin: 0;
-		font-size: clamp(1.875rem, 4.2vw, 2.25rem);
-	}
 	.posts {
 		display: grid;
 		gap: 10px;
@@ -357,17 +414,6 @@
 	@keyframes spin {
 		to {
 			transform: rotate(1turn);
-		}
-	}
-	@media (max-width: 540px) {
-		.feed-page {
-			width: calc(100% - 32px);
-			padding-top: 18px;
-		}
-		.feed-heading {
-			flex-direction: column;
-			align-items: stretch;
-			margin-bottom: 12px;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

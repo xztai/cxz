@@ -11,6 +11,31 @@ const yearMonthDay = new Intl.DateTimeFormat('ru', {
 	year: 'numeric'
 });
 const dateTime = new Intl.DateTimeFormat('ru', { dateStyle: 'long', timeStyle: 'short' });
+const plurals = new Intl.PluralRules('ru');
+
+export function formatFeedMedia(media: FeedPost['mediaSummary'] | undefined) {
+	if (!media) return [];
+	const { images, audio, video, attachments } = media;
+	const plural = plurals.select(attachments);
+	const file = plural === 'one' ? 'файл' : plural === 'few' ? 'файла' : 'файлов';
+	const counts = [
+		{ icon: 'image', count: images, noun: 'фото' },
+		{ icon: 'audio', count: audio, noun: 'аудио' },
+		{ icon: 'video', count: video, noun: 'видео' },
+		{ icon: 'file', count: attachments, noun: file }
+	] as const;
+	return counts.filter(({ count }) => count > 0);
+}
+
+export function feedTier(
+	post: Pick<FeedPost, 'minimumTierId' | 'minimumTierName'>,
+	tiers?: TierNames
+) {
+	return (
+		post.minimumTierName ||
+		(post.minimumTierId === null ? undefined : tiers?.get(post.minimumTierId))
+	);
+}
 
 function calendarDay(date: Date) {
 	return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / day;
@@ -30,15 +55,12 @@ export function formatFeedDate(value: FeedPost['publishedAt'], now = new Date())
 }
 
 export function accessLabel(
-	{
-		minimumTierId,
-		minimumTierName,
-		canRead
-	}: Pick<FeedPost, 'minimumTierId' | 'minimumTierName' | 'canRead'>,
+	post: Pick<FeedPost, 'minimumTierId' | 'minimumTierName' | 'canRead'>,
 	tiers?: TierNames
 ) {
-	if (minimumTierId === null) return { text: 'Публично', kind: 'public' } as const;
-	const tier = minimumTierName ?? tiers?.get(minimumTierId);
+	const { minimumTierId, canRead } = post;
+	if (canRead && minimumTierId === null) return { text: 'Публично', kind: 'public' } as const;
+	const tier = feedTier(post, tiers);
 	const text = tier
 		? canRead
 			? tier

@@ -154,8 +154,11 @@ test('network failure allows retry and submitting blocks duplicate requests', as
 
 test('login uses CSRF and opens the feed with a discovery action', async ({ page }) => {
 	await mockCsrf(page);
-	await page.route('**/api/v1/me/feed*', (route) =>
+	await page.route('**/api/v1/me/feed', (route) =>
 		route.fulfill({ json: { posts: [], nextCursor: null } })
+	);
+	await page.route('**/api/v1/me/feed/authors', (route) =>
+		route.fulfill({ json: { authors: [] } })
 	);
 	let signedIn = false;
 	await page.route('**/api/v1/me', (route) =>

@@ -99,11 +99,11 @@
 
 <main
 	id="main"
-	class="shell simple-page reader-page subscriptions"
+	class="shell simple-page reader-page reader-tab-page"
 	tabindex="-1"
 	{@attach trackMain}
 >
-	<ReaderNav current="subscriptions" title="Мои подписки" />
+	<ReaderNav current="subscriptions" />
 	{#if session.readerPaymentsEnabled === false}<PaymentsUnavailable />{/if}
 	<div role="status" aria-atomic="true">
 		{#if message}<p class="result">{message}</p>{/if}
@@ -176,10 +176,6 @@
 {/if}
 
 <style>
-	.subscriptions {
-		width: min(720px, calc(100% - 48px));
-		padding-top: 30px;
-	}
 	ul {
 		margin: 0;
 		padding: 0;
@@ -223,6 +219,7 @@
 	.skeleton {
 		display: grid;
 		gap: 12px;
+		background: var(--white);
 	}
 	.skeleton span {
 		display: block;
@@ -267,10 +264,6 @@
 		height: 44px;
 	}
 	@media (max-width: 540px) {
-		.subscriptions {
-			width: calc(100% - 32px);
-			padding-top: 18px;
-		}
 		.skeleton-heading {
 			flex-wrap: wrap;
 		}

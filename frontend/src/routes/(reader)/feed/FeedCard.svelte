@@ -4,7 +4,7 @@
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import type { TierNames } from '#lib/reader/feed-cache.js';
-	import { accessLabel, formatFeedDate } from './format.js';
+	import { accessLabel, feedTier, formatFeedDate, formatFeedMedia } from './format.js';
 
 	let {
 		post,
@@ -15,9 +15,12 @@
 	const access = $derived(accessLabel(post, tiers));
 	const accessId = $derived(`feed-access-${post.id}`);
 	const teaser = $derived(post.teaser.replace(/\s+/g, ' ').trim());
+	const preview = $derived(post.canRead ? post.previewThumbnailUrl : null);
+	const media = $derived(formatFeedMedia(post.mediaSummary));
+	const tier = $derived(feedTier(post, tiers));
 </script>
 
-<article class={{ locked: access.kind === 'locked' }}>
+<article>
 	<div class="metadata">
 		<div class="byline">
 			<a
@@ -41,30 +44,64 @@
 		</span>
 	</div>
 
-	<h2>
-		<a
-			class="post-link"
-			href={resolve('/posts/[id]', { id: post.id })}
-			title={post.title}
-			aria-describedby={accessId}>{post.title}</a
-		>
-	</h2>
-	{#if teaser}<p>{teaser}</p>{/if}
+	<div class={['post-content', { 'with-preview': !!preview }]}>
+		<div class="post-text">
+			<h2>
+				<a
+					class="post-link"
+					href={resolve('/posts/[id]', { id: post.id })}
+					title={post.title}
+					aria-describedby={accessId}>{post.title}</a
+				>
+			</h2>
+			{#if teaser}<p class="teaser">{teaser}</p>{/if}
+		</div>
+		{#if preview}
+			<img
+				class="preview"
+				src={preview}
+				alt=""
+				width="160"
+				height="100"
+				loading="lazy"
+				decoding="async"
+			/>
+		{/if}
+	</div>
+
+	{#if media.length}
+		<ul class="media" role="list" aria-label="Вложения">
+			{#each media as { icon, count, noun } (icon)}
+				<li><Icon name={icon} size={15} />{count} {noun}</li>
+			{/each}
+		</ul>
+	{/if}
+
+	{#if !post.canRead}
+		<div class="upgrade">
+			<span>{tier ? `Доступно с уровня «${tier}»` : 'Доступно на другом уровне подписки'}</span>
+			<a
+				class="upgrade-link"
+				href={resolve('/authors/[nickname]#author-tiers-heading', {
+					nickname: post.authorNickname
+				})}
+			>
+				Повысить уровень <Icon name="arrow" size={15} />
+			</a>
+		</div>
+	{/if}
 </article>
 
 <style>
 	article {
 		position: relative;
 		display: grid;
-		gap: 4px;
-		padding: 4px 16px 12px;
+		gap: 8px;
+		padding: 6px 16px 14px;
 		border: 1px solid var(--line);
 		border-radius: 12px;
 		background: var(--white);
 		transition: border-color 0.16s ease;
-	}
-	article.locked {
-		background: var(--surface);
 	}
 	article:hover {
 		border-color: var(--outline-line, #bdc3d3);
@@ -145,6 +182,18 @@
 		background: var(--blue-soft);
 		color: var(--blue-hover);
 	}
+	.access.locked {
+		border-color: #f3dbaf;
+		background: #fff4dc;
+		color: #754717;
+	}
+	.post-content {
+		display: grid;
+		gap: 12px;
+	}
+	.post-content.with-preview {
+		grid-template-columns: minmax(0, 1fr) 160px;
+	}
 	h2 {
 		margin: 0;
 		color: var(--ink);
@@ -155,7 +204,7 @@
 		text-wrap: wrap;
 	}
 	.post-link,
-	p {
+	.teaser {
 		display: -webkit-box;
 		overflow: hidden;
 		overflow-wrap: anywhere;
@@ -179,11 +228,68 @@
 	.post-link:focus-visible {
 		text-decoration: underline;
 	}
-	p {
-		margin: 0;
+	.teaser {
+		margin: 4px 0 0;
 		color: var(--muted);
 		font-size: 14px;
 		line-height: 1.55;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+	}
+	.preview {
+		display: block;
+		width: 100%;
+		height: auto;
+		aspect-ratio: 8 / 5;
+		border-radius: 8px;
+		background: var(--surface);
+		object-fit: cover;
+	}
+	.media {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 16px;
+		margin: 2px 0 0;
+		padding: 0;
+		list-style: none;
+		color: var(--muted);
+		font-size: 13px;
+	}
+	.media li {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+	}
+	.upgrade {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0 12px;
+		margin-top: 2px;
+		padding: 0 10px;
+		border-radius: 8px;
+		background: #fff8ee;
+		color: #754717;
+		font-size: 13px;
+		overflow-wrap: anywhere;
+	}
+	.upgrade span {
+		padding-block: 6px;
+	}
+	.upgrade-link {
+		position: relative;
+		z-index: 1;
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-height: 44px;
+		color: var(--blue-hover);
+		font-weight: 800;
+	}
+	.upgrade-link:hover {
+		text-decoration: underline;
 	}
 	@media (max-width: 540px) {
 		article {
@@ -192,11 +298,16 @@
 		.metadata {
 			grid-template-columns: minmax(0, 1fr);
 			row-gap: 0;
-			margin-bottom: 4px;
 		}
 		.access {
 			justify-self: start;
 			max-width: 100%;
+		}
+		.post-content.with-preview {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.preview {
+			aspect-ratio: 2 / 1;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

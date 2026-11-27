@@ -1,5 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { api, type FeedPost, type Profile } from '#lib/api/client.js';
+import { api, type FeedAuthor, type FeedPost, type Profile } from '#lib/api/client.js';
 import type { RequestIssue } from './requests.js';
 
 const feedLifetime = 5 * 60_000;
@@ -7,6 +7,8 @@ const authorRequestLimit = 3;
 
 export type TierNames = ReadonlyMap<string, string>;
 export type SavedFeed = {
+	filterKey: string;
+	authors: FeedAuthor[];
 	posts: FeedPost[];
 	nextCursor: string | null;
 	loadedAt: number;
@@ -57,9 +59,9 @@ export class FeedCache {
 		this.#revision++;
 	}
 
-	restore() {
+	restore(filterKey: string) {
 		if (this.#saved && Date.now() - this.#saved.loadedAt >= feedLifetime) this.clear();
-		return this.#saved;
+		return this.#saved?.filterKey === filterKey ? this.#saved : undefined;
 	}
 
 	save(revision: number, feed: SavedFeed) {
