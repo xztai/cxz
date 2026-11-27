@@ -8,9 +8,9 @@
 	import { unreadBadge } from './presentation.js';
 
 	let { owner }: { owner: string } = $props();
-	const session = getSession();
+	const notifications = getSession().notifications;
 	const id = $props.id();
-	const badge = $derived(unreadBadge(session.notifications.unreadCount));
+	const badge = $derived(unreadBadge(notifications.unreadCount));
 	const label = $derived(badge ? `Уведомления, непрочитанных: ${badge}` : 'Уведомления');
 	let open = $state(false);
 	let container: HTMLDivElement;
@@ -18,6 +18,18 @@
 
 	function close() {
 		open = false;
+	}
+
+	function desktop() {
+		return !window.matchMedia('(max-width: 768px)').matches;
+	}
+
+	function watchSummary() {
+		return notifications.watchPanel(owner, desktop);
+	}
+
+	function prefetch() {
+		notifications.prefetchPanel(owner);
 	}
 
 	function outside(event: FocusEvent | PointerEvent) {
@@ -38,7 +50,7 @@
 <svelte:document onpointerdown={outside} onkeydown={escape} />
 <svelte:window
 	onresize={() => {
-		if (window.matchMedia('(max-width: 768px)').matches) close();
+		if (!desktop()) close();
 	}}
 />
 
@@ -52,6 +64,7 @@
 	{@attach (node) => {
 		container = node;
 	}}
+	{@attach watchSummary}
 	onfocusout={outside}
 >
 	<button
@@ -63,6 +76,8 @@
 		{@attach (node) => {
 			trigger = node;
 		}}
+		onpointerenter={prefetch}
+		onfocus={prefetch}
 		onclick={() => (open = !open)}
 	>
 		{@render icon()}
@@ -101,6 +116,9 @@
 	.trigger[aria-current='page'] {
 		background: var(--blue-soft);
 		color: var(--blue-hover);
+	}
+	.trigger[aria-expanded='true'] {
+		border-color: var(--outline-line);
 	}
 	.badge {
 		position: absolute;

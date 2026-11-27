@@ -1,94 +1,134 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { onMount } from 'svelte';
-	import { api, type Notification } from '#lib/api/client.js';
+	import { onDestroy, untrack } from 'svelte';
+	import type { Notification } from '#lib/api/client.js';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
-	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
-	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
+	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import NotificationRow from './NotificationRow.svelte';
 
 	let { owner, close }: { owner: string; close: () => void } = $props();
-	const session = getSession();
-	const controller = new AbortController();
-	let items = $state.raw<Notification[]>([]);
-	let issue = $state.raw<RequestIssue>();
+	const notifications = getSession().notifications;
+	const now = new Date();
+	let heading: HTMLHeadingElement;
+	let mounted = true;
+	const items = $derived(notifications.panelItems);
+	const issue = $derived(notifications.panelIssue);
+	const busy = $derived(!notifications.isOwner(owner) || notifications.panelLoading);
+	const waitingForItems = $derived(busy && items === undefined);
+	let showSkeleton = $state(false);
+	let holdingSkeleton = $state(false);
+	let retryWaiting = $state(false);
 	let actionIssue = $state.raw<RequestIssue>();
-	let busy = $state(true);
 	let marking = $state(false);
 	let actionWaiting = $state(false);
 	let announcement = $state('');
-	let now = $state(new Date());
 	const canMarkAll = $derived(
-		items.length > 0 && (session.notifications.unreadCount > 0 || items.some((item) => !item.read))
+		!busy &&
+			!holdingSkeleton &&
+			!marking &&
+			!actionWaiting &&
+			!!items?.length &&
+			(notifications.unreadCount > 0 || items.some((item) => !item.read))
 	);
 
-	async function load() {
-		if (issue && issue.retryAt > Date.now()) return;
-		busy = true;
-		issue = undefined;
-		try {
-			const result = await api.notifications({ limit: 8 }, controller.signal);
-			if (controller.signal.aborted || session.user?.id !== owner) return;
-			items = result.notifications;
-			now = new Date();
-		} catch (error) {
-			if (!controller.signal.aborted && !handleUnauthorized(error, session, owner))
-				issue = requestIssue(error);
-		} finally {
-			if (!controller.signal.aborted) busy = false;
-		}
+	function loadOnOpen() {
+		if (notifications.isOwner(owner)) untrack(load);
+	}
+
+	function load() {
+		notifications.openPanel(owner);
+	}
+
+	function retry() {
+		heading.focus({ preventScroll: true });
+		load();
+	}
+
+	function timeSkeleton() {
+		let hold: ReturnType<typeof setTimeout>;
+		const delay = setTimeout(() => {
+			showSkeleton = true;
+			holdingSkeleton = true;
+			hold = setTimeout(() => (holdingSkeleton = false), 300);
+		}, 150);
+		return () => {
+			clearTimeout(delay);
+			clearTimeout(hold);
+			showSkeleton = false;
+			holdingSkeleton = false;
+		};
+	}
+
+	function waitForRetry() {
+		const delay = (issue?.retryAt ?? 0) - Date.now();
+		retryWaiting = delay > 0;
+		if (delay <= 0) return;
+		const timer = setTimeout(() => (retryWaiting = false), delay);
+		return () => clearTimeout(timer);
 	}
 
 	function openItem(item: Notification) {
-		void session.notifications.read(owner, item);
+		void notifications.read(owner, item);
 		close();
 	}
 
 	async function markAll() {
-		if (marking || !canMarkAll || (actionIssue && actionIssue.retryAt > Date.now())) return;
-		const until = items[0].updatedAt;
+		if (!canMarkAll || (actionIssue && actionIssue.retryAt > Date.now())) return;
 		marking = true;
 		actionIssue = undefined;
 		announcement = '';
 		try {
-			const result = await session.notifications.mutate(owner, (signal) =>
-				api.readAllNotifications({ until }, signal)
-			);
-			if (!result || controller.signal.aborted) return;
-			items = items.map((item) => ({ ...item, read: true }));
-			announcement = 'Уведомления отмечены прочитанными';
+			if ((await notifications.readAllInPanel(owner)) && mounted)
+				announcement = 'Уведомления отмечены прочитанными';
 		} catch (error) {
-			if (!controller.signal.aborted) actionIssue = requestIssue(error);
+			if (mounted) actionIssue = requestIssue(error);
 		} finally {
-			if (!controller.signal.aborted) marking = false;
+			if (mounted) marking = false;
 		}
 	}
 
-	onMount(() => {
-		void load();
-		return () => controller.abort();
-	});
+	onDestroy(() => (mounted = false));
 </script>
 
 <div class="heading">
-	<h2>Уведомления</h2>
-	<button
-		type="button"
-		class="action"
-		aria-disabled={busy || marking || !canMarkAll || actionWaiting}
-		onclick={() => void markAll()}>Отметить все прочитанными</button
+	<h2
+		tabindex="-1"
+		{@attach (node) => {
+			heading = node;
+		}}
+	>
+		Уведомления
+	</h2>
+	<button type="button" class="action" aria-disabled={!canMarkAll} onclick={() => void markAll()}
+		>Отметить все прочитанными</button
 	>
 </div>
-<div class="panel-body" aria-busy={busy}>
-	{#if busy}
-		<div class="state"><ReaderSkeleton rows={3} label="Загружаем уведомления…" /></div>
-	{:else if issue}
-		<div class="state"><ReaderIssue {issue} retry={() => void load()} /></div>
-	{:else if !items.length}
+<div class="panel-body" aria-busy={busy || holdingSkeleton} {@attach loadOnOpen}>
+	{#if waitingForItems || holdingSkeleton}
+		<div aria-hidden="true" {@attach timeSkeleton}>
+			{#if showSkeleton}
+				<div class="skeleton">
+					<div class="skeleton-row"><div><span></span><span></span></div></div>
+					<div class="skeleton-row"><div><span></span><span></span></div></div>
+				</div>
+			{/if}
+		</div>
+	{:else if items === undefined && issue}
+		<div class="state load-error" {@attach waitForRetry}>
+			<p class="feedback error-feedback">
+				{!retryWaiting && issue.retryAt
+					? 'Слишком много запросов. Теперь можно повторить.'
+					: issue.text}
+			</p>
+			<button class="button button-outline" type="button" disabled={retryWaiting} onclick={retry}>
+				Повторить
+			</button>
+		</div>
+	{:else if items?.length === 0}
 		<p class="state empty">Уведомлений пока нет</p>
-	{:else}
-		<ul role="list" aria-label="Последние уведомления">
+	{:else if items}
+		<ul class="list" role="list" aria-label="Последние уведомления">
 			{#each items as item (item.id)}
 				<NotificationRow {item} {now} onOpen={openItem} />
 			{/each}
@@ -143,18 +183,82 @@
 		text-decoration: none;
 	}
 	.panel-body {
-		max-height: min(480px, calc(100dvh - var(--header-height) - 112px));
+		--notification-row-min: 64px;
+		display: flex;
+		flex-direction: column;
+		min-block-size: calc(2 * var(--notification-row-min));
+		max-block-size: min(480px, calc(100dvh - var(--header-height) - 112px));
 		overflow: auto;
 		overscroll-behavior: contain;
 	}
 	.state {
-		padding: 14px 16px;
+		padding: 12px 16px;
+	}
+	.empty,
+	.load-error {
+		display: grid;
+		flex: auto;
+		place-content: center;
+		justify-items: center;
+		text-align: center;
+	}
+	.load-error {
+		gap: 8px;
+	}
+	.load-error p {
+		margin: 0;
 	}
 	.empty {
 		margin: 0;
-		padding-block: 28px;
 		color: var(--muted);
-		text-align: center;
+	}
+	.skeleton-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-block-size: var(--notification-row-min);
+		padding: var(--notification-padding, 10px 14px);
+	}
+	.skeleton-row + .skeleton-row {
+		border-top: 1px solid var(--line);
+	}
+	.skeleton-row::before {
+		flex: none;
+		inline-size: 36px;
+		block-size: 36px;
+		border-radius: 9px;
+		background: var(--surface);
+		content: '';
+	}
+	.skeleton-row div {
+		display: grid;
+		flex: 1;
+		gap: 8px;
+	}
+	.skeleton-row span {
+		inline-size: 65%;
+		block-size: 10px;
+		border-radius: 5px;
+		background: var(--line);
+	}
+	.skeleton-row span + span {
+		inline-size: 30%;
+		background: var(--surface);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.empty,
+		.load-error,
+		.list {
+			animation: appear 100ms ease-out;
+		}
+	}
+	@keyframes appear {
+		from {
+			opacity: 0.8;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 	ul {
 		margin: 0;

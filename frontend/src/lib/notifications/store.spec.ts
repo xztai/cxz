@@ -9,12 +9,30 @@ function setup(count = 3) {
 	const notificationSummary = vi
 		.fn<typeof api.notificationSummary>()
 		.mockResolvedValue({ unreadCount: count });
+	const notifications = vi
+		.fn<typeof api.notifications>()
+		.mockResolvedValue({ notifications: [], nextCursor: null });
 	const readNotification = vi
 		.fn<typeof api.readNotification>()
 		.mockResolvedValue({ unreadCount: count - 1 });
-	const store = new NotificationStore(unauthorized, { notificationSummary, readNotification });
+	const readAllNotifications = vi
+		.fn<typeof api.readAllNotifications>()
+		.mockResolvedValue({ unreadCount: 0, marked: count });
+	const store = new NotificationStore(unauthorized, {
+		notificationSummary,
+		notifications,
+		readNotification,
+		readAllNotifications
+	});
 	store.setOwner('1');
-	return { store, notificationSummary, readNotification, unauthorized };
+	return {
+		store,
+		notificationSummary,
+		notifications,
+		readNotification,
+		readAllNotifications,
+		unauthorized
+	};
 }
 
 const advance = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -142,6 +160,10 @@ it('starts only after me confirms the user and stops after logout', async () => 
 		isAdmin: false
 	};
 	const summary = vi.spyOn(api, 'notificationSummary').mockResolvedValue({ unreadCount: 3 });
+	vi.spyOn(api, 'notifications').mockResolvedValue({
+		notifications: [notification()],
+		nextCursor: null
+	});
 	vi.spyOn(api, 'ownProfile').mockResolvedValue({ ownerId: user.id, profile: null });
 	vi.spyOn(api, 'csrf').mockResolvedValue({ token: 'token' });
 	vi.spyOn(api, 'me').mockResolvedValue({ user });
@@ -157,8 +179,12 @@ it('starts only after me confirms the user and stops after logout', async () => 
 	await session.refresh();
 	await advance();
 	expect(session.notifications.unreadCount).toBe(3);
+	session.notifications.openPanel(user.id);
+	await advance();
+	expect(session.notifications.panelItems).toHaveLength(1);
 	await session.logout(async () => {});
 	expect(session.notifications.unreadCount).toBe(0);
+	expect(session.notifications.panelItems).toBeUndefined();
 	await advance(120_000);
 	expect(summary).toHaveBeenCalledOnce();
 });
@@ -198,4 +224,114 @@ it('keeps a saturated badge until an authoritative mutation count and drops an o
 	old.resolve({ unreadCount: 100 });
 	await advance();
 	expect(store.unreadCount).toBe(99);
+});
+
+it('clears the panel cache on account change and a 401, and ignores the previous account response', async () => {
+	const { store, notifications, unauthorized } = setup();
+	const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.notifications>>>();
+	notifications
+		.mockResolvedValueOnce({ notifications: [notification()], nextCursor: null })
+		.mockReturnValueOnce(pending.promise)
+		.mockResolvedValueOnce({ notifications: [], nextCursor: null })
+		.mockRejectedValueOnce(new ApiError('unauthorized', 401));
+	store.openPanel('1');
+	await advance();
+	expect(store.panelItems).toHaveLength(1);
+	store.openPanel('1');
+	const signal = notifications.mock.calls[1][1];
+	store.setOwner('2');
+	expect(signal?.aborted).toBe(true);
+	expect(store.panelItems).toBeUndefined();
+	store.openPanel('1');
+	expect(notifications).toHaveBeenCalledTimes(2);
+	store.openPanel('2');
+	await advance();
+	pending.resolve({ notifications: [notification()], nextCursor: null });
+	await advance();
+	expect(store.panelItems).toEqual([]);
+	store.openPanel('2');
+	await advance();
+	expect(store.panelItems).toBeUndefined();
+	expect(store.panelLoading).toBe(false);
+	expect(unauthorized).toHaveBeenCalledWith('2');
+});
+
+it('prefetches when summary changes and retains the stale list until the response arrives', async () => {
+	const { store, notificationSummary, notifications } = setup(0);
+	store.watchPanel('1', () => true);
+	store.setVisible(true);
+	await advance();
+	expect(notifications).not.toHaveBeenCalled();
+	store.openPanel('1');
+	await advance();
+	const cached = store.panelItems;
+	expect(cached).toEqual([]);
+
+	const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.notifications>>>();
+	notifications.mockReturnValueOnce(pending.promise);
+	notificationSummary.mockResolvedValue({ unreadCount: 1 });
+	store.refresh();
+	await advance();
+	expect(store.panelItems).toBe(cached);
+	expect(store.panelStale).toBe(true);
+	expect(notifications).toHaveBeenCalledTimes(2);
+	store.openPanel('1');
+	expect(notifications).toHaveBeenCalledTimes(2);
+	pending.resolve({ notifications: [notification()], nextCursor: null });
+	await advance();
+	expect(store.panelItems).toHaveLength(1);
+	expect(store.panelStale).toBe(false);
+	store.refresh();
+	await advance();
+	expect(notifications).toHaveBeenCalledTimes(2);
+});
+
+it('shares the list request when the panel is opened while the first summary is loading', async () => {
+	const { store, notificationSummary, notifications } = setup(1);
+	const summary = Promise.withResolvers<{ unreadCount: number }>();
+	notificationSummary.mockReturnValueOnce(summary.promise);
+	notifications.mockResolvedValue({ notifications: [notification()], nextCursor: null });
+	store.watchPanel('1', () => true);
+	store.setVisible(true);
+	await advance();
+
+	store.openPanel('1');
+	await advance();
+	expect(store.panelItems).toHaveLength(1);
+	summary.resolve({ unreadCount: 1 });
+	await advance();
+	expect(notifications).toHaveBeenCalledOnce();
+});
+
+it('reuses unchanged records and reconciles read-all with the panel cache', async () => {
+	const { store, notifications, readAllNotifications } = setup();
+	const first = notification();
+	const second = notification({ id: '2' });
+	const unread = [first, second];
+	notifications.mockResolvedValue({ notifications: unread, nextCursor: null });
+	store.openPanel('1');
+	await advance();
+
+	notifications.mockResolvedValueOnce({
+		notifications: unread.map((item) => ({ ...item })),
+		nextCursor: null
+	});
+	store.openPanel('1');
+	await advance();
+	expect(store.panelItems).toBe(unread);
+
+	notifications.mockResolvedValueOnce({
+		notifications: [{ ...first, updatedAt: '2026-11-27T13:00:00Z' }, { ...second }],
+		nextCursor: null
+	});
+	store.openPanel('1');
+	await advance();
+	expect(store.panelItems?.[0]).not.toBe(first);
+	expect(store.panelItems?.[1]).toBe(second);
+	await store.readAllInPanel('1');
+	expect(readAllNotifications).toHaveBeenCalledWith(
+		{ until: '2026-11-27T13:00:00Z' },
+		expect.any(AbortSignal)
+	);
+	expect(store.panelItems?.every((item) => item.read)).toBe(true);
 });
