@@ -6,6 +6,7 @@
 	import HiddenPostNotice from '#lib/moderation/HiddenPostNotice.svelte';
 	import { hiddenPostPublishNote } from '#lib/moderation/labels.js';
 	import Icon from '#lib/components/Icon.svelte';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 	import { formatPostDate } from '#lib/studio/format.js';
 	import { maxPage, postsDependency, postsHref } from './listing.js';
@@ -40,6 +41,7 @@
 	let { data }: PageProps = $props();
 	const ownerId = untrack(() => (data.access.state === 'ready' ? data.access.ownerId : ''));
 	const isActive = studioEditorIsActive(ownerId);
+	const toasts = getToasts();
 	const hasProfile = $derived(data.access.state === 'ready' && !!data.access.profile);
 	const isDraft = $derived(data.status === 'draft');
 	const transition = $derived(isDraft ? 'publish' : 'unpublish');
@@ -56,13 +58,13 @@
 	let deleteTarget = $state.raw<OwnPostSummary>();
 	let pending = $state<{ id: string; action: PostAction }>();
 	let rowErrors = $state<Record<string, string | undefined>>({});
-	let confirmation = $state('');
+	let listingChanged = false;
 	let retrying = $state(false);
 
 	afterNavigate(({ from, to, type }) => {
 		if ((type === 'link' || type === 'popstate') && from?.url.search !== to?.url.search) {
 			rowErrors = {};
-			confirmation = '';
+			listingChanged = false;
 			if (deleteTarget) closeDialog(false);
 		}
 	});
@@ -73,7 +75,7 @@
 		try {
 			await invalidate(postsDependency);
 			await tick();
-			if (confirmation) await returnToPreviousIfEmpty(status, pageNumber);
+			if (listingChanged) await returnToPreviousIfEmpty(status, pageNumber);
 			if (data.status === status && data.listing && isActive()) heading.focus();
 		} finally {
 			retrying = false;
@@ -120,7 +122,7 @@
 		const detail = actions[action];
 		pending = { id: post.id, action };
 		rowErrors[post.id] = undefined;
-		confirmation = '';
+		listingChanged = false;
 
 		try {
 			try {
@@ -135,7 +137,8 @@
 
 			const focusWasInRow =
 				document.activeElement?.closest('[data-post-id]')?.getAttribute('data-post-id') === post.id;
-			if (data.status === status) confirmation = detail.success;
+			listingChanged = data.status === status;
+			if (listingChanged) toasts.show('success', detail.success);
 			removed = { id: post.id, listing };
 			await tick();
 			if (focusWasInRow && isActive() && onSamePage()) heading.focus();
@@ -189,12 +192,6 @@
 			</a>
 		{/each}
 	</nav>
-
-	<div role="status">
-		{#if confirmation}
-			<p class="notice"><Icon name="check" size={18} /> {confirmation}</p>
-		{/if}
-	</div>
 
 	{#if !data.listing}
 		<div class="studio-panel list-message">
@@ -371,19 +368,6 @@
 
 	.tabs a[aria-current='page'] {
 		border-block-end-color: var(--blue);
-	}
-
-	.notice {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		margin-block: 0 12px;
-		padding: 10px 14px;
-		border-radius: 8px;
-		background: var(--blue-soft);
-		color: var(--blue-hover);
-		font-size: 14px;
-		font-weight: 700;
 	}
 
 	.list-message p {

@@ -8,7 +8,9 @@ import HeaderFixture from './HeaderFixture.svelte';
 
 const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto }));
-vi.mock('$app/state', () => ({ page: { route: { id: '/' } } }));
+vi.mock('$app/state', () => ({
+	page: { route: { id: '/' }, url: new URL('https://etheyl.test/') }
+}));
 
 const user: User = {
 	id: '1',

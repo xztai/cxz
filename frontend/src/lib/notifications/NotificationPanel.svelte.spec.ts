@@ -10,7 +10,7 @@ import { NotificationStore } from './store.svelte.js';
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock('#lib/session.svelte.js', () => ({ getSession }));
-vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$app/state', () => ({ page: { route: { id: '/' } } }));
 
 const owner = '1';

@@ -5,6 +5,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { attachmentIcon, mediaLabels, sizeLabel } from '#lib/media/post-media.js';
 	import { UploadQueue, type UploadItem } from '#lib/media/upload-queue.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 
 	let {
@@ -44,6 +45,7 @@
 	const readyMedia = new SvelteSet<string>();
 	const controller = new AbortController();
 	const isActive = studioEditorIsActive(untrack(() => ownerId));
+	const toasts = getToasts();
 	let refreshChain = Promise.resolve();
 
 	const locked = $derived(!postId || disabled || !!confirmation);
@@ -70,12 +72,13 @@
 		},
 		update(items, active, nextRetryAt) {
 			const previousStatuses = new Map(uploads.map(({ id, status }) => [id, status]));
-			const changes = items
-				.filter(({ id, status }) => previousStatuses.get(id) !== status)
-				.map(
-					(item) => `${item.filename || item.originalName} — ${item.error ?? statuses[item.status]}`
-				);
-			if (changes.length) announcement = changes.join('. ');
+			const changes = items.filter(({ id, status }) => previousStatuses.get(id) !== status);
+			const label = (item: UploadItem) =>
+				`${item.filename || item.originalName} — ${item.error ?? statuses[item.status]}`;
+			if (changes.length) announcement = changes.map(label).join('. ');
+			for (const item of changes) {
+				if (item.status === 'failed' && isActive()) toasts.show('error', label(item));
+			}
 			uploads = items;
 			uploading = active;
 			retryAt = nextRetryAt;

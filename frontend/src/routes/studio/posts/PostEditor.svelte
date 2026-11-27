@@ -16,6 +16,7 @@
 	import ReaderDialog from '#lib/reader/ReaderDialog.svelte';
 	import { hiddenPostPublishNote } from '#lib/moderation/labels.js';
 	import Icon from '#lib/components/Icon.svelte';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 	import PostAttachments from './PostAttachments.svelte';
 
@@ -26,6 +27,7 @@
 	}: { initialPost?: Post | null; tiers: Tier[] | null; ownerId: string } = $props();
 	const ownerId = untrack(() => loadedOwnerId);
 	const isActive = studioEditorIsActive(ownerId);
+	const toasts = getToasts();
 	const initial = untrack(() => initialPost);
 	let post = $state.raw(initial);
 	let hidden = $derived(post?.moderation?.hidden);
@@ -38,9 +40,16 @@
 	let operation = $state<'save' | 'publish' | 'unpublish' | 'delete'>();
 	let deleting = $state(false);
 	let deleteError = $state('');
-	let feedback = $state<App.PageState['postEditorFeedback']>(
-		untrack(() => page.state.postEditorFeedback)
+	let saved = $state(untrack(() => !!initial && page.state.postEditorSaved === initial.id));
+	const savedStatus = $derived(
+		saved &&
+			post &&
+			fields.title === post.title &&
+			fields.teaser === post.teaser &&
+			fields.bodyMarkdown === post.bodyMarkdown &&
+			fields.minimumTierId === post.minimumTierId
 	);
+
 	let retrying = $state(false);
 	let attachmentsBusy = $state(false);
 	let preview = $state(false);
@@ -72,43 +81,42 @@
 		if (publish && hidden) return;
 		const input = { ...fields };
 		operation = publish ? 'publish' : 'save';
-		feedback = undefined;
 
 		try {
-			const saved = post
+			const result = post
 				? await api.updatePost(ownerId, post.id, input)
 				: await api.createPost(ownerId, input);
 			if (!isActive()) return;
-			post = saved.post;
+			post = result.post;
 			fields.title = post.title;
-			feedback = { text: 'Изменения сохранены.' };
+			saved = true;
 
 			if (publish && !post.moderation?.hidden) {
 				try {
-					const result = await api.publishPost(ownerId, post.id);
-					if (!isActive()) return;
-					post = result.post;
-					feedback = {
-						text: post.moderation?.hidden ? hiddenPostPublishNote : 'Пост опубликован.'
-					};
+					post = (await api.publishPost(ownerId, post.id)).post;
 				} catch (error) {
 					if (!isActive()) return;
-					feedback = {
-						text: `Черновик сохранён. ${errorMessage(error)}`,
-						error: true
-					};
+					toasts.show('error', `Черновик сохранён. ${errorMessage(error)}`);
 				}
+				if (!isActive()) return;
 			}
 
+			if (publish && post.moderation?.hidden) toasts.show('info', hiddenPostPublishNote);
+
 			await invalidate('studio:overview');
-			if (!initial && isActive()) {
+			if (!isActive()) return;
+			if (publish && post.publishedAt && !post.moderation?.hidden) {
+				await goto(resolve('/posts/[id]', { id: post.id }), { replace: !initial });
+				toasts.show('success', 'Пост опубликован.');
+			} else if (!initial) {
 				await goto(resolve('/studio/posts/[id]/edit', { id: post.id }), {
 					replace: true,
-					state: { postEditorFeedback: feedback }
+					reset: false,
+					state: { postEditorSaved: post.id }
 				});
 			}
 		} catch (error) {
-			if (isActive()) feedback = { text: errorMessage(error), error: true };
+			if (isActive()) toasts.show('error', errorMessage(error));
 		} finally {
 			operation = undefined;
 		}
@@ -117,17 +125,17 @@
 	async function unpublish() {
 		if (operation || attachmentsBusy || hidden || !post?.publishedAt || !isActive()) return;
 		operation = 'unpublish';
-		feedback = undefined;
 		try {
 			const result = await api.unpublishPost(ownerId, post.id);
 			if (!isActive()) return;
 			post = result.post;
-			feedback = {
-				text: post.moderation?.hidden ? hiddenPostPublishNote : 'Пост снят с публикации.'
-			};
+			toasts.show(
+				post.moderation?.hidden ? 'info' : 'success',
+				post.moderation?.hidden ? hiddenPostPublishNote : 'Пост снят с публикации.'
+			);
 			await invalidate('studio:overview');
 		} catch (error) {
-			if (isActive()) feedback = { text: errorMessage(error), error: true };
+			if (isActive()) toasts.show('error', errorMessage(error));
 		} finally {
 			operation = undefined;
 		}
@@ -160,6 +168,11 @@
 			</a>
 			<span class={['post-status', { published: post?.publishedAt }]}>
 				{post?.publishedAt ? 'Опубликован' : 'Черновик'}
+			</span>
+			<span class="saved-status" role="status">
+				<span class={{ visible: savedStatus }} aria-hidden={!savedStatus}>
+					<Icon name="check" size={15} /> Сохранено
+				</span>
 			</span>
 		</div>
 		<div class="editor-actions">
@@ -196,11 +209,6 @@
 		</div>
 	</div>
 	<h1 class="studio-heading">{initial ? 'Редактировать пост' : 'Новый пост'}</h1>
-	{#if feedback?.error}
-		<p class="feedback error-feedback" role="alert">{feedback.text}</p>
-	{:else}
-		<p class="feedback" role="status">{feedback?.text ?? ''}</p>
-	{/if}
 </header>
 
 {#if hidden}
@@ -379,7 +387,8 @@
 		gap: 10px;
 	}
 	.editor-context {
-		gap: 16px;
+		flex-wrap: wrap;
+		gap: 4px 16px;
 	}
 	.back-link {
 		display: inline-flex;
@@ -420,8 +429,19 @@
 		padding: 9px 16px;
 		font-size: 14px;
 	}
-	.editor-header .feedback {
-		margin-block-end: 0;
+	.saved-status {
+		color: var(--muted);
+		font-size: 12px;
+		font-weight: 700;
+	}
+	.saved-status span {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		visibility: hidden;
+	}
+	.saved-status .visible {
+		visibility: visible;
 	}
 	.editor-layout {
 		display: grid;

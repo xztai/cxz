@@ -1,3 +1,6 @@
-import { createContext } from 'svelte';
+import { getToasts } from '#lib/toast/store.svelte.js';
 
-export const [getNotice, setNotice] = createContext<(message: string) => void>();
+export function getNotice() {
+	const toasts = getToasts();
+	return (message: string) => toasts.show('info', message);
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { authHref, currentPath } from '#lib/auth/navigation.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import type { LayoutProps } from './$types';
@@ -72,7 +73,8 @@
 				<h1 class="studio-heading">Студия</h1>
 				{#if (session.verified && !session.user) || (data.access.state === 'unauthorized' && !session.user)}
 					<p class="studio-copy">Войдите в аккаунт, чтобы открыть студию.</p>
-					<a class="button button-primary" href={resolve('/login')}>Войти</a>
+					<a class="button button-primary" href={authHref('/login', currentPath(page.url))}>Войти</a
+					>
 				{:else if !session.ready || session.studioStatus === 'pending'}
 					<p class="studio-copy" role="status">Загружаем…</p>
 				{:else}

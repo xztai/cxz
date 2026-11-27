@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,24 @@ import (
 )
 
 const changeEmailBody = `{"email":"person@example.com","newEmail":" corrected@Example.COM ","password":"original password 123"}`
+
+func TestIntegrationVerificationReturnPath(t *testing.T) {
+	h := setup(t)
+	const next = "/authors/quiet-garden?source=direct#posts"
+	h.expect("POST", "/auth/register", `{"email":"person@example.com","nickname":"author","password":"original password 123","next":"`+next+`"}`, 202)
+	want := "/auth/verify?" + url.Values{"next": {next}}.Encode() + "#token="
+	if !strings.Contains(h.mailText("verify"), want) {
+		t.Fatal("registration mail did not preserve the local destination")
+	}
+	h.expect("POST", "/auth/resend-verification", `{"email":"person@example.com","next":"//outside.example/path"}`, 202)
+	if !strings.Contains(h.mailText("verify"), "/auth/verify#token=") {
+		t.Fatal("resend included an external destination")
+	}
+	h.expect("POST", "/auth/change-unverified-email", `{"email":"person@example.com","newEmail":"corrected@example.com","password":"original password 123","next":"`+next+`"}`, 202)
+	if !strings.Contains(h.mailText("verify"), want) {
+		t.Fatal("email correction did not preserve the local destination")
+	}
+}
 
 func TestIntegrationChangeUnverifiedEmail(t *testing.T) {
 	h := setup(t)

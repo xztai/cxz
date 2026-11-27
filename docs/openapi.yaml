@@ -809,7 +809,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Email'
+              $ref: '#/components/schemas/ResendVerification'
       responses:
         '202':
           $ref: '#/components/responses/Message'
@@ -854,6 +854,8 @@ paths:
                   $ref: '#/components/schemas/EmailAddressInput'
                 password:
                   $ref: '#/components/schemas/CurrentPassword'
+                next:
+                  $ref: '#/components/schemas/VerificationReturn'
       responses:
         '202':
           $ref: '#/components/responses/Message'
@@ -4800,6 +4802,18 @@ components:
       properties:
         email:
           $ref: '#/components/schemas/EmailAddressInput'
+    VerificationReturn:
+      type: string
+      description: Optional local destination to include in the verification link. Unsafe or noncanonical paths are ignored.
+    ResendVerification:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          $ref: '#/components/schemas/EmailAddressInput'
+        next:
+          $ref: '#/components/schemas/VerificationReturn'
     Password:
       type: string
       minLength: 12
@@ -4832,6 +4846,8 @@ components:
           $ref: '#/components/schemas/EmailAddressInput'
         password:
           $ref: '#/components/schemas/Password'
+        next:
+          $ref: '#/components/schemas/VerificationReturn'
     Message:
       type: object
       required: [message]

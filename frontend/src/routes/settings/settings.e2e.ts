@@ -93,7 +93,7 @@ async function readActionLink(request: APIRequestContext, email: string, linkPat
 async function register(page: Page) {
 	const nickname = 'settings-' + randomUUID().slice(0, 12);
 	const email = nickname + '@e2e.etheyl.test';
-	await page.goto('/#registration');
+	await page.goto('/register');
 	const registration = page.locator('#registration');
 	await registration.getByLabel('Email', { exact: true }).fill(email);
 	await registration.getByLabel('Никнейм').fill(nickname);
@@ -111,7 +111,7 @@ async function register(page: Page) {
 	);
 	await page.goto(verify);
 	await page.getByRole('button', { name: 'Подтвердить email и войти' }).click();
-	await expect(page.getByRole('heading', { name: 'Email подтверждён' })).toBeVisible();
+	await expect(page).toHaveURL('/feed');
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Аккаунт' })).toBeVisible();
 	return { email, nickname };
@@ -145,7 +145,9 @@ test.describe('account settings against the local API and Mailpit', () => {
 			await expect(page.getByText('Других активных устройств нет')).toBeVisible();
 			await expect(page.getByText('Это устройство')).toBeVisible();
 			await other.reload();
-			await expect(other).toHaveURL('/login?next=/settings');
+			await expect(other).toHaveURL(
+				(url) => url.pathname === '/login' && url.searchParams.get('next') === '/settings'
+			);
 			await login(other, email, newPassword);
 			await expect(other).toHaveURL('/settings');
 		} finally {
@@ -185,7 +187,7 @@ test.describe('account settings against the local API and Mailpit', () => {
 		await page.getByRole('link', { name: 'Войти' }).click();
 		await expect(page.getByRole('banner').getByRole('link', { name: 'Войти' })).toBeVisible();
 		await login(page, nextEmail, oldPassword);
-		await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();
+		await expect(page).toHaveURL('/feed');
 		await page.goto('/settings');
 		await expect(page.getByText(nextEmail, { exact: true })).toBeVisible();
 	});
@@ -228,6 +230,8 @@ test.describe('account settings against the local API and Mailpit', () => {
 		await expect(page.getByText('Аккаунт удалён')).toBeVisible();
 		await expect(page.getByRole('banner').getByRole('link', { name: 'Войти' })).toBeVisible();
 		await page.goto('/settings');
-		await expect(page).toHaveURL('/login?next=/settings');
+		await expect(page).toHaveURL(
+			(url) => url.pathname === '/login' && url.searchParams.get('next') === '/settings'
+		);
 	});
 });

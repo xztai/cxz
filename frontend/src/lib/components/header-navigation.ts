@@ -16,7 +16,7 @@ export function primaryNavigation(
 
 	if (!user) {
 		return [
-			{ path: '/#how-it-works', label: 'Как это работает', current: false },
+			{ path: '/about#how-it-works', label: 'Как это работает', current: route === '/about' },
 			discovery
 		] as const;
 	}

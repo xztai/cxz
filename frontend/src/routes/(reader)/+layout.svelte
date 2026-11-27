@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { currentPath } from '#lib/auth/navigation.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { readerLogin } from '#lib/reader/requests.js';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
@@ -10,7 +11,7 @@
 	let { children }: LayoutProps = $props();
 	const session = getSession();
 
-	let loginHref = $derived(readerLogin(page.url.pathname + page.url.search));
+	let loginHref = $derived(readerLogin(currentPath(page.url)));
 
 	function redirectGuest() {
 		void goto(loginHref, { replaceState: true });

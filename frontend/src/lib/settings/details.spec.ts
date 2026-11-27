@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import type { Profile } from '#lib/api/client.js';
 import {
-	currentPasswordError,
 	deletionWarnings,
 	emailChangeError,
 	formatSessionDate,
 	settingsAccess
 } from './details.js';
+import { currentPasswordError } from '#lib/validation.js';
 
 const profile: Profile = {
 	id: '1',
@@ -77,5 +77,5 @@ it('applies the UTF-8 maximum to current passwords without trimming or requiring
 	expect(currentPasswordError('')).toMatch(/Введите/);
 	expect(currentPasswordError(' ')).toBe('');
 	expect(currentPasswordError('🌿'.repeat(64))).toBe('');
-	expect(currentPasswordError('🌿'.repeat(65))).toMatch(/256 байт/);
+	expect(currentPasswordError('🌿'.repeat(65))).toBe('Пароль слишком длинный.');
 });

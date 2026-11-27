@@ -2036,6 +2036,12 @@ export interface components {
 		Email: {
 			email: components['schemas']['EmailAddressInput'];
 		};
+		/** @description Optional local destination to include in the verification link. Unsafe or noncanonical paths are ignored. */
+		VerificationReturn: string;
+		ResendVerification: {
+			email: components['schemas']['EmailAddressInput'];
+			next?: components['schemas']['VerificationReturn'];
+		};
 		/** @description At least 12 Unicode characters, at most 256 UTF-8 bytes; no trimming or normalization. */
 		Password: string;
 		/** @description Unique case-insensitive profile URL identifier. ASCII letters, digits, underscore and hyphen only; dots/spaces/Unicode rejected. Stored and returned in lowercase. The nickname deleted is reserved for new registrations and profile renames. Existing owners can keep it. */
@@ -2047,6 +2053,7 @@ export interface components {
 			nickname: components['schemas']['Nickname'];
 			email: components['schemas']['EmailAddressInput'];
 			password: components['schemas']['Password'];
+			next?: components['schemas']['VerificationReturn'];
 		};
 		Message: {
 			message: string;
@@ -3888,7 +3895,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Email'];
+				'application/json': components['schemas']['ResendVerification'];
 			};
 		};
 		responses: {
@@ -3916,6 +3923,7 @@ export interface operations {
 					email: components['schemas']['EmailAddressInput'];
 					newEmail: components['schemas']['EmailAddressInput'];
 					password: components['schemas']['CurrentPassword'];
+					next?: components['schemas']['VerificationReturn'];
 				};
 			};
 		};

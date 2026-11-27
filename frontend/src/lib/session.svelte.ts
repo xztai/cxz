@@ -7,6 +7,7 @@ import {
 	type ProfileInput,
 	type User
 } from '#lib/api/client.js';
+import { safeReturnPath } from '#lib/auth/navigation.js';
 import { FeedCache } from '#lib/reader/feed-cache.js';
 import { NotificationStore } from '#lib/notifications/store.svelte.js';
 import { handleUnauthorized } from '#lib/reader/requests.js';
@@ -15,6 +16,7 @@ type Verification = {
 	email: string;
 	resendAt: number;
 	sent: boolean;
+	next?: string;
 };
 const verificationKey = 'etheyl.verification';
 
@@ -62,24 +64,30 @@ export class Session {
 				'sent' in saved &&
 				typeof saved.sent === 'boolean'
 			) {
-				this.verification = { email: saved.email, resendAt: saved.resendAt, sent: saved.sent };
+				this.verification = {
+					email: saved.email,
+					resendAt: saved.resendAt,
+					sent: saved.sent,
+					next:
+						'next' in saved && typeof saved.next === 'string'
+							? safeReturnPath(saved.next)
+							: undefined
+				};
 			}
 		} catch {
 			// The current page still works when browser storage is unavailable.
 		}
 	}
 
-	setVerification(email: string, sent = false, delay = 60) {
+	setVerification(email: string, sent = false, delay = 60, next?: string) {
 		this.restoreVerification();
-		const previous = this.verification;
+		const address = email.trim().toLowerCase();
+		const previous = this.verification?.email === address ? this.verification : null;
 		this.verification = {
-			email: email.trim().toLowerCase(),
-			resendAt: sent
-				? Date.now() + delay * 1000
-				: previous?.email === email.trim().toLowerCase()
-					? previous.resendAt
-					: 0,
-			sent: sent || (previous?.email === email.trim().toLowerCase() && previous.sent)
+			email: address,
+			resendAt: sent ? Date.now() + delay * 1000 : (previous?.resendAt ?? 0),
+			sent: sent || !!previous?.sent,
+			next: safeReturnPath(next) ?? previous?.next
 		};
 		this.saveVerification();
 	}

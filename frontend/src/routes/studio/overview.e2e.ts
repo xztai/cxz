@@ -143,6 +143,8 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	});
 	await page.route('**/api/v1/me/posts/7', (route) => route.fulfill({ json: { post: savedPost } }));
 
+	await page.route('**/api/v1/posts/7', (route) => route.fulfill({ json: { post: savedPost } }));
+
 	await page.goto('/studio');
 	const main = page.getByRole('main');
 	const setup = main.getByRole('region', { name: 'Настройте студию' });
@@ -157,7 +159,7 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	await page.getByLabel('Отображаемое имя').fill('Мастерская');
 	await page.getByLabel('Ник', { exact: true }).fill('new-artist');
 	await main.getByRole('button', { name: 'Сохранить', exact: true }).click();
-	await expect(main.getByText('Сохранено', { exact: true })).toBeVisible();
+	await expect(page.getByText('Профиль сохранён.', { exact: true })).toBeVisible();
 	const header = page.getByRole('banner');
 	const account = header.getByRole('button', { name: 'Аккаунт @new-artist' });
 	await account.click();
@@ -183,11 +185,9 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	await page.getByLabel('Заголовок').fill('Первый пост');
 	await page.getByLabel('Текст поста').fill('Моя первая работа');
 	await page.getByRole('button', { name: 'Опубликовать', exact: true }).click();
-	await expect(page).toHaveURL('/studio/posts/7/edit');
-	await page
-		.getByRole('navigation', { name: 'Студия', exact: true })
-		.getByRole('link', { name: 'Обзор' })
-		.click();
+	await expect(page).toHaveURL('/posts/7');
+	await expect(page.getByRole('heading', { name: 'Первый пост', exact: true })).toBeVisible();
+	await header.getByRole('link', { name: 'Студия', exact: true }).click();
 	await expect(setup).toContainText('2 из 3');
 	const recentPost = main.getByRole('link', { name: /Первый пост Опубликован/ });
 	await expect(recentPost).toHaveAttribute('href', '/studio/posts/7/edit');
@@ -239,6 +239,7 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 		savedPost = { ...savedPost, publishedAt };
 		await route.fulfill({ json: { post: savedPost } });
 	});
+	await page.route('**/api/v1/posts/7', (route) => route.fulfill({ json: { post: savedPost } }));
 	await page.route('**/api/v1/me/posts/7/unpublish', async (route) => {
 		expectStudioMutation(route.request());
 		savedPost = { ...savedPost, publishedAt: null };
@@ -306,9 +307,14 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await page.getByRole('button', { name: 'Редактор' }).click();
 	await expect(page.getByLabel('Текст поста')).toHaveValue(markdown);
 
+	await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+	await expect(page).toHaveURL('/studio/posts/7/edit');
+	await expect(page.getByText('Сохранено', { exact: true })).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Заголовок')).toHaveValue('Новый эскиз');
 	await page.getByRole('button', { name: 'Опубликовать' }).click();
 	await expect(page).toHaveURL('/studio/posts/7/edit');
-	await expect(page.getByRole('alert')).toContainText('Черновик сохранён.');
+	await expect(page.getByText(/Черновик сохранён\./)).toBeVisible();
 	await expect(page.getByText('Черновик', { exact: true })).toBeVisible();
 	await expect(picker).toBeEnabled();
 	await expect(page.getByLabel('Доступ')).toHaveValue(tier.id);
@@ -349,7 +355,11 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await dataTransfer.dispose();
 
 	await page.getByRole('button', { name: 'Опубликовать' }).click();
-	await expect(page.getByText('Опубликован', { exact: true })).toBeVisible();
+	await expect(page).toHaveURL('/posts/7');
+	await expect(page.getByRole('heading', { name: 'Новый эскиз', exact: true })).toBeVisible();
+	await expect(page.getByText('Пост опубликован.', { exact: true })).toBeVisible();
+	await page.goBack();
+	await expect(page).toHaveURL('/studio/posts/7/edit');
 	await files.getByRole('button', { name: `Открепить ${file.filename}` }).click();
 	await expect(confirmation).toContainText('Читатели сразу потеряют доступ к файлу.');
 	await page.keyboard.press('Escape');
@@ -836,21 +846,74 @@ test('Profile previews draft text and applies each image crop independently', as
 
 	await cover.locator('input[type=file]').setInputFiles(file);
 	await expect(crop.getByRole('application', { name: 'Положение изображения' })).toBeFocused();
-	await crop.getByRole('slider', { name: 'Масштаб' }).press('ArrowRight');
+	const slider = crop.getByRole('slider', { name: 'Масштаб' });
+	await slider.press('ArrowRight');
+	await expect(slider).toHaveAttribute('aria-valuetext', '101%');
+	await crop.getByRole('button', { name: 'Увеличить масштаб' }).click();
+	await expect(slider).toHaveAttribute('aria-valuetext', '111%');
+	await crop.getByRole('button', { name: 'Уменьшить масштаб' }).click();
+	await expect(slider).toHaveAttribute('aria-valuetext', '101%');
+	const frame = crop.getByRole('application');
+	const canvas = frame.locator('canvas');
+	const box = (await frame.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.wheel(0, -120);
+	await expect(slider).toHaveAttribute('aria-valuetext', '136%');
+	const beforeDrag = await canvas.evaluate((element) => element.style.top);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 20, { steps: 4 });
+	await page.mouse.up();
+	await expect.poll(() => canvas.evaluate((element) => element.style.top)).not.toBe(beforeDrag);
 	await apply.click();
-	await expect(crop.getByText('Хранилище изображений недоступно.')).toBeVisible();
+	await expect(crop.getByText('Хранилище изображений недоступно.')).toBeVisible({
+		timeout: 10_000
+	});
 	await expect(cover.getByRole('img', { name: 'Обложка профиля' })).toHaveCount(0);
 	await apply.click();
-	await expect(cover.getByRole('status')).toHaveText('Обложка обновлена.');
+	await expect(page.getByText('Обложка обновлена.', { exact: true })).toBeVisible();
 	await expect(crop).toHaveCount(0);
 
 	await avatar.locator('input[type=file]').setInputFiles(file);
 	await crop.getByRole('button', { name: 'Отмена' }).click();
 	await expect(crop).toHaveCount(0);
 	expect(uploadCount).toBe(2);
+	await page.setViewportSize({ width: 390, height: 844 });
 	await avatar.locator('input[type=file]').setInputFiles(file);
+	await expect(frame).toBeVisible();
+	const touch = await page.context().newCDPSession(page);
+	await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+	const mobileBox = (await frame.boundingBox())!;
+	const touchPoint = (id: number, fraction: number) => ({
+		id,
+		x: Math.round(mobileBox.x + mobileBox.width * fraction),
+		y: Math.round(mobileBox.y + mobileBox.height / 2)
+	});
+	await touch.send('Input.dispatchTouchEvent', {
+		type: 'touchStart',
+		touchPoints: [touchPoint(0, 0.5)]
+	});
+	const beforeTouch = await canvas.evaluate((element) => element.style.left);
+	await touch.send('Input.dispatchTouchEvent', {
+		type: 'touchMove',
+		touchPoints: [touchPoint(0, 0.65)]
+	});
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await expect.poll(() => canvas.evaluate((element) => element.style.left)).not.toBe(beforeTouch);
+	await touch.send('Input.dispatchTouchEvent', {
+		type: 'touchStart',
+		touchPoints: [touchPoint(0, 0.35), touchPoint(1, 0.65)]
+	});
+	await touch.send('Input.dispatchTouchEvent', {
+		type: 'touchMove',
+		touchPoints: [touchPoint(0, 0.2), touchPoint(1, 0.8)]
+	});
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await expect
+		.poll(async () => parseFloat((await slider.getAttribute('aria-valuetext'))!))
+		.toBeGreaterThan(170);
+	await touch.detach();
 	await apply.click();
-	await expect(avatar.getByRole('status')).toHaveText('Аватар обновлён.');
+	await expect(page.getByText('Аватар обновлён.', { exact: true })).toBeVisible();
 	await expect(
 		page.getByRole('button', { name: 'Аккаунт @artist' }).locator('img')
 	).toHaveAttribute('src', '/artwork/garden.webp');
@@ -861,14 +924,14 @@ test('Profile previews draft text and applies each image crop independently', as
 	await expect(page.getByLabel('Отображаемое имя')).toHaveValue('Новая мастерская');
 	const remove = cover.getByRole('button', { name: 'Удалить обложку' });
 	await remove.press('Enter');
-	await expect(cover.getByRole('status')).toContainText('Сервис временно недоступен.');
+	await expect(page.getByText('Сервис временно недоступен.', { exact: false })).toBeVisible();
 	await expect(remove).toBeFocused();
 	await remove.press('Enter');
-	await expect(cover.getByRole('status')).toHaveText('Обложка удалена.');
+	await expect(page.getByText('Обложка удалена.', { exact: true })).toBeVisible();
 	await expect(cover.getByRole('button', { name: 'Загрузить обложку' })).toBeFocused();
 	await expect(avatar.getByRole('img', { name: 'Аватар профиля' })).toBeVisible();
 	await avatar.getByRole('button', { name: 'Удалить аватар' }).click();
-	await expect(avatar.getByRole('status')).toHaveText('Аватар удалён.');
+	await expect(page.getByText('Аватар удалён.', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Аккаунт @artist' }).locator('img')).toHaveCount(0);
 });
 
@@ -1130,7 +1193,9 @@ test('A private read can restart session verification during an account reload',
 	} finally {
 		releaseTiers.resolve();
 	}
-	await expect(page).toHaveURL('/login');
+	await expect(page).toHaveURL(
+		(url) => url.pathname === '/login' && url.searchParams.get('next') === '/studio/tiers'
+	);
 	await expect(main.getByRole('heading', { name: tier.name })).toHaveCount(0);
 });
 
@@ -1322,7 +1387,7 @@ for (const refreshFails of [false, true]) {
 		await main.getByRole('button', { name: 'Опубликовать' }).click();
 		if (refreshFails) await main.getByRole('button', { name: 'Повторить' }).click();
 		await expect(page).toHaveURL('/studio/posts?status=draft&page=1');
-		await expect(main.getByText('Пост опубликован.', { exact: true })).toBeVisible();
+		await expect(page.getByText('Пост опубликован.', { exact: true })).toBeVisible();
 		await expect(main.getByText('Работа 1', { exact: true })).toHaveCount(0);
 		await expect(main.getByRole('link', { name: 'Следующая' })).toHaveCount(0);
 
@@ -1332,7 +1397,7 @@ for (const refreshFails of [false, true]) {
 		await expect(main.locator('time')).toHaveAttribute('datetime', publishedAt);
 		await main.getByRole('button', { name: 'Снять', exact: true }).click();
 		await expect(page).toHaveURL('/studio/posts?status=published&page=1');
-		await expect(main.getByText('Пост снят с публикации.', { exact: true })).toBeVisible();
+		await expect(page.getByText('Пост снят с публикации.', { exact: true })).toBeVisible();
 		await expect(main.getByText(/Опубликованных постов пока нет/)).toBeVisible();
 	});
 }

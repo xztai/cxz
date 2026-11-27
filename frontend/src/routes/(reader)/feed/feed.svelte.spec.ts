@@ -8,7 +8,11 @@ import '../../layout.css';
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock('#lib/session.svelte.js', () => ({ getSession }));
-vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, afterNavigate: () => {} }));
+vi.mock('$app/navigation', () => ({
+	goto: vi.fn(),
+	beforeNavigate: () => {},
+	afterNavigate: () => {}
+}));
 vi.mock('$app/state', () => ({ navigating: { type: null } }));
 
 const first: FeedPost = {
@@ -221,7 +225,7 @@ it('shows the empty state and its two destinations', async () => {
 	const empty = page.getByRole('region', { name: 'Здесь появятся публикации ваших авторов' });
 	await expect
 		.element(empty.getByRole('link', { name: 'Найти авторов' }))
-		.toHaveAttribute('href', '/');
+		.toHaveAttribute('href', '/authors');
 	await expect
 		.element(empty.getByRole('link', { name: 'Мои подписки' }))
 		.toHaveAttribute('href', '/subscriptions');

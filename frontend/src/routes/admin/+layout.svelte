@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
 	import { adminLogin } from '#lib/moderation/admin.js';
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
@@ -54,7 +53,7 @@
 		<main class="admin-main" id="main" tabindex="-1" aria-label="Администрирование">
 			{#if owner}
 				<p class="admin-privacy">Вы видите приватные материалы. Действия записываются в аудит.</p>
-				{#key owner}<ModerationNotice>{@render children()}</ModerationNotice>{/key}
+				{#key owner}{@render children()}{/key}
 			{:else if issue && !session.verified}
 				<h1>Администрирование</h1>
 				<ReaderIssue issue={requestIssue(issue)} retry={() => void session.refresh()} />

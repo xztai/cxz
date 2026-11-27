@@ -1,6 +1,6 @@
 <script lang="ts">
 	import '../../routes/layout.css';
-	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
+	import ToastProvider from '#lib/toast/ToastProvider.svelte';
 	import { setSession, type Session } from '#lib/session.svelte.js';
 	import { untrack } from 'svelte';
 	import Header from './Header.svelte';
@@ -9,9 +9,9 @@
 	untrack(() => setSession(session));
 </script>
 
-<ModerationNotice>
+<ToastProvider>
 	<Header />
 	<main id="main">
 		<button type="button">Содержание</button>
 	</main>
-</ModerationNotice>
+</ToastProvider>

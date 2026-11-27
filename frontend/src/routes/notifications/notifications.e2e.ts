@@ -43,13 +43,15 @@ test('guests return to notifications after login without private data requests',
 	});
 
 	await page.goto('/notifications?unread=1');
-	await expect(page).toHaveURL(/\/login\?next=\/notifications$/);
+	await expect(page).toHaveURL(
+		(url) => url.pathname === '/login' && url.searchParams.get('next') === '/notifications?unread=1'
+	);
 	expect(privateRequests).toBe(0);
 	await page.getByLabel('Email').fill(viewer.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('example password');
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page).toHaveURL(/\/notifications$/);
-	await expect(page.getByText('Уведомлений пока нет')).toBeVisible();
+	await expect(page).toHaveURL('/notifications?unread=1');
+	await expect(page.getByText('Непрочитанных нет')).toBeVisible();
 });
 
 test('opens the mobile inbox and keeps tab and category filters in the URL', async ({ page }) => {

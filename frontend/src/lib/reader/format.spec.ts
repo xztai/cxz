@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { failureLabel, stoppedLabel } from './billing.js';
 import { formatDate, formatMoney, statusLabel } from './format.js';
-import { readerReturn } from './requests.js';
+import { safeReturnPath } from '#lib/auth/navigation.js';
 
 describe('reader formatting', () => {
 	it.each([
@@ -48,12 +48,12 @@ describe('reader formatting', () => {
 	});
 
 	it('accepts only local reader return paths after login', () => {
-		expect(readerReturn('/authors/quiet-garden/subscribe?tier=42')).toBe(
+		expect(safeReturnPath('/authors/quiet-garden/subscribe?tier=42')).toBe(
 			'/authors/quiet-garden/subscribe?tier=42'
 		);
-		expect(readerReturn('/payments/123_abc')).toBe('/payments/123_abc');
-		expect(readerReturn('//outside.example/payments/1')).toBeUndefined();
-		expect(readerReturn('/payments/%2e%2e')).toBeUndefined();
-		expect(readerReturn('/feed\\evil')).toBeUndefined();
+		expect(safeReturnPath('/payments/123_abc')).toBe('/payments/123_abc');
+		expect(safeReturnPath('//outside.example/payments/1')).toBeUndefined();
+		expect(safeReturnPath('/payments/%2e%2e')).toBeUndefined();
+		expect(safeReturnPath('/feed\\evil')).toBeUndefined();
 	});
 });

@@ -32,14 +32,6 @@ export function emailChangeError(value: string, current: string) {
 	return email === current.toLowerCase() ? 'Укажите адрес, который отличается от текущего.' : '';
 }
 
-export function currentPasswordError(value: string) {
-	if (!value) return 'Введите пароль.';
-	if (!value.isWellFormed()) return 'Пароль содержит некорректный символ.';
-	return new TextEncoder().encode(value).length > 256
-		? 'Пароль слишком длинный: максимум 256 байт в UTF-8.'
-		: '';
-}
-
 const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
 const fullDate = new Intl.DateTimeFormat('ru', { dateStyle: 'long', timeStyle: 'short' });
 

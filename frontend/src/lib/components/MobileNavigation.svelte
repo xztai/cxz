@@ -2,7 +2,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import type { ResolvedPathname } from '$app/types';
 	import type { Snippet } from 'svelte';
-	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
+	import ToastProvider from '#lib/toast/ToastProvider.svelte';
 	import Icon from './Icon.svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -114,9 +114,9 @@
 				<Icon name="close" size={21} />
 			</button>
 		</div>
-		<ModerationNotice>
+		<ToastProvider>
 			{@render children()}
-		</ModerationNotice>
+		</ToastProvider>
 	</div>
 </dialog>
 

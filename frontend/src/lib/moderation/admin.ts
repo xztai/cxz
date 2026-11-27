@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { page } from '$app/state';
+import { currentPath } from '#lib/auth/navigation.js';
 import { ApiError, type AdminMutation, type AdminTargetRef } from '#lib/api/client.js';
 import type { components } from '#lib/api/schema.js';
 import { handleUnauthorized, readerLogin } from '#lib/reader/requests.js';
@@ -100,5 +101,5 @@ export function adminAccessError(error: unknown, session: Session, ownerId: stri
 }
 
 export function adminLogin() {
-	return readerLogin(page.url.pathname + page.url.search);
+	return readerLogin(currentPath(page.url));
 }

@@ -28,7 +28,7 @@
 	} = $props();
 	const session = getSession();
 	let available = $derived(canRead && signedIn);
-	let loginQuery = $derived(new URLSearchParams({ post: postId }));
+	let loginHref = $derived(readerLogin(resolve('/posts/[id]#comments', { id: postId })));
 	const limit = 2000;
 	const controller = new AbortController();
 	const signal = controller.signal;
@@ -63,7 +63,7 @@
 			const status = error instanceof ApiError ? error.status : 0;
 			const code = error instanceof ApiError ? error.code : '';
 			if (handleUnauthorized(error, session, ownerId)) {
-				void goto(readerLogin(resolve('/posts/[id]', { id: postId })), { replaceState: true });
+				void goto(loginHref, { replaceState: true });
 				return;
 			}
 			if (status === 404 && action !== 'delete') {
@@ -154,7 +154,7 @@
 
 <div class="actions">
 	{#if !signedIn}
-		<a class="action" href="{resolve('/login')}?{loginQuery}"><Icon name="heart" /> Нравится</a>
+		<a class="action" href={loginHref}><Icon name="heart" /> Нравится</a>
 	{:else}
 		<button
 			class="action like"
@@ -183,7 +183,7 @@
 	<h2 id="comments" tabindex="-1" {@attach focusComments}>Комментарии</h2>
 	{#if !signedIn}
 		<p class="simple-intro guest">
-			<a href="{resolve('/login')}?{loginQuery}">Войдите</a>{canRead
+			<a href={loginHref}>Войдите</a>{canRead
 				? ', чтобы читать и оставлять комментарии.'
 				: ' в аккаунт с доступом к публикации, чтобы участвовать в обсуждении.'}
 		</p>

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { getSession } from '#lib/session.svelte.js';
+
+	const session = getSession();
 	import { api, errorMessage, type Profile } from '#lib/api/client.js';
 	let query = $state('');
 	let activeQuery = $state('');
@@ -98,7 +101,9 @@
 						? 'Попробуйте другое имя или более короткий запрос.'
 						: 'Публичных страниц пока нет. Загляните позже.'}
 				</p>
-				<a href={resolve('/#registration')}>Создать аккаунт</a>
+				{#if session.ready && !session.user && !activeQuery}
+					<a href={resolve('/register?next=/authors')}>Создать аккаунт</a>
+				{/if}
 			</div>{/if}
 	</div>
 	{#if hasMore && !message}<button

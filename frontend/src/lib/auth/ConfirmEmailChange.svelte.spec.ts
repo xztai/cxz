@@ -7,7 +7,7 @@ import { render } from 'vitest-browser-svelte';
 import ConfirmEmailChange from './ConfirmEmailChange.svelte';
 
 const { getSession, refreshAll } = vi.hoisted(() => ({ getSession: vi.fn(), refreshAll: vi.fn() }));
-vi.mock('$app/navigation', () => ({ refreshAll }));
+vi.mock('$app/navigation', () => ({ refreshAll, goto: vi.fn() }));
 vi.mock('#lib/session.svelte.js', async (original) => ({
 	...(await original<typeof import('#lib/session.svelte.js')>()),
 	getSession

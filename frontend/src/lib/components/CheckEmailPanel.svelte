@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { authHref, authNext } from '#lib/auth/navigation.js';
 	import { api, ApiError, errorMessage } from '#lib/api/client.js';
 	import { getSession } from '#lib/session.svelte.js';
-	import { emailError } from '#lib/validation.js';
+	import { currentPasswordError, emailError } from '#lib/validation.js';
 	import Icon from './Icon.svelte';
 	import PasswordField from './PasswordField.svelte';
 
@@ -18,6 +19,7 @@
 	let message = $state('');
 	let notice = $state('');
 	let pending = $derived(session.verification);
+	const next = $derived(authNext(page.url) ?? pending?.next);
 	let remaining = $derived(Math.max(0, Math.ceil(((pending?.resendAt ?? 0) - now) / 1000)));
 	let title = $derived(editing ? 'Изменить email' : 'Проверьте почту');
 
@@ -50,8 +52,8 @@
 		message = '';
 		notice = '';
 		try {
-			await api.resend(pending.email);
-			session.setVerification(pending.email, true);
+			await api.resend({ email: pending.email, next });
+			session.setVerification(pending.email, true, 60, next);
 			now = Date.now();
 			notice = 'Запрос на повторную отправку принят. Проверьте также папку «Спам».';
 		} catch (error) {
@@ -73,7 +75,7 @@
 			email:
 				emailError(newEmail) ||
 				(newEmail.trim().toLowerCase() === pending.email ? 'Укажите другой email.' : ''),
-			password: password ? '' : 'Введите текущий пароль.'
+			password: currentPasswordError(password)
 		};
 		message = '';
 		if (Object.values(errors).some(Boolean)) {
@@ -86,10 +88,11 @@
 			await api.changeUnverifiedEmail({
 				email: pending.email,
 				newEmail: newEmail.trim(),
-				password
+				password,
+				next
 			});
 			password = '';
-			session.setVerification(newEmail, true);
+			session.setVerification(newEmail, true, 60, next);
 			now = Date.now();
 			editing = false;
 			notice = 'Запрос принят. Если письмо не придёт, попробуйте войти с прежним адресом.';
@@ -186,14 +189,14 @@
 				<button class="text-button" type="button" disabled={busy} onclick={startEditing}>
 					Изменить email
 				</button>
-				<a href={resolve('/login')}>Перейти ко входу</a>
+				<a href={authHref('/login', next)}>Перейти ко входу</a>
 			</div>
 		{/if}
 	{:else if hydrated}
 		<p class="intro">
 			Войдите с email и паролем аккаунта, чтобы запросить новое письмо подтверждения.
 		</p>
-		<a class="button button-primary" href={resolve('/login')}>Перейти ко входу</a>
+		<a class="button button-primary" href={authHref('/login', next)}>Перейти ко входу</a>
 	{:else}
 		<p class="intro">Открываем информацию о подтверждении…</p>
 	{/if}

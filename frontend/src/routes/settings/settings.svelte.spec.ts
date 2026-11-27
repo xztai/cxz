@@ -13,6 +13,7 @@ const { goTo, getSession, notify } = vi.hoisted(() => ({
 	notify: vi.fn()
 }));
 vi.mock('$app/navigation', () => ({ goto: goTo }));
+vi.mock('$app/state', () => ({ page: { url: new URL('https://etheyl.test/settings') } }));
 vi.mock('#lib/session.svelte.js', async (original) => ({
 	...(await original<typeof import('#lib/session.svelte.js')>()),
 	getSession
@@ -233,7 +234,7 @@ it('updates guest state and sends the user to login after a revoked session retu
 	vi.mocked(api.me).mockResolvedValue({ user: null });
 	await dialog().getByRole('button', { name: 'Выйти' }).click();
 	await expect.poll(() => session.user).toBeNull();
-	await expect.poll(() => goTo.mock.calls[0]?.[0]).toBe('/login?next=/settings');
+	await expect.poll(() => goTo.mock.calls[0]?.[0]).toBe('/login?next=%2Fsettings');
 	expect(revoke).toHaveBeenCalledWith(other.id);
 });
 

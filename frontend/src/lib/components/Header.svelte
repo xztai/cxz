@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { getSession } from '#lib/session.svelte.js';
-	import { goHome } from '#lib/auth/navigation.js';
+	import { authHref, authNext, currentPath, goHome } from '#lib/auth/navigation.js';
 	import NotificationBell from '#lib/notifications/NotificationBell.svelte';
 	import AccountLinks from './AccountLinks.svelte';
 	import AccountMenu from './AccountMenu.svelte';
@@ -10,6 +10,13 @@
 	import { primaryNavigation } from './header-navigation.js';
 
 	const session = getSession();
+	const next = $derived(
+		page.route.id === '/login' ||
+			page.route.id === '/register' ||
+			page.route.id === '/auth/check-email'
+			? authNext(page.url)
+			: currentPath(page.url)
+	);
 	const links = $derived(primaryNavigation(session.user, session.profile, page.route.id));
 
 	function logout() {
@@ -35,8 +42,11 @@
 {/snippet}
 
 {#snippet guestActions()}
-	<a class="button button-outline header-action login-link" href={resolve('/login')}>Войти</a>
-	<a class="button button-primary header-action register-link" href={resolve('/#registration')}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- authHref resolves the destination. -->
+	<a class="button button-outline header-action login-link" href={authHref('/login', next)}>Войти</a
+	>
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- authHref resolves the destination. -->
+	<a class="button button-primary header-action register-link" href={authHref('/register', next)}
 		>Регистрация</a
 	>
 {/snippet}

@@ -13,6 +13,7 @@
 		type Tier
 	} from '#lib/api/client.js';
 	import Icon from '#lib/components/Icon.svelte';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession, studioEditorIsActive } from '#lib/session.svelte.js';
 	import AuthorProfileView from '../../authors/[nickname]/AuthorProfileView.svelte';
@@ -39,6 +40,7 @@
 
 	let { data }: PageProps = $props();
 	const session = getSession();
+	const toasts = getToasts();
 	const ownerId = untrack(() => (data.access.state === 'ready' ? data.access.ownerId : ''));
 	const isActive = studioEditorIsActive(ownerId);
 	let profile = $state.raw<Profile | null>(
@@ -72,17 +74,11 @@
 	$effect(loadPreviewTiers);
 
 	let saving = $state(false);
-	let saved = $state(false);
-	let saveError = $state('');
 	let fieldErrors = $state<Partial<Record<keyof ProfileInput, string>>>({});
 	const inputs: Partial<Record<ProfileImageKind, HTMLInputElement>> = {};
 	const uploadButtons: Partial<Record<ProfileImageKind, HTMLButtonElement>> = {};
 	let choice = $state.raw<{ kind: ProfileImageKind; file: File } | null>(null);
 	let changingImage = $state(false);
-	let imageStatus = $state<Record<ProfileImageKind, { error: boolean; message: string }>>({
-		cover: { error: false, message: '' },
-		avatar: { error: false, message: '' }
-	});
 
 	function loadPreviewTiers() {
 		const publishedNickname = profile?.nickname;
@@ -144,8 +140,6 @@
 
 	function edited(field: keyof ProfileInput) {
 		delete fieldErrors[field];
-		saved = false;
-		saveError = '';
 	}
 
 	async function focusField(form: HTMLFormElement, name: keyof ProfileInput) {
@@ -171,8 +165,6 @@
 		if (Array.from(input.description).length > 5000)
 			errors.description = 'Сократите описание до 5000 символов.';
 		fieldErrors = errors;
-		saved = false;
-		saveError = '';
 		const firstError = (Object.keys(errors) as (keyof ProfileInput)[])[0];
 		if (firstError) {
 			await focusField(form, firstError);
@@ -187,14 +179,14 @@
 			nicknameDraft = profile.nickname;
 			displayName = profile.displayName;
 			description = profile.description;
-			saved = true;
+			toasts.show('success', 'Профиль сохранён.');
 			void invalidate('studio:profile');
 		} catch (error) {
 			if (!isActive()) return;
 			if (error instanceof ApiError && error.code === 'nickname_exists') {
 				fieldErrors.nickname = 'Этот ник уже занят. Попробуйте другой.';
 			} else {
-				saveError = errorMessage(error);
+				toasts.show('error', errorMessage(error));
 			}
 		} finally {
 			saving = false;
@@ -208,11 +200,10 @@
 		input.value = '';
 		if (!file || !profile || saving || changingImage) return;
 		if (!imageTypes.includes(file.type)) {
-			imageStatus[kind] = { error: true, message: 'Выберите изображение JPEG, PNG или WebP.' };
+			toasts.show('error', 'Выберите изображение JPEG, PNG или WebP.');
 		} else if (file.size > maxImageBytes) {
-			imageStatus[kind] = { error: true, message: 'Выберите файл размером до 5 МБ.' };
+			toasts.show('error', 'Выберите файл размером до 5 МБ.');
 		} else {
-			imageStatus[kind] = { error: false, message: '' };
 			choice = { kind, file };
 		}
 	}
@@ -231,21 +222,17 @@
 	async function changeImage(kind: ProfileImageKind, image?: Blob) {
 		if (!profile || changingImage || saving || !isActive()) return;
 		changingImage = true;
-		imageStatus[kind] = { error: false, message: image ? 'Загружаем…' : 'Удаляем…' };
 		try {
 			const updated = await session.changeProfileImage(ownerId, kind, image);
 			if (!isActive()) return;
 			profile = updated;
-			imageStatus[kind] = {
-				error: false,
-				message: image ? imageCopy[kind].saved : imageCopy[kind].removed
-			};
+			toasts.show('success', image ? imageCopy[kind].saved : imageCopy[kind].removed);
 			void invalidate('studio:profile');
 		} catch (error) {
 			if (!isActive()) return;
 			const message = imageError(error);
-			imageStatus[kind] = { error: true, message };
 			if (image) throw new Error(message, { cause: error });
+			toasts.show('error', message);
 		} finally {
 			changingImage = false;
 		}
@@ -346,9 +333,6 @@
 						>
 					</div>
 				</div>
-				<p class={['media-status', { 'error-feedback': imageStatus[kind].error }]} role="status">
-					{imageStatus[kind].message}
-				</p>
 			</section>
 		{/each}
 		{#if !profile}<p class="first-save-hint">
@@ -426,10 +410,8 @@
 					<button type="submit" class="button button-primary" disabled={saving || changingImage}
 						>{saving ? 'Сохраняем…' : 'Сохранить'}</button
 					>
-					<p class="save-status" role="status">{saved ? 'Сохранено' : ''}</p>
 				</div>
 			</fieldset>
-			{#if saveError}<p class="feedback error-feedback" role="alert">{saveError}</p>{/if}
 		</form>
 	</div>
 {/if}
@@ -497,16 +479,9 @@
 	}
 	.media-hint,
 	.first-save-hint,
-	.publication-hint,
-	.media-status,
-	.save-status {
+	.publication-hint {
 		font-size: 13px;
 		line-height: 1.55;
-	}
-	.media-hint,
-	.first-save-hint,
-	.publication-hint,
-	.save-status {
 		color: var(--muted);
 	}
 	.media-actions,
@@ -533,17 +508,13 @@
 		border-color: #bdc3d3;
 		background: var(--white);
 	}
-	.media-status:not(:empty) {
-		margin-block-start: 8px;
-	}
 	.avatar-section {
 		display: grid;
 		grid-template-columns: 88px minmax(0, 1fr);
 		column-gap: 16px;
 		margin-block-start: 22px;
 	}
-	.avatar-section h2,
-	.avatar-section .media-status {
+	.avatar-section h2 {
 		grid-column: 1 / -1;
 	}
 	.avatar-section .media-controls {

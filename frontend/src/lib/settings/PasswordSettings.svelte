@@ -11,9 +11,8 @@
 		type RequestIssue
 	} from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
-	import { passwordError } from '#lib/validation.js';
+	import { currentPasswordError, passwordError } from '#lib/validation.js';
 	import { onDestroy, tick } from 'svelte';
-	import { currentPasswordError } from './details.js';
 
 	let { user, onChanged }: { user: User; onChanged: () => void } = $props();
 	const session = getSession();
@@ -146,7 +145,6 @@
 				name="newPassword"
 				bind:value={newPassword}
 				error={errors.next}
-				description={`От 12 символов · до 256 байт · ${[...newPassword].length}/12`}
 				disabled={!hydrated || busy}
 			/>
 			<PasswordField

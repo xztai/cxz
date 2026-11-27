@@ -130,7 +130,7 @@ func (h *harness) expect(method, path, body string, status int) string {
 	}
 	return data
 }
-func (h *harness) mailToken(purpose string) string {
+func (h *harness) mailText(purpose string) string {
 	h.t.Helper()
 	var body, recipient, tokenHash string
 	subject := "Подтвердите email — etheyl"
@@ -151,8 +151,12 @@ func (h *harness) mailToken(purpose string) string {
 	if strings.Contains(body, "#token=") {
 		h.t.Fatal("plaintext persisted")
 	}
-	body = plain
-	_, rest, ok := strings.Cut(body, "#token=")
+	return plain
+}
+
+func (h *harness) mailToken(purpose string) string {
+	h.t.Helper()
+	_, rest, ok := strings.Cut(h.mailText(purpose), "#token=")
 	if !ok {
 		h.t.Fatal("mail lacks token")
 	}

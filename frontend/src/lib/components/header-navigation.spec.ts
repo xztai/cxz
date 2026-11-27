@@ -65,8 +65,13 @@ describe('header navigation', () => {
 		expect(primaryNavigation(admin, null, '/settings').some((link) => link.current)).toBe(false);
 	});
 
+	it('marks the information page for guests', () => {
+		expect(primaryNavigation(null, undefined, '/about').find((link) => link.current)?.path).toBe(
+			'/about#how-it-works'
+		);
+	});
+
 	it.each([
-		['/', '/authors'],
 		['/authors', '/authors'],
 		['/authors/[nickname]', '/authors'],
 		['/(reader)/authors/[nickname]/subscribe', '/authors'],

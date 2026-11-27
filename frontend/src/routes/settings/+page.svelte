@@ -3,7 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
-	import { goHome } from '#lib/auth/navigation.js';
+	import { page } from '$app/state';
+	import { authHref, currentPath, goHome } from '#lib/auth/navigation.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { getNotice } from '#lib/moderation/feedback.js';
 	import NotificationPreferences from '#lib/notifications/NotificationPreferences.svelte';
@@ -29,7 +30,7 @@
 	});
 
 	function redirectGuest() {
-		void goto(resolve('/login?next=/settings'), { replace: true });
+		void goto(authHref('/login', currentPath(page.url)), { replace: true });
 	}
 
 	async function deleted() {

@@ -185,9 +185,6 @@ input[aria-invalid='true'] {
 #how-it-works {
 	scroll-margin-top: var(--header-height);
 }
-#registration {
-	scroll-margin-top: calc(var(--header-height) + 28px);
-}
 html:has(.site-navigation-dialog[open]) {
 	overflow: hidden;
 }
@@ -214,6 +211,37 @@ html:has(.site-navigation-dialog[open]) {
 	font-weight: 800;
 	letter-spacing: -0.035em;
 	line-height: 1.15;
+}
+.auth-panel {
+	width: min(420px, 100%);
+	margin-inline: auto;
+	padding-block: 12px;
+}
+.auth-panel h1 {
+	font-size: clamp(30px, 5vw, 36px);
+	margin-bottom: 20px;
+}
+.auth-intro {
+	color: var(--muted);
+	font-size: 14px;
+	line-height: 1.8;
+	margin-bottom: 30px;
+	overflow-wrap: anywhere;
+}
+.auth-links {
+	margin-top: 26px;
+	display: grid;
+	gap: 18px;
+	font-size: 13px;
+	line-height: 1.8;
+}
+.auth-links p {
+	margin: 0;
+	color: var(--muted);
+}
+.auth-links a {
+	color: var(--blue-hover);
+	text-decoration: underline;
 }
 .simple-intro {
 	color: var(--muted);

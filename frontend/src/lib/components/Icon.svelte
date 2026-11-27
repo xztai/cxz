@@ -2,6 +2,8 @@
 	let { name, size = 20 }: { name: keyof typeof paths; size?: number } = $props();
 	const paths = {
 		plus: 'M12 5v14M5 12h14',
+		minus: 'M5 12h14',
+		info: 'M12 11v5m0-8h.01M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z',
 		arrow: 'M4 12h16m-6-6 6 6-6 6',
 		eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
 		'eye-off':

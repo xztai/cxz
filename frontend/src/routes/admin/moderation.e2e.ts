@@ -102,7 +102,7 @@ async function signIn(page: Page, nickname: string) {
 
 async function seededAccount(page: Page, nickname: string) {
 	await signIn(page, nickname);
-	await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();
+	await expect(page).toHaveURL('/feed');
 }
 
 test('seeded moderation on the real API', async ({ browser, baseURL }) => {
@@ -208,10 +208,10 @@ test('seeded moderation on the real API', async ({ browser, baseURL }) => {
 		await author.getByLabel('Заголовок', { exact: true }).fill(title);
 		await author.getByLabel('Текст поста', { exact: true }).fill('Текст временной публикации.');
 		await author.getByRole('button', { name: 'Опубликовать', exact: true }).click();
-		await expect(author).toHaveURL(/\/studio\/posts\/[1-9]\d*\/edit$/);
-		const editorPath = new URL(author.url()).pathname;
-		const postId = editorPath.split('/').at(-2)!;
-		const path = `/posts/${postId}`;
+		await expect(author).toHaveURL(/\/posts\/[1-9]\d*$/);
+		const path = new URL(author.url()).pathname;
+		const postId = path.split('/').at(-1)!;
+		const editorPath = `/studio/posts/${postId}/edit`;
 		try {
 			await expect(author.getByText('Пост опубликован.', { exact: true })).toBeVisible();
 			await readerPage.goto(path);

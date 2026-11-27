@@ -404,6 +404,7 @@ type registerRequest struct {
 	Email    string `json:"email"`
 	Nickname string `json:"nickname"`
 	Password string `json:"password"`
+	Next     string `json:"next"`
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
@@ -411,7 +412,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.accounts.Register(r.Context(), in.Email, in.Nickname, in.Password, s.clientIP(r)); err != nil {
+	if err := s.accounts.Register(r.Context(), in.Email, in.Nickname, in.Password, s.clientIP(r), in.Next); err != nil {
 		return err
 	}
 	return accepted(w)
@@ -463,13 +464,24 @@ type emailRequest struct {
 }
 
 func (s *Server) resend(w http.ResponseWriter, r *http.Request) error {
-	return s.emailAction(w, r, "verify")
+	in, err := decode[struct {
+		Email string `json:"email"`
+		Next  string `json:"next"`
+	}](r)
+	if err != nil {
+		return err
+	}
+	if err := s.accounts.EmailAction(r.Context(), in.Email, "verify", s.clientIP(r), in.Next); err != nil {
+		return err
+	}
+	return accepted(w)
 }
 
 type changeUnverifiedEmailRequest struct {
 	Email    string `json:"email"`
 	NewEmail string `json:"newEmail"`
 	Password string `json:"password"`
+	Next     string `json:"next"`
 }
 
 func (s *Server) changeUnverifiedEmail(w http.ResponseWriter, r *http.Request) error {
@@ -477,21 +489,18 @@ func (s *Server) changeUnverifiedEmail(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
-	if err := s.accounts.ChangeUnverifiedEmail(r.Context(), in.Email, in.NewEmail, in.Password, s.clientIP(r)); err != nil {
+	if err := s.accounts.ChangeUnverifiedEmail(r.Context(), in.Email, in.NewEmail, in.Password, s.clientIP(r), in.Next); err != nil {
 		return err
 	}
 	return accepted(w)
 }
 
 func (s *Server) forgot(w http.ResponseWriter, r *http.Request) error {
-	return s.emailAction(w, r, "reset")
-}
-func (s *Server) emailAction(w http.ResponseWriter, r *http.Request, purpose string) error {
 	in, err := decode[emailRequest](r)
 	if err != nil {
 		return err
 	}
-	if err := s.accounts.EmailAction(r.Context(), in.Email, purpose, s.clientIP(r)); err != nil {
+	if err := s.accounts.EmailAction(r.Context(), in.Email, "reset", s.clientIP(r), ""); err != nil {
 		return err
 	}
 	return accepted(w)

@@ -191,70 +191,78 @@
 
 <svelte:head><title>Лента — etheyl</title></svelte:head>
 
-<main id="main" class="shell simple-page feed-page">
-	<header class="feed-heading">
-		<h1>Лента</h1>
-		<ReaderNav current="feed" />
-	</header>
+<div class="feed-surface">
+	<main id="main" class="shell simple-page feed-page">
+		<header class="feed-heading">
+			<h1>Лента</h1>
+			<ReaderNav current="feed" />
+		</header>
 
-	{#if busy && !posts.length}<FeedSkeleton />{/if}
-	<ul role="list" class="posts" {@attach trackList} aria-label="Публикации" aria-busy={busy}>
-		{#each posts as post (post.id)}
-			{@const height = restored?.itemHeights[post.id]}
-			<li
-				data-post-id={post.id}
-				style:--post-height={height === undefined ? undefined : height + 'px'}
-				{@attach (element) =>
-					observeAuthor(element, post.authorNickname, post.minimumTierId !== null)}
-			>
-				<FeedCard
-					{post}
-					tiers={cache.tierNames(post.authorNickname)}
-					avatar={cache.avatar(post.authorNickname)}
-				/>
-			</li>
-		{/each}
-	</ul>
+		{#if busy && !posts.length}<FeedSkeleton />{/if}
+		<ul role="list" class="posts" {@attach trackList} aria-label="Публикации" aria-busy={busy}>
+			{#each posts as post (post.id)}
+				{@const height = restored?.itemHeights[post.id]}
+				<li
+					data-post-id={post.id}
+					style:--post-height={height === undefined ? undefined : height + 'px'}
+					{@attach (element) =>
+						observeAuthor(element, post.authorNickname, post.minimumTierId !== null)}
+				>
+					<FeedCard
+						{post}
+						tiers={cache.tierNames(post.authorNickname)}
+						avatar={cache.avatar(post.authorNickname)}
+					/>
+				</li>
+			{/each}
+		</ul>
 
-	<div class="feed-footer">
-		{#if issue}
-			<ReaderIssue {issue} retry={() => void load(true)} />
-		{:else if done && !posts.length}
-			<section class="empty" aria-labelledby="feed-empty">
-				<span class="empty-icon"><Icon name="post" size={28} /></span>
-				<h2 id="feed-empty">Здесь появятся публикации ваших авторов</h2>
-				<div class="empty-actions">
-					<a class="button button-primary" href={resolve('/')}>Найти авторов</a>
-					<a class="button button-outline" href={resolve('/(reader)/subscriptions')}>Мои подписки</a
-					>
+		<div class="feed-footer">
+			{#if issue}
+				<ReaderIssue {issue} retry={() => void load(true)} />
+			{:else if done && !posts.length}
+				<section class="empty" aria-labelledby="feed-empty">
+					<span class="empty-icon"><Icon name="post" size={28} /></span>
+					<h2 id="feed-empty">Здесь появятся публикации ваших авторов</h2>
+					<div class="empty-actions">
+						<a class="button button-primary" href={resolve('/authors')}>Найти авторов</a>
+						<a class="button button-outline" href={resolve('/(reader)/subscriptions')}
+							>Мои подписки</a
+						>
+					</div>
+				</section>
+			{:else if done}
+				<div class="feed-end">
+					<p>Вы дошли до конца</p>
+					<a class="reader-link" href={resolve('/authors')}>Найти авторов</a>
 				</div>
-			</section>
-		{:else if done}
-			<div class="feed-end">
-				<p>Вы дошли до конца</p>
-				<a class="reader-link" href={resolve('/authors')}>Найти авторов</a>
-			</div>
-		{/if}
+			{/if}
 
-		<button
-			class="button button-outline more"
-			type="button"
-			hidden={done || !!issue || loadedAt === undefined}
-			aria-disabled={busy}
-			{@attach !restoring && !busy && !done && !issue && loadedAt !== undefined
-				? observeNext
-				: undefined}
-			onclick={() => void load(true)}
-		>
-			{#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-			<span>Показать ещё</span>
-		</button>
-		{#if busy && posts.length}<span class="sr-only" role="status">Загружаем публикации…</span>{/if}
-	</div>
-	<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
-</main>
+			<button
+				class="button button-outline more"
+				type="button"
+				hidden={done || !!issue || loadedAt === undefined}
+				aria-disabled={busy}
+				{@attach !restoring && !busy && !done && !issue && loadedAt !== undefined
+					? observeNext
+					: undefined}
+				onclick={() => void load(true)}
+			>
+				{#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+				<span>Показать ещё</span>
+			</button>
+			{#if busy && posts.length}<span class="sr-only" role="status">Загружаем публикации…</span
+				>{/if}
+		</div>
+		<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
+	</main>
+</div>
 
 <style>
+	.feed-surface {
+		min-height: calc(100vh - var(--header-height));
+		background: var(--surface);
+	}
 	.feed-page {
 		width: min(720px, calc(100% - 48px));
 		padding-top: 30px;
@@ -321,7 +329,8 @@
 		width: 100%;
 		padding: clamp(24px, 7vw, 56px) 16px;
 		border-radius: 16px;
-		background: var(--surface);
+		border: 1px solid var(--line);
+		background: var(--white);
 	}
 	.empty-icon {
 		display: grid;

@@ -159,11 +159,8 @@ async function request<T>(
 	if (expectedUserId != null) headers.set('X-Expected-User-ID', expectedUserId);
 	const rawBody = body instanceof Blob ? body : undefined;
 	if (method !== 'GET') {
-		// Bootstrap and concurrent uploads can issue the first CSRF cookie for the tab.
-		const csrf =
-			onUploadProgress || pendingCsrf.has(fetcher)
-				? await sharedCsrf(fetcher)
-				: await request<Result<'csrf', 200>>('/auth/csrf', { fetcher, signal });
+		// Bootstrap and mutations can run concurrently before the browser has a CSRF cookie.
+		const csrf = await sharedCsrf(fetcher);
 		signal?.throwIfAborted();
 		headers.set('X-CSRF-Token', csrf.token);
 		if (body !== undefined) {
@@ -253,8 +250,8 @@ export const api = {
 		request<Result<'register', 202>>('/auth/register', { body: input }),
 	login: (input: { email: string; password: string }) =>
 		request<Result<'login', 200>>('/auth/login', { body: input }),
-	resend: (email: string) =>
-		request<Result<'resendVerification', 202>>('/auth/resend-verification', { body: { email } }),
+	resend: (body: components['schemas']['ResendVerification']) =>
+		request<Result<'resendVerification', 202>>('/auth/resend-verification', { body }),
 	changeUnverifiedEmail: (
 		input: operations['changeUnverifiedEmail']['requestBody']['content']['application/json']
 	) =>
