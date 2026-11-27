@@ -2760,8 +2760,8 @@ paths:
       tags: [Social]
       summary: List posts from subscribed authors
       description: Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by
-        publication timestamp and ID descending. Pass nextCursor as cursor to continue. Each page uses current visibility
-        and access. Drafts, hidden posts and posts by blocked authors are excluded.
+        publication timestamp and ID descending. Each page uses current visibility and access. Drafts, hidden posts
+        and posts by blocked or deleted authors are excluded.
       security:
         - session: []
         - localSession: []
@@ -2770,6 +2770,20 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/FeedCursor'
+          description: Omit or leave empty to start from the newest post. Pass nextCursor with the same author and
+            accessibleOnly filters to continue. Start a new page sequence when either filter changes.
+        - name: author
+          in: query
+          schema:
+            $ref: '#/components/schemas/Nickname'
+          description: Case-insensitive author nickname. A valid nickname outside the caller’s eligible authors returns
+            an empty page.
+        - name: accessibleOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: True limits results to posts the caller can read, including access granted through archived tiers.
       responses:
         '200':
           description: Feed page and opaque position for the next page.
@@ -2798,6 +2812,38 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/InvalidRequest'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/feed/authors:
+    get:
+      operationId: feedAuthors
+      tags: [Social]
+      summary: List authors available to the feed filter
+      description: Lists all visible authors with an active paid grant for the caller, ordered by display name and
+        nickname. Blocked and deleted authors are excluded.
+      security:
+        - session: []
+        - localSession: []
+      responses:
+        '200':
+          description: Authors eligible for the caller’s feed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authors]
+                properties:
+                  authors:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FeedAuthor'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         default:
           $ref: '#/components/responses/Error'
   /me/analytics:
@@ -4301,7 +4347,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/PostSummary'
         - type: object
-          required: [authorName, canRead]
+          required: [authorName, canRead, previewThumbnailUrl, mediaSummary]
           properties:
             authorName:
               type: string
@@ -4311,6 +4357,39 @@ components:
               type: [string, 'null']
               description: Current name of the minimum tier, including archived tiers. Null on a public post. Older responses
                 may omit this field.
+            previewThumbnailUrl:
+              type: [string, 'null']
+              description: Thumbnail URL of the first ready image attachment with a thumbnail. Null if canRead is false
+                or no such image exists.
+            mediaSummary:
+              type: object
+              description: Counts of ready files attached to the post, including posts the caller cannot read.
+              required: [images, audio, video, attachments]
+              properties:
+                images:
+                  type: integer
+                  minimum: 0
+                audio:
+                  type: integer
+                  minimum: 0
+                video:
+                  type: integer
+                  minimum: 0
+                attachments:
+                  type: integer
+                  minimum: 0
+    FeedAuthor:
+      type: object
+      required: [nickname, displayName, avatar]
+      properties:
+        nickname:
+          $ref: '#/components/schemas/Nickname'
+        displayName:
+          type: string
+        avatar:
+          oneOf:
+            - $ref: '#/components/schemas/ImageMetadata'
+            - type: 'null'
     AnalyticsDay:
       type: object
       required: [date, paymentCount, amountKopecks]

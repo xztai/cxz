@@ -90,6 +90,7 @@ func (s *Server) Handler() http.Handler {
 	s.accountRoutes(mux)
 	s.notificationRoutes(mux)
 	mux.HandleFunc("GET /api/v1/me/feed", s.endpoint(s.feed))
+	mux.HandleFunc("GET /api/v1/me/feed/authors", s.endpoint(s.feedAuthors))
 	mux.HandleFunc("GET /api/v1/me/analytics", s.endpoint(s.analytics))
 	mux.HandleFunc("GET /api/v1/posts/{id}/discussion", s.endpoint(s.discussion))
 	mux.HandleFunc("PUT /api/v1/posts/{id}/like", s.endpoint(s.likePost))

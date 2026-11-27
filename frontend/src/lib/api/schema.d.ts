@@ -1104,9 +1104,29 @@ export interface paths {
 		};
 		/**
 		 * List posts from subscribed authors
-		 * @description Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by publication timestamp and ID descending. Pass nextCursor as cursor to continue. Each page uses current visibility and access. Drafts, hidden posts and posts by blocked authors are excluded.
+		 * @description Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by publication timestamp and ID descending. Each page uses current visibility and access. Drafts, hidden posts and posts by blocked or deleted authors are excluded.
 		 */
 		get: operations['feed'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/feed/authors': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List authors available to the feed filter
+		 * @description Lists all visible authors with an active paid grant for the caller, ordered by display name and nickname. Blocked and deleted authors are excluded.
+		 */
+		get: operations['feedAuthors'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1787,6 +1807,20 @@ export interface components {
 			canRead: boolean;
 			/** @description Current name of the minimum tier, including archived tiers. Null on a public post. Older responses may omit this field. */
 			minimumTierName?: string | null;
+			/** @description Thumbnail URL of the first ready image attachment with a thumbnail. Null if canRead is false or no such image exists. */
+			previewThumbnailUrl: string | null;
+			/** @description Counts of ready files attached to the post, including posts the caller cannot read. */
+			mediaSummary: {
+				images: number;
+				audio: number;
+				video: number;
+				attachments: number;
+			};
+		};
+		FeedAuthor: {
+			nickname: components['schemas']['Nickname'];
+			displayName: string;
+			avatar: components['schemas']['ImageMetadata'] | null;
 		};
 		AnalyticsDay: {
 			/** Format: date */
@@ -5412,7 +5446,12 @@ export interface operations {
 	feed: {
 		parameters: {
 			query?: {
+				/** @description Omit or leave empty to start from the newest post. Pass nextCursor with the same author and accessibleOnly filters to continue. Start a new page sequence when either filter changes. */
 				cursor?: components['schemas']['FeedCursor'];
+				/** @description Case-insensitive author nickname. A valid nickname outside the caller’s eligible authors returns an empty page. */
+				author?: components['schemas']['Nickname'];
+				/** @description True limits results to posts the caller can read, including access granted through archived tiers. */
+				accessibleOnly?: boolean;
 			};
 			header?: never;
 			path?: never;
@@ -5437,6 +5476,32 @@ export interface operations {
 			};
 			401: components['responses']['Unauthorized'];
 			422: components['responses']['InvalidRequest'];
+			default: components['responses']['Error'];
+		};
+	};
+	feedAuthors: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Authors eligible for the caller’s feed. */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': {
+						authors: components['schemas']['FeedAuthor'][];
+					};
+				};
+			};
+			401: components['responses']['Unauthorized'];
 			default: components['responses']['Error'];
 		};
 	};

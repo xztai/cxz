@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"etheyl.local/backend/internal/auth"
 	"etheyl.local/backend/internal/notifications"
 	"etheyl.local/backend/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -41,32 +43,83 @@ func readFeedCursor(raw string) (feedCursor, error) {
 	}
 	return c, nil
 }
+
+func feedFilters(r *http.Request) (store.ListFeedParams, error) {
+	var filters store.ListFeedParams
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return filters, invalid()
+	}
+	for _, name := range []string{"cursor", "author", "accessibleOnly"} {
+		if len(query[name]) > 1 {
+			return filters, invalid()
+		}
+	}
+	if query.Has("author") {
+		nickname, ok := auth.NormalizeNickname(query.Get("author"))
+		if !ok {
+			return filters, invalid()
+		}
+		filters.AuthorNickname = nickname
+	}
+	if query.Has("accessibleOnly") {
+		switch query.Get("accessibleOnly") {
+		case "true":
+			filters.AccessibleOnly = true
+		case "false":
+		default:
+			return filters, invalid()
+		}
+	}
+	cursor, err := readFeedCursor(query.Get("cursor"))
+	filters.BeforeID = cursor.ID
+	filters.BeforeTime = pgtype.Timestamptz{Time: cursor.Time, Valid: cursor.ID != 0}
+	return filters, err
+}
+
+type feedMediaSummary struct {
+	Images      int64 `json:"images"`
+	Audio       int64 `json:"audio"`
+	Video       int64 `json:"video"`
+	Attachments int64 `json:"attachments"`
+}
+
 func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 	u, err := s.requireUser(r)
 	if err != nil {
 		return err
 	}
-	c, err := readFeedCursor(r.URL.Query().Get("cursor"))
+	filters, err := feedFilters(r)
 	if err != nil {
 		return err
 	}
-	rows, err := s.q.ListFeed(r.Context(), store.ListFeedParams{ViewerID: u.ID, BeforeID: c.ID, BeforeTime: pgtype.Timestamptz{Time: c.Time, Valid: !c.Time.IsZero()}})
+	filters.ViewerID = u.ID
+	rows, err := s.q.ListFeed(r.Context(), filters)
 	if err != nil {
 		return err
 	}
 	type item struct {
 		PostListItem
-		AuthorName string `json:"authorName"`
-		CanRead    bool   `json:"canRead"`
+		AuthorName          string           `json:"authorName"`
+		CanRead             bool             `json:"canRead"`
+		PreviewThumbnailURL *string          `json:"previewThumbnailUrl"`
+		MediaSummary        feedMediaSummary `json:"mediaSummary"`
 	}
 	items := make([]item, 0, min(24, len(rows)))
 	for _, p := range rows[:min(24, len(rows))] {
+		var preview *string
+		if p.CanRead && p.PreviewMediaID != 0 {
+			preview = new(postThumbnailURL(strconv.FormatInt(p.PreviewMediaID, 10)))
+		}
 		items = append(items, item{
 			PostListItem: PostListItem{
 				PostSummary:     postSummary(p.ID, p.Nickname, p.Title, p.Teaser, p.MinimumTierID, p.PublishedAt),
 				MinimumTierName: moderationText(p.MinimumTierName.String),
 			},
-			AuthorName: p.DisplayName, CanRead: p.CanRead,
+			AuthorName:          p.DisplayName,
+			CanRead:             p.CanRead,
+			PreviewThumbnailURL: preview,
+			MediaSummary:        feedMediaSummary{Images: p.Images, Audio: p.Audio, Video: p.Video, Attachments: p.Attachments},
 		})
 	}
 	var next *string
@@ -79,6 +132,31 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 		next = new(base64.RawURLEncoding.EncodeToString(b))
 	}
 	return respond(w, 200, map[string]any{"posts": items, "nextCursor": next})
+}
+
+func (s *Server) feedAuthors(w http.ResponseWriter, r *http.Request) error {
+	u, err := s.requireUser(r)
+	if err != nil {
+		return err
+	}
+	rows, err := s.q.ListFeedAuthors(r.Context(), u.ID)
+	if err != nil {
+		return err
+	}
+	type author struct {
+		Nickname    string         `json:"nickname"`
+		DisplayName string         `json:"displayName"`
+		Avatar      *ImageMetadata `json:"avatar"`
+	}
+	authors := make([]author, 0, len(rows))
+	for _, row := range rows {
+		a := author{Nickname: row.Nickname, DisplayName: row.DisplayName}
+		if row.AvatarSha256 != "" {
+			a.Avatar = publicImageMetadata(row.Nickname, "avatar", row.AvatarSha256, row.AvatarContentType, row.AvatarSizeBytes, row.AvatarWidth, row.AvatarHeight)
+		}
+		authors = append(authors, a)
+	}
+	return respond(w, 200, map[string]any{"authors": authors})
 }
 
 type InteractionSummary struct {

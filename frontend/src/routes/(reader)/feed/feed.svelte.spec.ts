@@ -23,6 +23,8 @@ const first: FeedPost = {
 	title: 'Первая публикация',
 	teaser: '',
 	canRead: true,
+	previewThumbnailUrl: null,
+	mediaSummary: { images: 0, audio: 0, video: 0, attachments: 0 },
 	minimumTierId: null
 };
 const next = { ...first, id: '2', title: 'Следующая публикация' };

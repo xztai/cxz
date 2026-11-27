@@ -13,7 +13,9 @@ const post: FeedPost = {
 	teaser: 'Заметки из мастерской',
 	publishedAt: '2026-11-20T12:00:00Z',
 	minimumTierId: '5',
-	canRead: false
+	canRead: false,
+	previewThumbnailUrl: null,
+	mediaSummary: { images: 0, audio: 0, video: 0, attachments: 0 }
 };
 
 it('keeps the original ISO date and the full date and time on the time element', () => {

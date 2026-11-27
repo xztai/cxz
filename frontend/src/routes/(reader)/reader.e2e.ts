@@ -89,6 +89,8 @@ function post(id: string, title: string, minimumTierId: string | null): FeedPost
 		title,
 		teaser: `Анонс: ${title}`,
 		canRead: minimumTierId === null,
+		previewThumbnailUrl: null,
+		mediaSummary: { images: 0, audio: 0, video: 0, attachments: 0 },
 		minimumTierId
 	};
 }

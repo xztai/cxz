@@ -10,7 +10,9 @@ const post: FeedPost = {
 	teaser: '',
 	publishedAt: '2026-11-20T12:00:00Z',
 	minimumTierId: null,
-	canRead: true
+	canRead: true,
+	previewThumbnailUrl: null,
+	mediaSummary: { images: 0, audio: 0, video: 0, attachments: 0 }
 };
 
 type AuthorResponse = Awaited<ReturnType<typeof api.author>>;

@@ -31,11 +31,15 @@ type PostFile struct {
 	ThumbnailURL *string `json:"thumbnailUrl"`
 }
 
+func postThumbnailURL(id string) string {
+	return "/api/v1/media/" + id + "/thumbnail"
+}
+
 func fileDTO(m store.PostMedium) PostFile {
 	id := strconv.FormatInt(m.ID, 10)
 	result := PostFile{ID: id, Kind: m.Kind, Filename: m.Filename, ContentType: m.ContentType, SizeBytes: m.SizeBytes, URL: "/api/v1/media/" + id + "/original"}
 	if m.ThumbnailKey != "" {
-		result.ThumbnailURL = new("/api/v1/media/" + id + "/thumbnail")
+		result.ThumbnailURL = new(postThumbnailURL(id))
 	}
 	return result
 }
