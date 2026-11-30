@@ -522,22 +522,22 @@ func (q *Queries) SaveProfileImage(ctx context.Context, arg SaveProfileImagePara
 	return err
 }
 
-const setTierPosition = `-- name: SetTierPosition :execrows
-UPDATE subscription_tiers SET position=$3 WHERE id=$1 AND author_id=$2 AND archived_at IS NULL
+const setTierPositions = `-- name: SetTierPositions :exec
+UPDATE subscription_tiers t SET position=ordering.position
+FROM (SELECT unnest($2::bigint[]) AS id,
+             unnest($3::integer[]) AS position) AS ordering
+WHERE t.id=ordering.id AND t.author_id=$1
 `
 
-type SetTierPositionParams struct {
-	ID       int64
-	AuthorID int64
-	Position int32
+type SetTierPositionsParams struct {
+	AuthorID  int64
+	TierIds   []int64
+	Positions []int32
 }
 
-func (q *Queries) SetTierPosition(ctx context.Context, arg SetTierPositionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setTierPosition, arg.ID, arg.AuthorID, arg.Position)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) SetTierPositions(ctx context.Context, arg SetTierPositionsParams) error {
+	_, err := q.db.Exec(ctx, setTierPositions, arg.AuthorID, arg.TierIds, arg.Positions)
+	return err
 }
 
 const tierIncludes = `-- name: TierIncludes :one

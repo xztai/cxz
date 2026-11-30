@@ -111,6 +111,7 @@
 				return;
 			}
 			success = true;
+			notify('Запрос принят. Если адрес подходит для этого действия, мы отправили письмо.');
 			password = '';
 			token = '';
 		} catch (error) {
@@ -156,8 +157,8 @@
 	{#if success}<span class="auth-symbol"><Icon name="mail" size={30} /></span>{/if}
 	<h1>{title}</h1>
 	{#if success}
-		<p class="auth-intro" role="status">
-			Если адрес подходит для этого действия, мы отправили письмо. Проверьте почту и папку «Спам».
+		<p class="auth-intro">
+			Откройте ссылку из письма, чтобы сменить пароль. Если письма нет, проверьте папку «Спам».
 		</p>
 		<a class="button button-primary" href={authHref('/login', next)}>Перейти ко входу</a>
 	{:else}

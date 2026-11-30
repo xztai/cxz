@@ -36,7 +36,6 @@
 	let refreshing = $state(false);
 	let refreshFailed = $state(false);
 	let detachError = $state('');
-	let message = $state('');
 	let announcement = $state('');
 	let picker: HTMLInputElement;
 	let dialog: HTMLDialogElement;
@@ -158,7 +157,6 @@
 	function confirmDetach(file: PostFile, button: HTMLButtonElement) {
 		if (locked || uploading || refreshing || !isActive()) return;
 		detachError = '';
-		message = '';
 		detachTrigger = button;
 		confirmation = file;
 		updateBusy();
@@ -200,8 +198,8 @@
 			readyMedia.delete(file.id);
 			await reloadFiles();
 			if (!isActive() || controller.signal.aborted) return;
-			message = 'Файл откреплён.';
 			await closeDialog();
+			if (isActive()) toasts.show('success', 'Файл откреплён.');
 		} catch (error) {
 			if (isActive() && !controller.signal.aborted) detachError = errorMessage(error);
 		} finally {
@@ -380,7 +378,6 @@
 			onclick={() => void reloadFiles()}>Обновить список</button
 		>
 	{/if}
-	<p class="feedback" role="status">{message}</p>
 </section>
 
 {#if confirmation}

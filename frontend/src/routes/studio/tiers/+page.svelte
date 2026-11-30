@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { onDestroy, tick, untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import {
 		api,
 		ApiError,
@@ -13,6 +13,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 	import { formatRubles } from '#lib/studio/format.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import TierDialog, { type TierDialogAction } from './TierDialog.svelte';
 	import type { PageProps } from './$types';
 
@@ -20,15 +21,16 @@
 	const minimumPaymentKopecks = 100;
 	const lockedOrderCode = 'tier_order_locked' satisfies TierOrderConflictCode;
 	const orderConflictMessage = 'Порядок изменился, обновляем список';
-	const orderDraftMessage = 'Порядок изменён. Сохраните его, чтобы применить.';
+	const lockedTierHint = 'Взаимный порядок используемых и архивных уровней закреплён.';
 	const directions = [
-		{ offset: -1, label: 'Выше' },
-		{ offset: 1, label: 'Ниже' }
-	];
+		{ offset: -1, label: 'Выше', icon: 'arrow-up' },
+		{ offset: 1, label: 'Ниже', icon: 'arrow-down' }
+	] as const;
 
 	let { data }: PageProps = $props();
 	const ownerId = untrack(() => (data.access.state === 'ready' ? data.access.ownerId : ''));
 	const isActive = studioEditorIsActive(ownerId);
+	const toasts = getToasts();
 	let tiers = $derived(data.tiers);
 	const ordered = $derived((tiers ?? []).toSorted((a, b) => b.position - a.position));
 	const savedActive = $derived(ordered.filter((tier) => !tier.archived));
@@ -46,44 +48,25 @@
 	});
 	const orderChanged = $derived(active.some((tier, index) => tier.id !== savedActive[index].id));
 	const atLimit = $derived(savedActive.length >= limit);
-	const movementSections = $derived.by(() => {
-		const sections: Record<string, number | undefined> = Object.create(null);
-		let section = 0;
-		for (const tier of ordered) {
-			if (tier.used || tier.archived) section++;
-			else sections[tier.id] = section;
-		}
-		return sections;
-	});
-
 	let heading: HTMLHeadingElement;
 	let newTierButton: HTMLButtonElement | undefined;
 	let dialogTrigger: HTMLButtonElement | undefined;
 	let dialog = $state.raw<TierDialogAction>();
 	let activity = $state<'reload' | 'reorder'>();
-	let status = $state('');
-	let problem = $state('');
-	let toastTimer: ReturnType<typeof setTimeout> | undefined;
+	let lastMoveControl: HTMLButtonElement | undefined;
+	let openHint = $state<string>();
 	let draggedId = $state<string>();
 	let targetId = $state<string>();
 	const draggedIndex = $derived(active.findIndex((tier) => tier.id === draggedId));
 
-	onDestroy(() => clearTimeout(toastTimer));
-
-	function canMove(fromId: string, toId: string | undefined) {
-		const section = movementSections[fromId];
-		return (
-			toId !== undefined &&
-			fromId !== toId &&
-			section !== undefined &&
-			section === movementSections[toId]
-		);
+	function canMove(from: Tier | undefined, to: Tier | undefined) {
+		return !!from && !from.used && !!to && from.id !== to.id;
 	}
 
-	function restoreFocus(trigger?: HTMLButtonElement) {
-		if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-		else if (newTierButton?.isConnected && !newTierButton.disabled) newTierButton.focus();
-		else heading.focus();
+	function restoreFocus(trigger?: HTMLButtonElement, options?: FocusOptions) {
+		if (trigger?.isConnected && !trigger.disabled) trigger.focus(options);
+		else if (newTierButton?.isConnected && !newTierButton.disabled) newTierButton.focus(options);
+		else heading.focus(options);
 	}
 
 	async function retry() {
@@ -98,8 +81,6 @@
 
 	function openDialog(action: TierDialogAction, trigger: HTMLButtonElement) {
 		if (activity || dialog || (action.type === 'create' && (!tiers || atLimit))) return;
-		status = '';
-		problem = '';
 		dialogTrigger = trigger;
 		dialog = action;
 	}
@@ -115,12 +96,11 @@
 	async function refreshLists() {
 		const previousDraft = orderChanged ? draft : undefined;
 		await Promise.all([invalidate('studio:tiers'), invalidate('studio:overview')]);
-		if (!isActive()) return '';
+		if (!isActive()) return;
 		if (previousDraft && previousDraft.layout !== orderLayout) {
 			draft = undefined;
-			return ' Несохранённый порядок сброшен, потому что список уровней изменился.';
+			toasts.show('info', 'Список уровней изменился. Черновик порядка сброшен.');
 		}
-		return '';
 	}
 
 	async function saveTier(input: TierInput, tier?: Tier) {
@@ -134,79 +114,87 @@
 				error instanceof ApiError &&
 				(error.code === 'tier_limit' || error.status === 404)
 			) {
-				const orderNotice = await refreshLists();
-				if (isActive()) status = orderNotice.trimStart();
+				await refreshLists();
 			}
 			throw error;
 		}
 		if (!isActive()) return;
-		const orderNotice = await refreshLists();
+		await refreshLists();
 		if (!isActive()) return;
-		status = (tier ? 'Изменения сохранены.' : 'Уровень создан.') + orderNotice;
+		toasts.show('success', tier ? 'Изменения сохранены.' : 'Уровень создан.');
 	}
 
 	async function retireTier(tier: Tier, action: 'delete' | 'archive') {
 		if (!isActive()) return;
-		if (action === 'archive') await api.archiveTier(ownerId, tier.id);
-		else await api.deleteTier(ownerId, tier.id);
+		const result =
+			action === 'archive'
+				? await api.archiveTier(ownerId, tier.id)
+				: await api.deleteTier(ownerId, tier.id);
 		if (!isActive()) return;
-		const orderNotice = await refreshLists();
+		await refreshLists();
 		if (!isActive()) return;
 		const movedToArchive =
-			action === 'archive' || tiers?.some((current) => current.id === tier.id && current.archived);
-		status =
-			(movedToArchive ? 'Уровень перемещён в архив.' : 'Уровень убран с публичной страницы.') +
-			orderNotice;
+			result.archived || tiers?.some((current) => current.id === tier.id && current.archived);
+		toasts.show('success', movedToArchive ? 'Уровень перемещён в архив.' : 'Уровень удалён.');
 	}
 
 	async function moveTier(id: string, destination: number, trigger?: HTMLButtonElement) {
-		if (activity || dialog || !canMove(id, active[destination]?.id)) return;
+		const source = active.findIndex((tier) => tier.id === id);
+		if (activity || dialog || !canMove(active[source], active[destination])) return;
 		const document = trigger?.ownerDocument;
 		const hadFocus = trigger && document?.activeElement === trigger;
 		const ids = active.map((tier) => tier.id);
-		ids.splice(ids.indexOf(id), 1);
+		ids.splice(source, 1);
 		ids.splice(destination, 0, id);
+		lastMoveControl = trigger;
 		draft = ids.some((id, index) => id !== savedActive[index].id)
 			? { layout: orderLayout, ids }
 			: undefined;
-		status = orderChanged ? orderDraftMessage : '';
-		problem = '';
 		await tick();
-		if (isActive() && hadFocus && document?.activeElement === document?.body) restoreFocus(trigger);
+		if (isActive() && hadFocus && document?.activeElement === document?.body)
+			restoreFocus(trigger, { preventScroll: true });
+	}
+
+	async function discardOrder() {
+		if (activity) return;
+		draft = undefined;
+		await tick();
+		if (isActive()) restoreFocus(lastMoveControl);
 	}
 
 	async function saveOrder() {
 		if (!orderChanged || !draft || activity || dialog || !isActive()) return;
-		clearTimeout(toastTimer);
 		activity = 'reorder';
-		problem = '';
-		status = '';
 		try {
 			const result = await api.reorderTiers(ownerId, { ids: draft.ids });
 			if (!isActive()) return;
 			tiers = result.tiers;
 			draft = undefined;
-			status = 'Порядок уровней сохранён.';
+			toasts.show('success', 'Порядок уровней сохранён.');
 		} catch (error) {
 			if (!isActive()) return;
 			if (error instanceof ApiError && error.status === 409 && error.code === lockedOrderCode) {
-				status = orderConflictMessage;
+				toasts.show('info', orderConflictMessage);
 				await invalidate('studio:tiers');
 				if (!isActive()) return;
 				draft = undefined;
-				toastTimer = setTimeout(() => {
-					if (status === orderConflictMessage) status = '';
-				}, 5000);
 			} else if (error instanceof ApiError && error.code === 'validation') {
-				problem = 'Список уровней изменился. Проверьте его и повторите попытку.';
+				toasts.show('info', 'Список уровней изменился. Проверьте его и повторите попытку.');
 				await invalidate('studio:tiers');
 				if (!isActive()) return;
 				draft = undefined;
 			} else {
-				problem = `Не удалось изменить порядок. ${errorMessage(error)}`;
+				toasts.show('error', `Не удалось изменить порядок. ${errorMessage(error)}`);
 			}
 		} finally {
 			activity = undefined;
+			await tick();
+			if (
+				isActive() &&
+				!orderChanged &&
+				heading.ownerDocument.activeElement === heading.ownerDocument.body
+			)
+				restoreFocus(lastMoveControl);
 		}
 	}
 
@@ -220,14 +208,14 @@
 		event.dataTransfer.setData('text/plain', id);
 	}
 
-	function hoverRow(event: DragEvent, id: string) {
-		if (!draggedId || !canMove(draggedId, id)) {
+	function hoverRow(event: DragEvent, tier: Tier) {
+		if (!canMove(active[draggedIndex], tier)) {
 			targetId = undefined;
 			return;
 		}
 		event.preventDefault();
 		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-		targetId = id;
+		targetId = tier.id;
 	}
 
 	function leaveRow(event: DragEvent, id: string) {
@@ -253,32 +241,53 @@
 
 {#snippet tierInfo(tier: Tier, invertedPrice = false)}
 	{@const belowMinimum = !tier.archived && tier.priceKopecks < minimumPaymentKopecks}
-	<div class="tier-title">
-		<h2>{tier.name}</h2>
-		{#if tier.archived}<span class="badge">Архив</span>{/if}
-		{#if tier.used}
-			<span class="badge badge-used">Используется</span>
-			{#if !tier.archived}<span class="locked-note">Позиция закреплена</span>{/if}
-		{/if}
-	</div>
-	<p class="tier-price">{formatRubles(tier.priceKopecks)} <span>/ мес.</span></p>
-	{#if tier.description || invertedPrice || belowMinimum}
-		<div class="tier-details">
-			{#if tier.description}<p class="tier-description">{tier.description}</p>{/if}
-			{#if invertedPrice}
-				<p class="price-warning">
-					<Icon name="warning" size={16} />
-					Дороже по порядку, но дешевле по цене
-				</p>
-			{/if}
-			{#if belowMinimum}
-				<p class="price-warning">
-					<Icon name="warning" size={16} />
-					Этот уровень нельзя оформить как подписку, минимальный платёж 1 ₽
-				</p>
+	<div class="tier-content">
+		<div class="tier-title">
+			<h2>{tier.name}</h2>
+			{#if tier.used}
+				<button
+					type="button"
+					class="badge-used"
+					title={openHint === tier.id ? undefined : lockedTierHint}
+					aria-describedby={`tier-lock-${tier.id}`}
+					aria-expanded={openHint === tier.id}
+					onclick={() => (openHint = openHint === tier.id ? undefined : tier.id)}
+					onblur={() => (openHint = undefined)}
+					onkeydown={(event) => {
+						if (event.key === 'Escape') openHint = undefined;
+					}}
+				>
+					Используется
+				</button>
+				<span
+					class={['tier-tooltip', { visible: openHint === tier.id }]}
+					role="tooltip"
+					id={`tier-lock-${tier.id}`}>{lockedTierHint}</span
+				>
 			{/if}
 		</div>
-	{/if}
+		{#if tier.description || invertedPrice || belowMinimum}
+			<div class="tier-details">
+				{#if tier.description}<p class="tier-description">{tier.description}</p>{/if}
+				{#if invertedPrice}
+					<p class="price-warning">
+						<Icon name="warning" size={16} />
+						Выше в иерархии, но дешевле уровня ниже
+					</p>
+				{/if}
+				{#if belowMinimum}
+					<p class="price-warning">
+						<Icon name="warning" size={16} />
+						Этот уровень нельзя оформить как подписку, минимальный платёж 1 ₽
+					</p>
+				{/if}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet tierPrice(tier: Tier)}
+	<p class="tier-price">{formatRubles(tier.priceKopecks)} <span>/ мес.</span></p>
 {/snippet}
 
 <div class="tiers-page">
@@ -293,7 +302,12 @@
 			>
 				Уровни подписки
 			</h1>
-			{#if tiers}<p class="active-count">{active.length} из {limit} активных</p>{/if}
+			{#if tiers}
+				<span class="active-count">
+					<span class="sr-only">Активные уровни:</span>
+					{active.length} / {limit}
+				</span>
+			{/if}
 		</div>
 		{#if data.access.state === 'ready' && data.access.profile}
 			<div class="create-action">
@@ -317,30 +331,6 @@
 	</header>
 
 	{#if data.access.state === 'ready' && data.access.profile}
-		{#if tiers}
-			<div class="order-toolbar">
-				<p>
-					Порядок определяет доступ к постам, а не цена. Создавайте уровни от низшего к высшему:
-					новый уровень всегда добавляется выше всех
-				</p>
-				{#if active.length}
-					<button
-						class="button button-outline save-order"
-						type="button"
-						aria-disabled={!orderChanged || activity !== undefined}
-						onclick={saveOrder}
-					>
-						{activity === 'reorder' ? 'Сохраняем порядок…' : 'Сохранить порядок'}
-					</button>
-				{/if}
-			</div>
-		{/if}
-
-		<p class={['notice', { 'sr-only': status === orderDraftMessage }]} role="status">
-			{status === orderConflictMessage ? '' : status}
-		</p>
-		{#if problem}<p class="notice error-feedback" role="alert">{problem}</p>{/if}
-
 		{#if !tiers}
 			<div class="studio-panel load-error">
 				<p role="alert">Не удалось загрузить уровни подписки.</p>
@@ -355,6 +345,10 @@
 			</div>
 		{:else}
 			{#if active.length}
+				<p class="order-guide">
+					<Icon name="arrow-up" size={16} />
+					<span><strong>Высшие уровни сверху.</strong> Порядок определяет доступ к постам.</span>
+				</p>
 				<ol
 					class="studio-panel tier-list"
 					role="list"
@@ -362,9 +356,6 @@
 					aria-busy={activity === 'reorder'}
 				>
 					{#each active as tier, index (tier.id)}
-						{@const movable = directions.some(({ offset }) =>
-							canMove(tier.id, active[index + offset]?.id)
-						)}
 						{@const invertedPrice = active
 							.slice(index + 1)
 							.some((lower) => lower.priceKopecks > tier.priceKopecks)}
@@ -377,38 +368,42 @@
 									'drop-below': targetId === tier.id && index > draggedIndex
 								}
 							]}
-							ondragover={(event) => hoverRow(event, tier.id)}
+							ondragover={(event) => hoverRow(event, tier)}
 							ondragleave={(event) => leaveRow(event, tier.id)}
 							ondrop={(event) => dropTier(event, index)}
 						>
-							{#if tier.used}
-								<span class="row-symbol"><Icon name="lock" size={17} /></span>
-							{:else}
-								<span
-									class="row-symbol grip"
-									aria-hidden="true"
-									draggable={movable && !activity}
-									ondragstart={(event) => startDrag(event, tier.id)}
-									ondragend={clearDrag}><Icon name="grip" size={22} /></span
-								>
-							{/if}
-							{@render tierInfo(tier, invertedPrice)}
-							<div class="row-actions" role="group" aria-label={`Действия уровня «${tier.name}»`}>
-								{#if !tier.used}
-									<div class="move-actions">
-										{#each directions as { offset, label } (offset)}
-											{@const available = canMove(tier.id, active[index + offset]?.id)}
-											<button
-												class="row-button"
-												type="button"
-												aria-disabled={!available || activity !== undefined}
-												tabindex={available ? undefined : -1}
-												onclick={(event) => moveTier(tier.id, index + offset, event.currentTarget)}
-												>{label}</button
-											>
-										{/each}
-									</div>
+							<div class="move-actions">
+								{#if tier.used}
+									<span class="row-symbol" title={lockedTierHint}>
+										<Icon name="lock" size={17} />
+									</span>
+								{:else}
+									<span
+										class="row-symbol grip"
+										aria-hidden="true"
+										draggable={active.length > 1 && !activity}
+										ondragstart={(event) => startDrag(event, tier.id)}
+										ondragend={clearDrag}><Icon name="grip" size={22} /></span
+									>
+									{#each directions as { offset, label, icon } (offset)}
+										{@const available = canMove(tier, active[index + offset])}
+										<button
+											class="move-button"
+											type="button"
+											aria-label={label}
+											title={label}
+											aria-disabled={!available || activity !== undefined}
+											tabindex={available ? undefined : -1}
+											onclick={(event) => moveTier(tier.id, index + offset, event.currentTarget)}
+										>
+											<Icon name={icon} size={16} />
+										</button>
+									{/each}
 								{/if}
+							</div>
+							{@render tierInfo(tier, invertedPrice)}
+							<div class="row-actions">
+								{@render tierPrice(tier)}
 								<div class="manage-actions">
 									<button
 										class="row-button"
@@ -419,7 +414,7 @@
 									>
 									{#if tier.used}
 										<button
-											class="row-button"
+											class="row-button warning"
 											type="button"
 											aria-disabled={activity !== undefined}
 											onclick={(event) =>
@@ -440,6 +435,27 @@
 						</li>
 					{/each}
 				</ol>
+				{#if orderChanged}
+					<div class="tier-order-toolbar">
+						<strong role="status">Порядок изменён</strong>
+						<div class="order-actions">
+							<button
+								class="button button-outline"
+								type="button"
+								aria-disabled={activity !== undefined}
+								onclick={discardOrder}>Отменить</button
+							>
+							<button
+								class="button button-primary"
+								type="button"
+								aria-disabled={activity !== undefined}
+								onclick={saveOrder}
+							>
+								{activity === 'reorder' ? 'Сохраняем…' : 'Сохранить'}
+							</button>
+						</div>
+					</div>
+				{/if}
 			{:else}
 				<div class="studio-panel empty">Создайте первый уровень подписки.</div>
 			{/if}
@@ -453,7 +469,10 @@
 				{#if archived.length}
 					<ul class="archive-list" role="list" aria-label="Архивные уровни">
 						{#each archived as tier (tier.id)}
-							<li class="archive-row">{@render tierInfo(tier)}</li>
+							<li class="archive-row">
+								{@render tierInfo(tier)}
+								{@render tierPrice(tier)}
+							</li>
 						{/each}
 					</ul>
 				{:else}
@@ -468,8 +487,6 @@
 		</div>
 	{/if}
 </div>
-
-<p class="order-toast" role="status">{status === orderConflictMessage ? status : ''}</p>
 
 {#if dialog}
 	<TierDialog action={dialog} onsave={saveTier} onretire={retireTier} onclose={closeDialog} />
@@ -496,7 +513,6 @@
 	}
 
 	.create-action p,
-	.order-toolbar p,
 	.empty,
 	.archive-empty,
 	.load-error p {
@@ -521,81 +537,94 @@
 	}
 
 	.heading-group {
-		display: grid;
-		gap: 6px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 12px;
 	}
 
-	.order-toolbar {
+	.order-guide {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		margin: 0 0 12px;
+		color: var(--muted);
+		font-size: 13px;
+		line-height: 1.55;
+	}
+
+	.order-guide :global(svg) {
+		flex: none;
+		align-self: flex-start;
+		margin-top: 2px;
+	}
+
+	.order-guide strong {
+		color: var(--ink);
+	}
+
+	:global(html:has(.tier-order-toolbar)) {
+		--tier-order-clearance: 72px;
+		scroll-padding-block-end: calc(
+			var(--tier-order-clearance) + 16px + env(safe-area-inset-bottom)
+		);
+	}
+
+	:global(html:has(.tier-order-toolbar) .toast-viewport:not(dialog *)) {
+		margin-block-end: var(--tier-order-clearance);
+	}
+
+	.tiers-page:has(.tier-order-toolbar) {
+		/* The studio content already supplies bottom padding. */
+		padding-block-end: calc(var(--tier-order-clearance) - 32px + env(safe-area-inset-bottom));
+	}
+
+	.tier-order-toolbar {
+		position: fixed;
+		z-index: 4;
+		inset-block-end: calc(16px + env(safe-area-inset-bottom));
+		inline-size: 100cqi;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 12px 24px;
-		margin-bottom: 16px;
-	}
-
-	.order-toolbar p,
-	.active-count,
-	.notice {
-		margin: 0;
-	}
-
-	.order-toolbar p {
-		flex: 1 1 340px;
-		max-width: 69ch;
-	}
-
-	.save-order {
-		min-height: 44px;
-		padding: 9px 16px;
+		gap: 6px 16px;
+		padding: 6px 8px 6px 14px;
+		border: 1px solid #c6d1fa;
+		border-radius: 12px;
+		background: var(--blue-soft);
+		box-shadow: 0 6px 18px #202e5a1f;
 		font-size: 14px;
 	}
 
-	.save-order[aria-disabled='true'] {
-		border-color: var(--line);
-		background: var(--white);
-		color: var(--muted);
-		cursor: default;
+	.order-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-inline-start: auto;
 	}
 
-	.save-order:not([aria-disabled='true']) {
-		border-color: var(--blue);
-		color: var(--blue-hover);
+	.order-actions .button {
+		min-height: 44px;
+		padding: 6px 12px;
+		font-size: 13px;
+	}
+
+	.order-actions .button[aria-disabled='true'] {
+		opacity: 0.65;
+		cursor: wait;
 	}
 
 	.active-count {
-		color: var(--ink);
-		font-size: 14px;
-		font-weight: 800;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--white);
+		padding: 3px 7px;
+		color: var(--muted);
+		font-size: 12px;
+		font-weight: 750;
 		font-variant-numeric: tabular-nums;
-	}
-
-	.notice {
-		font-size: 14px;
-		line-height: 1.6;
-	}
-
-	.notice:not(:empty) {
-		margin-bottom: 12px;
-	}
-
-	.order-toast {
-		position: fixed;
-		z-index: 5;
-		inset-inline-end: 16px;
-		inset-block-end: max(16px, env(safe-area-inset-bottom));
-		max-width: calc(100% - 32px);
-		margin: 0;
-		border-radius: 10px;
-		background: var(--ink);
-		color: var(--white);
-		font-size: 14px;
-		font-weight: 700;
-		line-height: 1.5;
-	}
-
-	.order-toast:not(:empty) {
-		padding: 13px 16px;
+		white-space: nowrap;
 	}
 
 	.load-error p {
@@ -613,16 +642,21 @@
 	.tier-row {
 		position: relative;
 		display: grid;
-		grid-template-columns: 32px minmax(0, 1fr) max-content 276px;
+		grid-template-columns: 88px minmax(0, 1fr) max-content;
 		align-items: start;
 		column-gap: 12px;
-		padding: 15px 18px;
+		padding: 12px 16px;
+		overflow-anchor: none;
 	}
 
 	.tier-row + .tier-row,
 	.archive-row,
 	.archive-empty {
 		border-block-start: 1px solid var(--line);
+	}
+
+	.tier-row button {
+		scroll-margin-block-start: var(--header-height);
 	}
 
 	.tier-row.dragging {
@@ -648,13 +682,18 @@
 		inset-block-end: 0;
 	}
 
-	.row-symbol {
+	.row-symbol,
+	.move-button {
 		display: grid;
 		width: 32px;
 		height: 44px;
 		place-items: center;
 		border-radius: 8px;
 		color: var(--muted);
+	}
+
+	.grip {
+		width: 24px;
 	}
 
 	.grip[draggable='true'] {
@@ -670,13 +709,30 @@
 		opacity: 0.55;
 	}
 
+	.move-button {
+		color: var(--ink);
+	}
+
+	.move-button[aria-disabled='false'] {
+		cursor: pointer;
+	}
+
+	.move-button[aria-disabled='false']:hover {
+		background: var(--blue-soft);
+	}
+
+	.move-button[aria-disabled='true'] {
+		opacity: 0.28;
+	}
+
 	.tier-title {
+		position: relative;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 4px 8px;
 		min-width: 0;
-		padding-block: 9px;
+		padding-block: 10px 4px;
 		overflow-wrap: anywhere;
 	}
 
@@ -693,31 +749,48 @@
 		margin: 0;
 	}
 
-	.badge {
+	.badge-used {
+		min-height: 24px;
 		border-radius: 6px;
-		background: var(--surface);
+		background: var(--blue-soft);
 		padding: 3px 7px;
-		color: var(--muted);
+		color: var(--blue-hover);
 		font-size: 12px;
 		font-weight: 750;
 		line-height: 1.4;
+		cursor: help;
 	}
 
-	.badge-used {
-		background: var(--blue-soft);
-		color: var(--blue-hover);
-	}
-
-	.locked-note {
+	.archive-row .badge-used {
+		background: var(--line);
 		color: var(--muted);
+	}
+
+	.tier-tooltip {
+		position: absolute;
+		z-index: 2;
+		inset-block-start: 100%;
+		inset-inline-start: 0;
+		width: max-content;
+		max-width: min(230px, calc(100cqw - 84px));
+		border-radius: 8px;
+		background: var(--ink);
+		padding: 8px 10px;
+		color: var(--white);
 		font-size: 12px;
+		line-height: 1.45;
+		pointer-events: none;
+		visibility: hidden;
+	}
+
+	.tier-tooltip.visible {
+		visibility: visible;
 	}
 
 	.tier-details {
 		display: grid;
-		grid-column: 2 / -1;
-		grid-row: 2;
 		gap: 5px;
+		padding-bottom: 3px;
 		overflow-wrap: anywhere;
 	}
 
@@ -745,7 +818,7 @@
 	}
 
 	.tier-price {
-		padding-block: 11px;
+		padding-block: 10px;
 		text-align: right;
 		font-size: 15px;
 		font-weight: 800;
@@ -760,19 +833,22 @@
 		font-weight: 600;
 	}
 
-	.row-actions,
-	.move-actions,
-	.manage-actions {
+	.move-actions {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 2px;
 	}
 
 	.row-actions {
-		grid-column: 4;
-		grid-row: 1;
-		justify-content: flex-end;
-		gap: 8px;
+		display: grid;
+		grid-template-columns: 144px max-content;
+		align-items: start;
+		gap: 10px;
+	}
+
+	.manage-actions {
+		display: grid;
+		grid-template-columns: 5rem 7rem;
+		justify-items: start;
+		gap: 2px;
 	}
 
 	.row-button {
@@ -789,12 +865,20 @@
 		color: var(--error);
 	}
 
+	.row-button.warning {
+		color: #82510e;
+	}
+
 	.row-button:not([aria-disabled='true']):hover {
 		background: var(--blue-soft);
 	}
 
 	.row-button.danger:not([aria-disabled='true']):hover {
 		background: #fff1f3;
+	}
+
+	.row-button.warning:not([aria-disabled='true']):hover {
+		background: #fff4e3;
 	}
 
 	.row-button[aria-disabled='true'] {
@@ -860,14 +944,6 @@
 		border-radius: 0 0 15px 15px;
 	}
 
-	.archive-row .tier-details {
-		grid-column: 1 / -1;
-	}
-
-	.archive-row .badge:not(.badge-used) {
-		background: var(--white);
-	}
-
 	.archive-empty {
 		margin: 0;
 		padding: 12px 18px 16px;
@@ -877,49 +953,69 @@
 		margin-top: 0;
 	}
 
-	@container (max-width: 710px) {
+	@container (max-width: 620px) {
 		.tier-row {
-			grid-template-columns: 32px minmax(0, 1fr);
-			gap: 2px 8px;
-			padding: 12px;
+			grid-template-columns: 44px minmax(0, 1fr);
+			column-gap: 8px;
+			padding: 10px 12px;
 		}
 
-		.row-symbol {
-			height: 34px;
+		.move-actions {
+			grid-row: span 2;
+			flex-direction: column;
+			align-items: center;
 		}
 
-		.tier-row .tier-title {
-			padding-block: 5px 0;
+		.move-button {
+			width: 44px;
 		}
 
-		.tier-row :is(.tier-price, .tier-details, .row-actions) {
-			grid-column: 2;
-			grid-row: auto;
+		.grip {
+			width: 36px;
+			height: 24px;
 		}
 
-		.tier-price {
-			padding-block: 2px;
-			text-align: start;
+		.tier-title {
+			padding-top: 5px;
 		}
 
 		.row-actions {
-			justify-content: flex-start;
-			margin-inline-start: -7px;
-			row-gap: 0;
+			align-items: center;
 		}
 
-		.archive-row {
+		.row-actions .tier-price {
+			padding-block: 4px;
+			text-align: left;
+		}
+	}
+
+	@container (max-width: 440px) {
+		.row-actions {
 			grid-template-columns: minmax(0, 1fr);
-			gap: 2px;
-			padding-block: 12px;
+			justify-items: start;
+			gap: 0;
 		}
 
-		.archive-row .tier-title {
-			padding-block: 0;
+		.manage-actions {
+			margin-inline-start: -7px;
 		}
+	}
 
-		.archive-row .tier-details {
-			grid-row: auto;
+	@container (max-width: 325px) {
+		.heading-group .studio-heading {
+			font-size: clamp(24px, 8.5cqw, 29px);
+		}
+	}
+
+	@media (max-width: 420px) {
+		:global(html:has(.tier-order-toolbar)) {
+			--tier-order-clearance: 100px;
+		}
+	}
+
+	@media (pointer: coarse) {
+		.grip {
+			display: none;
 		}
 	}
 </style>

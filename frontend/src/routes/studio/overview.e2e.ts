@@ -200,7 +200,8 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	await page.getByLabel('Название', { exact: true }).fill('Поддержка');
 	await page.getByLabel('Стоимость в месяц, ₽').fill('150,50');
 	await page.getByRole('button', { name: 'Создать уровень' }).click();
-	await expect(page.getByText('Уровень создан.')).toBeVisible();
+	await expect(page.locator('.toast-viewport').getByText('Уровень создан.')).toBeVisible();
+	await expect(main.getByText('Уровень создан.')).toHaveCount(0);
 	await page
 		.getByRole('navigation', { name: 'Студия', exact: true })
 		.getByRole('link', { name: 'Обзор' })
@@ -343,6 +344,8 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await expect(confirmation).toBeHidden();
 	await expect(picker).toBeFocused();
 	await expect(files.getByRole('list', { name: 'Прикреплённые файлы' })).toHaveCount(0);
+	await expect(page.locator('.toast-viewport').getByText('Файл откреплён.')).toBeVisible();
+	await expect(files.getByText('Файл откреплён.')).toHaveCount(0);
 
 	const dataTransfer = await page.evaluateHandle(({ filename, sizeBytes, contentType }) => {
 		const transfer = new DataTransfer();
@@ -451,7 +454,7 @@ test('studio can abort an upload and retry a rate-limited file as an attachment'
 	expect(attempts).toBe(2);
 });
 
-test('Studio confines tier moves to their section and reloads the order after a conflict', async ({
+test('Studio moves unused tiers across locked tiers and reloads the order after a conflict', async ({
 	page
 }) => {
 	await mockAccount(page);
@@ -461,7 +464,7 @@ test('Studio confines tier moves to their section and reloads the order after a 
 	let tiers: Tier[] = [
 		{ ...tier, id: '1', name: 'Первая', position: 6 },
 		{ ...tier, id: '2', name: 'Вторая', position: 5 },
-		{ ...tier, id: '3', name: 'Используемая', position: 4, used: true },
+		{ ...tier, id: '3', name: 'Используемая', position: 4, priceKopecks: 99999999, used: true },
 		{ ...tier, id: '4', name: 'Четвёртая', position: 3 },
 		{ ...tier, id: '5', name: 'Архивная', position: 2, used: true, archived: true },
 		{ ...tier, id: '6', name: 'Последняя', position: 1 }
@@ -472,13 +475,13 @@ test('Studio confines tier moves to their section and reloads the order after a 
 		expectStudioMutation(route.request());
 		reorderRequests++;
 		if (reorderRequests === 1) {
-			expect(route.request().postDataJSON()).toEqual({ ids: ['2', '1', '3', '4', '6'] });
-			tiers = [{ ...tier, id: '7', name: 'Добавленная', position: 7 }, ...tiers];
+			expect(route.request().postDataJSON()).toEqual({ ids: ['2', '3', '4', '6', '1'] });
+			tiers = tiers.map((current) => (current.id === '1' ? { ...current, used: true } : current));
 			await route.fulfill({ status: 409, json: { error: { code: 'tier_order_locked' } } });
 			return;
 		}
-		expect(route.request().postDataJSON()).toEqual({ ids: ['7', '2', '1', '3', '4', '6'] });
-		const positions = { '1': 5, '2': 6 } as Record<string, number | undefined>;
+		expect(route.request().postDataJSON()).toEqual({ ids: ['1', '3', '2', '4', '6'] });
+		const positions = { '2': 4, '3': 5 } as Record<string, number | undefined>;
 		tiers = tiers.map((current) => ({
 			...current,
 			position: positions[current.id] ?? current.position
@@ -492,46 +495,66 @@ test('Studio confines tier moves to their section and reloads the order after a 
 		active.getByRole('listitem').filter({
 			has: page.getByRole('heading', { name, exact: true })
 		});
-	const saveOrder = page.getByRole('button', { name: 'Сохранить порядок' });
-	await expect(saveOrder).toBeDisabled();
-	await expect(row('Вторая').getByRole('button', { name: 'Ниже' })).toBeDisabled();
-	await expect(row('Четвёртая').getByRole('button', { name: 'Ниже' })).toBeDisabled();
-	await expect(row('Последняя').getByRole('button', { name: 'Выше' })).toBeDisabled();
+	const saveOrder = page.getByRole('button', { name: 'Сохранить', exact: true });
+	const discardOrder = page.getByRole('button', { name: 'Отменить', exact: true });
+	const archive = page.getByRole('list', { name: 'Архивные уровни' });
+	const listTop = () => active.evaluate((list) => list.getBoundingClientRect().top + scrollY);
+	await expect(archive).toBeHidden();
+	await expect(saveOrder).toHaveCount(0);
+	const initialTop = await listTop();
+	const columns = async (name: string) => ({
+		price: (await row(name).getByText('/ мес.', { exact: true }).boundingBox())?.x,
+		edit: (await row(name).getByRole('button', { name: 'Изменить' }).boundingBox())?.x
+	});
+	expect(await columns('Первая')).toEqual(await columns('Используемая'));
+	await expect(row('Используемая').getByRole('button', { name: 'Ниже' })).toHaveCount(0);
+	await expect(row('Используемая').getByText('Используется')).toHaveAccessibleDescription(
+		'Взаимный порядок используемых и архивных уровней закреплён.'
+	);
+	await expect(row('Последняя').getByRole('button', { name: 'Ниже' })).toBeDisabled();
 	await row('Первая').getByRole('button', { name: 'Ниже' }).press('Enter');
 	await expect(active.getByRole('heading').first()).toHaveText('Вторая');
+	await expect(page.getByText('Порядок изменён', { exact: true })).toBeVisible();
 	await expect(saveOrder).toBeEnabled();
+	expect(await listTop()).toBeCloseTo(initialTop);
+	await expect(saveOrder).toBeInViewport();
 	await row('Первая').getByRole('button', { name: 'Выше' }).press('Enter');
-	await expect(saveOrder).toBeDisabled();
-	await row('Первая').locator('[draggable=true]').dragTo(row('Используемая'));
-	await expect(saveOrder).toBeDisabled();
-	await row('Первая').locator('[draggable=true]').dragTo(row('Вторая'));
-	await expect(active.getByRole('heading').first()).toHaveText('Вторая');
+	await expect(saveOrder).toHaveCount(0);
+	await row('Четвёртая').getByRole('button', { name: 'Ниже' }).click();
+	await expect(active.getByRole('heading').last()).toHaveText('Четвёртая');
+	await discardOrder.click();
+	await expect(active.getByRole('heading').last()).toHaveText('Последняя');
+	await expect(saveOrder).toHaveCount(0);
+	await row('Первая').locator('[draggable=true]').dragTo(row('Последняя'));
+	await expect(active.getByRole('heading').last()).toHaveText('Первая');
+	expect(await listTop()).toBeCloseTo(initialTop);
 	expect(reorderRequests).toBe(0);
 	await saveOrder.click();
-	await expect(page.getByText('Порядок изменился, обновляем список')).toBeVisible();
+	const toasts = page.locator('.toast-viewport');
+	await expect(toasts.getByText('Порядок изменился, обновляем список')).toBeVisible();
 	await expect(active.getByRole('heading')).toHaveText([
-		'Добавленная',
 		'Первая',
 		'Вторая',
 		'Используемая',
 		'Четвёртая',
 		'Последняя'
 	]);
-	await expect(saveOrder).toBeDisabled();
-	await row('Вторая').getByRole('button', { name: 'Выше' }).click();
+	await expect(saveOrder).toHaveCount(0);
+	await row('Вторая').getByRole('button', { name: 'Ниже' }).click();
 	await saveOrder.click();
-	await expect(page.getByText('Порядок уровней сохранён.')).toBeVisible();
-	await expect(active.getByRole('heading').nth(1)).toHaveText('Вторая');
-	await expect(saveOrder).toBeDisabled();
+	await expect(toasts.getByText('Порядок уровней сохранён.')).toBeVisible();
+	await expect(active.getByRole('heading').nth(2)).toHaveText('Вторая');
+	await expect(saveOrder).toHaveCount(0);
 	await page.getByText('Архив', { exact: true }).first().click();
-	const archive = page.getByRole('list', { name: 'Архивные уровни' });
 	await expect(archive.getByText('Используется')).toBeVisible();
+	await expect(archive.getByText('Архив', { exact: true })).toHaveCount(0);
 	await expect(archive).toContainText('150,5');
 });
 
 test('Studio explains tier prices and reloads a deletion that becomes an archive', async ({
 	page
 }) => {
+	await page.setViewportSize({ width: 360, height: 800 });
 	await mockAccount(page);
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
@@ -548,24 +571,38 @@ test('Studio explains tier prices and reloads a deletion that becomes an archive
 		tiers = tiers.map((current) =>
 			current.id === '1' ? { ...current, used: true, archived: true } : current
 		);
-		await route.fulfill({ json: { message: 'Уровень убран с публичной страницы.' } });
+		await route.fulfill({
+			json: { message: 'Уровень убран с публичной страницы.', archived: true }
+		});
 	});
 	await page.route('**/api/v1/me/tiers/2/archive', async (route) => {
 		expectStudioMutation(route.request());
 		expect(route.request().method()).toBe('POST');
 		tiers = tiers.map((current) => (current.id === '2' ? { ...current, archived: true } : current));
-		await route.fulfill({ json: { message: 'Уровень убран с публичной страницы.' } });
+		await route.fulfill({
+			json: { message: 'Уровень убран с публичной страницы.', archived: true }
+		});
 	});
 
 	await page.goto('/studio/tiers');
 	const active = page.getByRole('list', { name: 'Активные уровни' });
 	const sketches = active.getByRole('listitem').filter({ hasText: 'Эскизы' });
 	const workshop = active.getByRole('listitem').filter({ hasText: 'Мастерская' });
+	const moveDown = sketches.getByRole('button', { name: 'Ниже' });
 	const modal = page.getByRole('dialog');
 	const paymentWarning = 'Этот уровень нельзя оформить как подписку, минимальный платёж 1 ₽';
-	await expect(sketches).toContainText('Дороже по порядку, но дешевле по цене');
+	await expect(sketches).toContainText('Выше в иерархии, но дешевле уровня ниже');
 	await expect(sketches).toContainText(paymentWarning);
 	await expect(workshop).not.toContainText(paymentWarning);
+	const hitArea = await moveDown.boundingBox();
+	expect(hitArea?.width).toBeGreaterThanOrEqual(32);
+	expect(hitArea?.height).toBeGreaterThanOrEqual(32);
+	const initialTop = (await active.boundingBox())?.y;
+	await moveDown.click();
+	await expect(active.getByRole('heading').first()).toHaveText('Мастерская');
+	expect((await active.boundingBox())?.y).toBe(initialTop);
+	await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+	await expect(active.getByRole('heading').first()).toHaveText('Эскизы');
 	await workshop.getByRole('button', { name: 'Изменить' }).click();
 	await expect(modal.getByLabel('Стоимость в месяц, ₽')).toHaveValue('1');
 	await expect(modal).toContainText(
@@ -578,9 +615,16 @@ test('Studio explains tier prices and reloads a deletion that becomes an archive
 	await expect(modal).toContainText('«Эскизы»');
 	await modal.getByRole('button', { name: 'Удалить безвозвратно' }).click();
 	await expect(sketches).toHaveCount(0);
-	await expect(page.getByText('Уровень перемещён в архив.')).toBeVisible();
+	await expect(
+		page.locator('.toast-viewport').getByText('Уровень перемещён в архив.')
+	).toBeVisible();
 	await workshop.getByRole('button', { name: 'Архивировать' }).click();
-	await expect(modal).toContainText('Доступ у действующих подписчиков сохранится.');
+	await expect(modal).toContainText(
+		'Доступ у действующих подписчиков сохранится до конца оплаченного периода.'
+	);
+	await modal.getByRole('button', { name: 'Отмена' }).click();
+	await expect(workshop).toBeVisible();
+	await workshop.getByRole('button', { name: 'Архивировать' }).click();
 	await modal.getByRole('button', { name: 'Архивировать' }).click();
 	await expect(workshop).toHaveCount(0);
 	await page.getByText('Архив', { exact: true }).first().click();

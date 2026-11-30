@@ -1,3 +1,4 @@
+import ToastProvider from '#lib/toast/ToastProvider.svelte';
 import '../../routes/layout.css';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 async function mount() {
-	const screen = await render(NotificationBell, { owner });
+	const screen = await render(NotificationBell, { owner }, { wrapper: ToastProvider });
 	const bell = screen.getByRole('button', { name: /^Уведомления/ }).element() as HTMLButtonElement;
 	const panel = document.getElementById(bell.getAttribute('aria-controls')!)!;
 	return {

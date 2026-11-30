@@ -1,3 +1,4 @@
+import ToastProvider from '#lib/toast/ToastProvider.svelte';
 import '../layout.css';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -46,7 +47,7 @@ function setup(initial: User = user, sessions: AccountSession[] = [current]) {
 	session.setUser(initial);
 	vi.mocked(api.me).mockResolvedValue({ user: initial });
 	vi.mocked(api.listSessions).mockResolvedValue({ sessions });
-	render(Settings);
+	render(Settings, {}, { wrapper: ToastProvider });
 }
 
 beforeEach(async () => {

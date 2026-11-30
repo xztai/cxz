@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -186,35 +187,76 @@ func (s *Server) reorderTiers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	active := make([]store.SubscriptionTier, 0, len(rows))
 	byID := make(map[string]store.SubscriptionTier)
+	var usedIDs []int64
 	for _, row := range rows {
 		if !row.ArchivedAt.Valid {
-			active = append(active, row)
 			byID[strconv.FormatInt(row.ID, 10)] = row
+			if row.UsedAt.Valid {
+				usedIDs = append(usedIDs, row.ID)
+			}
 		}
 	}
-	if len(active) != len(in.IDs) {
+	if len(byID) != len(in.IDs) {
 		return invalid()
 	}
-	seen := make(map[string]bool)
-	for i, key := range in.IDs {
+	requested := make([]store.SubscriptionTier, 0, len(in.IDs))
+	var requestedUsedIDs []int64
+	for _, key := range in.IDs {
 		row, ok := byID[key]
-		if !ok || seen[key] {
+		if !ok {
 			return invalid()
 		}
-		seen[key] = true
-		if row.UsedAt.Valid && row.Position != active[i].Position {
-			return problem(409, "tier_order_locked", "Позицию используемого уровня менять нельзя.")
+		delete(byID, key)
+		requested = append(requested, row)
+		if row.UsedAt.Valid {
+			requestedUsedIDs = append(requestedUsedIDs, row.ID)
 		}
-		if row.Position != active[i].Position {
-			if _, err := q.SetTierPosition(r.Context(), store.SetTierPositionParams{ID: row.ID, AuthorID: id, Position: active[i].Position}); err != nil {
-				return err
+	}
+	if !slices.Equal(usedIDs, requestedUsedIDs) {
+		return problem(409, "tier_order_locked", "Взаимный порядок используемых уровней менять нельзя.")
+	}
+
+	// Keep archived tiers in their original interval between used tiers.
+	// Reuse existing slots for unused tiers when possible, and insert any
+	// remaining unused tiers before the next used tier or at the end.
+	ordered := make([]store.SubscriptionTier, 0, len(rows))
+	for _, row := range rows {
+		switch {
+		case row.ArchivedAt.Valid:
+			ordered = append(ordered, row)
+		case row.UsedAt.Valid:
+			for !requested[0].UsedAt.Valid {
+				ordered = append(ordered, requested[0])
+				requested = requested[1:]
 			}
+			ordered = append(ordered, requested[0])
+			requested = requested[1:]
+		case len(requested) > 0 && !requested[0].UsedAt.Valid:
+			ordered = append(ordered, requested[0])
+			requested = requested[1:]
+		}
+	}
+	ordered = append(ordered, requested...)
+
+	update := store.SetTierPositionsParams{AuthorID: id}
+	tiers := make([]Tier, 0, len(ordered))
+	for i, row := range ordered {
+		position := rows[i].Position
+		if row.Position != position {
+			update.TierIds = append(update.TierIds, row.ID)
+			update.Positions = append(update.Positions, position)
+			row.Position = position
+		}
+		tiers = append(tiers, tierDTO(row))
+	}
+	if len(update.TierIds) > 0 {
+		if err := q.SetTierPositions(r.Context(), update); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		return err
 	}
-	return s.ownTiers(w, r)
+	return respond(w, 200, map[string]any{"tiers": tiers})
 }

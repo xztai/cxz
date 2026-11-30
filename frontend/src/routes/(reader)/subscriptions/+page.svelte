@@ -10,15 +10,17 @@
 	import { PagedList } from '#lib/reader/paged-list.svelte.js';
 	import { handleUnauthorized, maxOffset } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { subscriptionAuthors } from './authors.js';
 	import SubscriptionDialog from './SubscriptionDialog.svelte';
 
 	const session = getSession();
+	const toasts = getToasts();
 	const ownerId = untrack(() => session.user?.id);
 	const authors = subscriptionAuthors();
 	type Action = { subscription: Subscription; mode: 'tier' | 'cancel'; trigger: HTMLButtonElement };
 	let action = $state.raw<Action>();
-	let message = $state('');
+	let announcement = $state('');
 	let main: HTMLElement | undefined;
 
 	const list = new PagedList<Subscription, number>(
@@ -61,7 +63,7 @@
 		if (first && previousCount > 0) {
 			await tick();
 			findCard(first.id)?.focus();
-			message = 'Загружены новые подписки.';
+			announcement = 'Загружены новые подписки.';
 		}
 	}
 
@@ -70,7 +72,6 @@
 		mode: Action['mode'],
 		trigger: HTMLButtonElement
 	) {
-		message = '';
 		action = { subscription, mode, trigger };
 	}
 
@@ -91,7 +92,7 @@
 		session.readerFeed.clear();
 		await list.reload();
 		await closeAction();
-		message = text;
+		if (session.user?.id === ownerId) toasts.show('success', text);
 	}
 </script>
 
@@ -105,9 +106,7 @@
 >
 	<ReaderNav current="subscriptions" />
 	{#if session.readerPaymentsEnabled === false}<PaymentsUnavailable />{/if}
-	<div role="status" aria-atomic="true">
-		{#if message}<p class="result">{message}</p>{/if}
-	</div>
+	<p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 
 	<div aria-busy={list.busy}>
 		{#if list.busy && !list.items.length}
@@ -180,12 +179,6 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-	}
-	.result {
-		margin: 0 0 12px;
-		color: var(--blue-hover);
-		font-size: 14px;
-		font-weight: 700;
 	}
 	.reader-empty {
 		display: grid;

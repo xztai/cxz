@@ -11,18 +11,19 @@
 		type RequestIssue
 	} from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { categories } from './presentation.js';
 
 	let { owner }: { owner: string } = $props();
 	const session = getSession();
 	const notify = getNotice();
+	const toasts = getToasts();
 	const controller = new AbortController();
 	let categoriesList = $state.raw<NotificationPreference[]>([]);
 	let loading = $state(true);
 	let saving = $state(false);
 	let waiting = $state(false);
 	let issue = $state.raw<RequestIssue>();
-	let announcement = $state('');
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 	async function load() {
@@ -46,7 +47,6 @@
 		const { category, enabled } = preference;
 		const previous = categoriesList;
 		saving = true;
-		announcement = '';
 		categoriesList = previous.map((item) =>
 			item.category === category ? { ...item, enabled: !enabled } : item
 		);
@@ -57,7 +57,7 @@
 			);
 			if (controller.signal.aborted || session.user?.id !== owner) return;
 			categoriesList = result.categories;
-			announcement = 'Настройки уведомлений сохранены';
+			toasts.show('success', 'Настройки уведомлений сохранены');
 		} catch (error) {
 			if (controller.signal.aborted || handleUnauthorized(error, session, owner)) return;
 			categoriesList = previous;
@@ -130,7 +130,6 @@
 			Обязательное уведомление: безопасность, модерация и платежи нельзя отключить.
 		</p>
 	{/if}
-	<p class="sr-only" aria-live="polite">{announcement}</p>
 </section>
 
 <style>

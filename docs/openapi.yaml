@@ -1469,7 +1469,7 @@ paths:
       operationId: deleteTier
       tags: [Tiers]
       summary: Remove a subscription tier
-      description: Unused tiers are deleted; used tiers are archived and retain their position and access hierarchy.
+      description: Unused tiers are deleted. Used tiers are archived and retain their place in the access hierarchy.
       security:
         - session: []
           csrfCookie: []
@@ -1536,7 +1536,9 @@ paths:
       tags: [Tiers]
       summary: Reorder active subscription tiers
       description: |
-        Send every active tier ID exactly once, highest first. The server assigns the existing active positions in descending order. Used tiers keep their positions, and archived positions are reserved.
+        Send every active tier ID exactly once, highest first. Unused active tiers may be moved anywhere in the
+        active list. The server recalculates numeric positions while preserving the relative order of all used
+        and archived tiers so that existing grants and post access are preserved. Omit archived tiers from the request.
       security:
         - session: []
           csrfCookie: []
@@ -1570,8 +1572,8 @@ paths:
         '403':
           $ref: '#/components/responses/CreatorForbidden'
         '409':
-          description: tier_order_locked if a used tier would change position, or profile_required if the creator profile
-            is missing.
+          description: tier_order_locked if the requested order changes the relative order of used tiers, or
+            profile_required if the creator profile is missing.
           content:
             application/json:
               schema:
@@ -4879,9 +4881,10 @@ components:
           $ref: '#/components/schemas/TierPrice'
         position:
           type: integer
+          description: Larger values rank higher. Numeric positions may change after reordering.
         used:
           type: boolean
-          description: Whether the tier’s position is locked by use. Shared with the author studio response.
+          description: Whether use locks the tier’s relative order with other used and archived tiers.
         archived:
           type: boolean
           description: Always false in the public author response.

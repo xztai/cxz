@@ -127,8 +127,8 @@
 			</p>
 		{:else if action.type === 'archive'}
 			<p id="tier-retire-detail">
-				Уровень <strong>«{action.tier.name}»</strong> исчезнет с публичной страницы. Доступ у действующих
-				подписчиков сохранится.
+				Уровень <strong>«{action.tier.name}»</strong> исчезнет с публичной страницы. Восстановить его
+				из архива нельзя. Доступ у действующих подписчиков сохранится до конца оплаченного периода.
 			</p>
 		{:else}
 			<div class="field">
@@ -199,7 +199,7 @@
 					{pending ? 'Удаляем…' : 'Удалить безвозвратно'}
 				</button>
 			{:else if action.type === 'archive'}
-				<button type="submit" class="button button-primary" aria-disabled={pending}>
+				<button type="submit" class="button button-outline archive-button" aria-disabled={pending}>
 					{pending ? 'Архивируем…' : 'Архивировать'}
 				</button>
 			{:else}
@@ -212,6 +212,15 @@
 </dialog>
 
 <style>
+	.archive-button {
+		border-color: #dfc5a1;
+		color: #82510e;
+	}
+
+	.archive-button:hover {
+		background: #fff4e3;
+	}
+
 	dialog {
 		inset: 0;
 		width: min(480px, calc(100% - 32px));

@@ -564,7 +564,7 @@ export interface paths {
 		post?: never;
 		/**
 		 * Remove a subscription tier
-		 * @description Unused tiers are deleted; used tiers are archived and retain their position and access hierarchy.
+		 * @description Unused tiers are deleted. Used tiers are archived and retain their place in the access hierarchy.
 		 */
 		delete: operations['deleteTier'];
 		options?: never;
@@ -599,7 +599,9 @@ export interface paths {
 		get?: never;
 		/**
 		 * Reorder active subscription tiers
-		 * @description Send every active tier ID exactly once, highest first. The server assigns the existing active positions in descending order. Used tiers keep their positions, and archived positions are reserved.
+		 * @description Send every active tier ID exactly once, highest first. Unused active tiers may be moved anywhere in the
+		 *     active list. The server recalculates numeric positions while preserving the relative order of all used
+		 *     and archived tiers so that existing grants and post access are preserved. Omit archived tiers from the request.
 		 */
 		put: operations['reorderTiers'];
 		post?: never;
@@ -2052,8 +2054,9 @@ export interface components {
 			name: string;
 			description: string;
 			priceKopecks: components['schemas']['TierPrice'];
+			/** @description Larger values rank higher. Numeric positions may change after reordering. */
 			position: number;
-			/** @description Whether the tier’s position is locked by use. Shared with the author studio response. */
+			/** @description Whether use locks the tier’s relative order with other used and archived tiers. */
 			used: boolean;
 			/** @description Always false in the public author response. */
 			archived: boolean;
@@ -4521,7 +4524,7 @@ export interface operations {
 			200: components['responses']['Tiers'];
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
-			/** @description tier_order_locked if a used tier would change position, or profile_required if the creator profile is missing. */
+			/** @description tier_order_locked if the requested order changes the relative order of used tiers, or profile_required if the creator profile is missing. */
 			409: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];

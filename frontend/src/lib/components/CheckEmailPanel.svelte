@@ -4,11 +4,13 @@
 	import { authHref, authNext } from '#lib/auth/navigation.js';
 	import { api, ApiError, errorMessage } from '#lib/api/client.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { currentPasswordError, emailError } from '#lib/validation.js';
 	import Icon from './Icon.svelte';
 	import PasswordField from './PasswordField.svelte';
 
 	const session = getSession();
+	const toasts = getToasts();
 	let hydrated = $state(false);
 	let now = $state(0);
 	let busy = $state(false);
@@ -17,7 +19,6 @@
 	let password = $state('');
 	let errors = $state({ email: '', password: '' });
 	let message = $state('');
-	let notice = $state('');
 	let pending = $derived(session.verification);
 	const next = $derived(authNext(page.url) ?? pending?.next);
 	let remaining = $derived(Math.max(0, Math.ceil(((pending?.resendAt ?? 0) - now) / 1000)));
@@ -36,7 +37,6 @@
 		password = '';
 		errors = { email: '', password: '' };
 		message = '';
-		notice = '';
 		editing = true;
 	}
 
@@ -50,12 +50,11 @@
 		if (busy || !pending || Date.now() < pending.resendAt) return;
 		busy = true;
 		message = '';
-		notice = '';
 		try {
 			await api.resend({ email: pending.email, next });
 			session.setVerification(pending.email, true, 60, next);
 			now = Date.now();
-			notice = 'Запрос на повторную отправку принят. Проверьте также папку «Спам».';
+			toasts.show('info', 'Запрос на повторную отправку принят. Проверьте также папку «Спам».');
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.status === 429) {
@@ -95,7 +94,10 @@
 			session.setVerification(newEmail, true, 60, next);
 			now = Date.now();
 			editing = false;
-			notice = 'Запрос принят. Если письмо не придёт, попробуйте войти с прежним адресом.';
+			toasts.show(
+				'info',
+				'Запрос принят. Если письмо не придёт, попробуйте войти с прежним адресом.'
+			);
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.code === 'email_exists') errors.email = message;
@@ -183,7 +185,6 @@
 			{#if remaining > 0}
 				<p class="timer" id="resend-timer">Повторная отправка через {remaining} сек.</p>
 			{/if}
-			<p class="feedback" role="status">{notice}</p>
 			<p class="feedback error-feedback" role="alert">{message}</p>
 			<div class="links">
 				<button class="text-button" type="button" disabled={busy} onclick={startEditing}>

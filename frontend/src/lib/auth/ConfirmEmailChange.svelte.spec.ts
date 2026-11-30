@@ -1,3 +1,4 @@
+import ToastProvider from '#lib/toast/ToastProvider.svelte';
 import '../../routes/layout.css';
 import { api, ApiError, type User } from '#lib/api/client.js';
 import { Session } from '#lib/session.svelte.js';
@@ -51,13 +52,16 @@ it.each([false, true])(
 			session.readerPaymentsEnabled = true;
 		}
 		const confirm = vi.spyOn(api, 'confirmEmailChange').mockResolvedValue({ message: 'ok' });
-		render(ConfirmEmailChange);
+		render(ConfirmEmailChange, {}, { wrapper: ToastProvider });
 		const submit = page.getByRole('button', { name: 'Подтвердить' });
 		await expect.element(submit).toBeEnabled();
 		expect(confirm).not.toHaveBeenCalled();
 		expect(location.hash).toBe('');
 		await submit.click();
 		await expect.element(page.getByText('Email изменён. Войдите с новым адресом')).toBeVisible();
+		await expect
+			.element(page.getByRole('main').getByText('Email изменён. Войдите с новым адресом'))
+			.not.toBeInTheDocument();
 		await expect
 			.element(page.getByRole('link', { name: 'Войти' }))
 			.toHaveAttribute('href', '/login');
@@ -71,7 +75,7 @@ it.each([false, true])(
 
 it('points to settings after an expired or consumed token', async () => {
 	vi.spyOn(api, 'confirmEmailChange').mockRejectedValue(new ApiError('invalid_token', 400));
-	render(ConfirmEmailChange);
+	render(ConfirmEmailChange, {}, { wrapper: ToastProvider });
 	await page.getByRole('button', { name: 'Подтвердить' }).click();
 	await expect.element(page.getByText('Ссылка устарела или уже использована')).toBeVisible();
 	await expect
@@ -83,7 +87,7 @@ it('points to settings after an expired or consumed token', async () => {
 it('shows the address conflict and leaves an active session intact', async () => {
 	session.setUser(user);
 	vi.spyOn(api, 'confirmEmailChange').mockRejectedValue(new ApiError('email_taken', 409));
-	render(ConfirmEmailChange);
+	render(ConfirmEmailChange, {}, { wrapper: ToastProvider });
 	await page.getByRole('button', { name: 'Подтвердить' }).click();
 	await expect.element(page.getByText('Этот адрес уже используется')).toBeVisible();
 	expect(session.user).toEqual(user);

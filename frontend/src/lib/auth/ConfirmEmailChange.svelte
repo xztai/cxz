@@ -6,10 +6,12 @@
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { onMount } from 'svelte';
 	import { readActionToken } from './action-token.js';
 
 	const session = getSession();
+	const toasts = getToasts();
 	const invalidLink = 'Ссылка устарела или уже использована';
 	let token = $state('');
 	let busy = $state(false);
@@ -48,6 +50,7 @@
 		session.clearAccount();
 		await Promise.allSettled([session.refresh(), refreshAll()]);
 		success = true;
+		toasts.show('success', 'Email изменён. Войдите с новым адресом');
 		busy = false;
 	}
 </script>
@@ -64,7 +67,7 @@
 		<h1>Подтвердить новый адрес</h1>
 		<div aria-live="polite" aria-busy={busy}>
 			{#if success}
-				<p class="intro">Email изменён. Войдите с новым адресом</p>
+				<p class="intro">Используйте новый адрес для входа в аккаунт.</p>
 				<a class="button button-primary" href={resolve('/login')}>Войти</a>
 			{:else if message}
 				<p class="feedback error-feedback">{message}</p>

@@ -1,3 +1,4 @@
+import ToastProvider from '#lib/toast/ToastProvider.svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -72,7 +73,7 @@ it('starts with three skeletons, then links from the empty list to discovery', a
 	setup();
 	const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.subscriptions>>>();
 	vi.spyOn(api, 'subscriptions').mockReturnValue(pending.promise);
-	const { container } = render(Subscriptions);
+	const { container } = render(Subscriptions, {}, { wrapper: ToastProvider });
 	expect(container.querySelectorAll('.skeleton')).toHaveLength(3);
 	pending.resolve({ subscriptions: [], hasMore: false, paymentsEnabled: true });
 	await expect
@@ -92,7 +93,7 @@ it('shows the payments-unavailable banner and disables both billing actions', as
 		paymentsEnabled: false
 	});
 	vi.spyOn(api, 'author').mockResolvedValue({ profile, tiers: [current] });
-	render(Subscriptions);
+	render(Subscriptions, {}, { wrapper: ToastProvider });
 	await expect
 		.element(page.getByRole('status').filter({ hasText: 'Оплата временно недоступна' }))
 		.toBeVisible();

@@ -132,8 +132,11 @@ SELECT $1,$2,$3,$4,COALESCE(MAX(position),0)+1 FROM subscription_tiers WHERE aut
 UPDATE subscription_tiers SET name=$3,description=$4,price_kopecks=$5
 WHERE id=$1 AND author_id=$2 AND archived_at IS NULL RETURNING *;
 
--- name: SetTierPosition :execrows
-UPDATE subscription_tiers SET position=$3 WHERE id=$1 AND author_id=$2 AND archived_at IS NULL;
+-- name: SetTierPositions :exec
+UPDATE subscription_tiers t SET position=ordering.position
+FROM (SELECT unnest(sqlc.arg(tier_ids)::bigint[]) AS id,
+             unnest(sqlc.arg(positions)::integer[]) AS position) AS ordering
+WHERE t.id=ordering.id AND t.author_id=sqlc.arg(author_id);
 
 -- name: ArchiveTier :execrows
 UPDATE subscription_tiers SET archived_at=COALESCE(archived_at,now()) WHERE id=$1 AND author_id=$2;

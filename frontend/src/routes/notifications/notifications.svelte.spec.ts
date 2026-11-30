@@ -1,3 +1,4 @@
+import ToastProvider from '#lib/toast/ToastProvider.svelte';
 import '../layout.css';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -54,7 +55,7 @@ it('uses URL filters, preserves them with tabs, and sends the category and newes
 	const readAll = vi
 		.spyOn(api, 'readAllNotifications')
 		.mockResolvedValue({ unreadCount: 7, marked: 1 });
-	render(Notifications);
+	render(Notifications, {}, { wrapper: ToastProvider });
 
 	await expect.element(page.getByText('Пароль был изменён')).toBeVisible();
 	await expect
@@ -89,7 +90,7 @@ it('deduplicates cursor pages, focuses the first new row and removes missing row
 	const remove = vi
 		.spyOn(api, 'deleteNotification')
 		.mockRejectedValue(new ApiError('not_found', 404));
-	render(Notifications);
+	render(Notifications, {}, { wrapper: ToastProvider });
 	await page.getByRole('button', { name: 'Показать ещё' }).click();
 	await expect.element(page.getByText('Загружено ещё 1')).toBeInTheDocument();
 	expect(list).toHaveBeenLastCalledWith(
@@ -111,7 +112,7 @@ it('offers a refresh when the count grows without changing the visible list', as
 		.mockResolvedValueOnce({ notifications: [first], nextCursor: null })
 		.mockResolvedValueOnce({ notifications: [second, first], nextCursor: null });
 	session.notifications.setVisible(true);
-	render(Notifications);
+	render(Notifications, {}, { wrapper: ToastProvider });
 	await expect.element(page.getByText('Пароль был изменён')).toBeVisible();
 	await expect.poll(() => session.notifications.unreadCount).toBe(1);
 	summary.mockResolvedValue({ unreadCount: 2 });
@@ -131,7 +132,7 @@ it.each([
 ])('renders the empty state for %s', async (query, message) => {
 	route.url.search = query;
 	vi.spyOn(api, 'notifications').mockResolvedValue({ notifications: [], nextCursor: null });
-	render(Notifications);
+	render(Notifications, {}, { wrapper: ToastProvider });
 	await expect.element(page.getByText(message)).toBeVisible();
 	await expect
 		.element(page.getByRole('link', { name: 'Настроить уведомления' }))
@@ -145,7 +146,7 @@ it('uses the count from deletion and keeps the stretched link from opening', asy
 	});
 	const remove = vi.spyOn(api, 'deleteNotification').mockResolvedValue({ unreadCount: 8 });
 	const read = vi.spyOn(api, 'readNotification');
-	render(Notifications);
+	render(Notifications, {}, { wrapper: ToastProvider });
 
 	await page.getByRole('button', { name: 'Удалить', exact: true }).click();
 	await expect.element(page.getByText('Уведомление удалено')).toBeInTheDocument();
@@ -159,7 +160,7 @@ it('keeps Retry-After on the list error and retries when it expires', async () =
 	vi.spyOn(api, 'notifications')
 		.mockRejectedValueOnce(new ApiError('rate_limit', 429, 1))
 		.mockResolvedValueOnce({ notifications: [notification()], nextCursor: null });
-	render(Notifications);
+	render(Notifications, {}, { wrapper: ToastProvider });
 
 	const retry = page.getByRole('button', { name: 'Повторить' });
 	await expect.element(retry).toBeDisabled();
