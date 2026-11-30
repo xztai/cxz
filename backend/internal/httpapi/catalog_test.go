@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -101,8 +102,8 @@ VALUES ($1, $2, $3, $4::text::timestamptz)`, id, displayName, description, creat
 	profiles[25].Avatar = addImage(25, "avatar", "image/jpeg", strings.Repeat("c", 64), 3003, 96, 64)
 	profiles[1].Cover = addImage(1, "cover", "image/png", strings.Repeat("d", 64), 4004, 800, 400)
 
-	order := []int{0}
-	for i := eligible - 1; i > 0; i-- {
+	order := []int{0, 25, 1}
+	for i := eligible - 2; i > 1; i-- {
 		order = append(order, i)
 	}
 	for _, tc := range []struct {
@@ -110,10 +111,12 @@ VALUES ($1, $2, $3, $4::text::timestamptz)`, id, displayName, description, creat
 		query   string
 		order   []int
 		hasMore bool
+		total   int
 	}{
-		{name: "full page", order: order[:24], hasMore: true},
-		{name: "next page", query: "?offset=24", order: order[24:]},
-		{name: "literal case-insensitive search", query: "?q=" + url.QueryEscape("mixed CASE 100%_ mATCH"), order: []int{0}},
+		{name: "full page", order: order[:24], hasMore: true, total: eligible},
+		{name: "next page", query: "?offset=24", order: order[24:], total: eligible},
+		{name: "offset past end", query: "?offset=50", total: eligible},
+		{name: "literal case-insensitive search", query: "?q=" + url.QueryEscape("mixed CASE 100%_ mATCH"), order: []int{0}, total: 1},
 		{name: "empty wildcard search", query: "?q=" + url.QueryEscape("%_missing")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,12 +137,16 @@ VALUES ($1, $2, $3, $4::text::timestamptz)`, id, displayName, description, creat
 			var page struct {
 				Authors []Profile `json:"authors"`
 				HasMore *bool     `json:"hasMore"`
+				Total   int       `json:"total"`
 			}
 			if err := json.Unmarshal(body, &page); err != nil {
 				t.Fatal(err)
 			}
 			if page.Authors == nil || len(page.Authors) != len(tc.order) || page.HasMore == nil || *page.HasMore != tc.hasMore {
 				t.Fatalf("unexpected pagination, authors = %d, hasMore = %v", len(page.Authors), page.HasMore)
+			}
+			if page.Total != tc.total {
+				t.Errorf("total = %d, want %d", page.Total, tc.total)
 			}
 			if bytes.Contains(body, []byte("@catalog.example")) || bytes.Contains(body, []byte("catalog-private/")) {
 				t.Error("catalog exposes private fixture values")
@@ -174,5 +181,91 @@ VALUES ($1, $2, $3, $4::text::timestamptz)`, id, displayName, description, creat
 				}
 			}
 		})
+	}
+}
+
+func TestIntegrationCatalogFiltersAndPreviewPrivacy(t *testing.T) {
+	h := setup(t)
+	newTestSession(t, h, "reader")
+	seedFeedAuthors(t, h, "writer", "ceramic", "lens")
+	accountExec(t, h, `
+UPDATE creator_profiles p SET category=CASE u.nickname WHEN 'lens' THEN 'photo' ELSE 'crafts' END
+FROM users u WHERE u.id=p.user_id`)
+	accountExec(t, h, `
+UPDATE subscriptions s SET starts_at=now()-interval '2 days',expires_at=now()-interval '1 day'
+FROM users u WHERE u.id=s.author_id AND u.nickname<>'writer'`)
+	accountExec(t, h, `
+UPDATE subscription_tiers t SET archived_at=now()
+FROM users u WHERE t.author_id=u.id AND u.nickname IN ('lens','writer')`)
+	accountExec(t, h, `
+INSERT INTO subscription_tiers (author_id,name,price_kopecks,position)
+SELECT id,'Работы',35000,2 FROM users WHERE nickname='writer'`)
+	accountExec(t, h, `
+WITH fixtures(title,nickname,published,hidden,paid,state) AS (VALUES
+ ('work-1','writer',now()-interval '6 days',NULL::timestamptz,false,'ready'),
+ ('work-2','writer',now()-interval '5 days',NULL,false,'ready'),
+ ('work-3','writer',now()-interval '4 days',NULL,false,'ready'),
+ ('work-4','writer',now()-interval '3 days',NULL,false,'ready'),
+ ('hidden','writer',now(),now(),false,'ready'),
+ ('draft','writer',NULL,NULL,false,'ready'),
+ ('paywalled','writer',now()-interval '1 hour',NULL,true,'ready'),
+ ('processing','writer',now()-interval '2 days',NULL,false,'uploading'),
+ ('recent','lens',now(),NULL,false,'ready')
+), inserted AS (
+ INSERT INTO posts(author_id,title,published_at,hidden_at,hidden_by,hidden_reason,minimum_tier_id)
+ SELECT u.id,f.title,f.published,f.hidden,
+  CASE WHEN f.hidden IS NOT NULL THEN u.id END, CASE WHEN f.hidden IS NOT NULL THEN 'Moderation fixture' END,
+  CASE WHEN f.paid THEN t.id END
+ FROM fixtures f JOIN users u ON f.nickname=u.nickname
+ LEFT JOIN subscription_tiers t ON t.author_id=u.id AND t.position=1
+ RETURNING id,author_id,title
+)
+INSERT INTO post_media(author_id,post_id,kind,filename,content_type,size_bytes,object_key,thumbnail_key,state)
+SELECT p.author_id,p.id,'image',p.title,'image/png',50,p.title||'/image',p.title||'/thumb',f.state
+FROM inserted p JOIN fixtures f ON f.title=p.title`)
+	var mediaIDs []int64
+	if err := h.pool.QueryRow(t.Context(), `
+SELECT array_agg(id ORDER BY filename DESC) FROM post_media WHERE filename IN ('work-2','work-3','work-4')
+`).Scan(&mediaIDs); err != nil {
+		t.Fatal(err)
+	}
+	var wantPreviews []string
+	for _, id := range mediaIDs {
+		wantPreviews = append(wantPreviews, postThumbnailURL(strconv.FormatInt(id, 10)))
+	}
+
+	type result struct {
+		Authors []catalogAuthor `json:"authors"`
+		Total   int             `json:"total"`
+		HasMore bool            `json:"hasMore"`
+	}
+	popular := modJSON[result](t, h.expect("GET", "/authors?sort=popular&limit=1", "", 200))
+	if popular.Total != 3 || !popular.HasMore || len(popular.Authors) != 1 {
+		t.Fatal("unexpected popular author page")
+	}
+	writer := popular.Authors[0]
+	if writer.Nickname != "writer" || !writer.Subscribed || writer.Category != "crafts" ||
+		writer.MinPriceKopecks == nil || *writer.MinPriceKopecks != 35000 || writer.LastPostAt == nil ||
+		!slices.Equal(writer.PreviewThumbnailURLs, wantPreviews) {
+		t.Fatalf("unexpected writer catalog fields: %+v", writer)
+	}
+	recent := modJSON[result](t, h.expect("GET", "/authors?sort=recent&limit=1", "", 200))
+	if len(recent.Authors) != 1 || recent.Authors[0].Nickname != "lens" || recent.Authors[0].MinPriceKopecks != nil {
+		t.Fatal("recent author or missing tier was not returned")
+	}
+	filtered := modJSON[result](t, h.expect("GET", "/authors?category=crafts&maxPriceKopecks=35000&hideSubscribed=true", "", 200))
+	if filtered.Total != 1 || len(filtered.Authors) != 1 || filtered.Authors[0].Nickname != "ceramic" || filtered.Authors[0].Subscribed {
+		t.Fatal("combined filters should preserve the author with the expired subscription")
+	}
+	accountExec(t, h, `
+INSERT INTO profile_images(user_id,kind,object_key,content_type,size_bytes,width,height,sha256)
+SELECT id,'cover','catalog-private/cover','image/png',50,400,100,repeat('a',64)
+FROM users WHERE nickname='writer'`)
+	covered := modJSON[result](t, h.expect("GET", "/authors?q=%40writer", "", 200))
+	if len(covered.Authors) != 1 || covered.Authors[0].Cover == nil || len(covered.Authors[0].PreviewThumbnailURLs) != 0 {
+		t.Fatal("the author cover should take precedence over thumbnails")
+	}
+	for _, query := range []string{"category=other", "category=", "limit=25", "limit=", "sort=invalid", "maxPriceKopecks=-1", "hideSubscribed=1", "hideSubscribed="} {
+		modCode(t, h.expect("GET", "/authors?"+query, "", 422), "validation")
 	}
 }

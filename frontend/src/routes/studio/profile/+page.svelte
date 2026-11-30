@@ -7,11 +7,13 @@
 		api,
 		ApiError,
 		errorMessage,
+		type AuthorCategory,
 		type Profile,
 		type ProfileImageKind,
 		type ProfileInput,
 		type Tier
 	} from '#lib/api/client.js';
+	import { authorCategoryOptions } from '#lib/authors/categories.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
@@ -48,6 +50,7 @@
 	);
 	let displayName = $state(untrack(() => profile?.displayName ?? ''));
 	let description = $state(untrack(() => profile?.description ?? ''));
+	let category = $state<AuthorCategory | ''>(untrack(() => profile?.category ?? ''));
 	let nicknameDraft = $state<string>();
 	const nickname = $derived(nicknameDraft ?? profile?.nickname ?? session.user?.nickname ?? '');
 	const profilePath = $derived(
@@ -63,6 +66,7 @@
 		displayName: displayName.trim() || 'Имя автора',
 		nickname: nickname.trim().toLowerCase(),
 		description: description.trim(),
+		category: category || undefined,
 		cover: profile?.cover ?? null,
 		avatar: profile?.avatar ?? null
 	});
@@ -155,7 +159,8 @@
 		const input = {
 			nickname: nickname.trim(),
 			displayName: displayName.trim(),
-			description: description.trim()
+			description: description.trim(),
+			category: category || null
 		};
 		const errors: typeof fieldErrors = {};
 		if (!validNickname(input.nickname))
@@ -179,6 +184,7 @@
 			nicknameDraft = profile.nickname;
 			displayName = profile.displayName;
 			description = profile.description;
+			category = profile.category ?? '';
 			toasts.show('success', 'Профиль сохранён.');
 			void invalidate('studio:profile');
 		} catch (error) {
@@ -387,6 +393,15 @@
 					{#if fieldErrors.displayName}<p id="display-name-error" class="field-error" role="alert">
 							{fieldErrors.displayName}
 						</p>{/if}
+				</div>
+				<div class="field">
+					<label for="category">Категория</label>
+					<select id="category" name="category" bind:value={category}>
+						<option value="">Без категории</option>
+						{#each authorCategoryOptions as [value, label] (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
 				</div>
 				<div class="field">
 					<label for="description">Описание</label>

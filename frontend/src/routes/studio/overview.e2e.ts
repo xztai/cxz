@@ -100,6 +100,7 @@ test('Studio guides setup and supports a public post before the first tier', asy
 		const request = route.request();
 		if (request.method() === 'PUT') {
 			expectStudioMutation(request);
+			expect(request.postDataJSON().category).toBe('illustration');
 			savedProfile = { ...profile, ...request.postDataJSON() };
 		}
 		await route.fulfill({ json: { ownerId: user.id, profile: savedProfile } });
@@ -158,6 +159,7 @@ test('Studio guides setup and supports a public post before the first tier', asy
 	await expect(uploadCover).toBeDisabled();
 	await page.getByLabel('Отображаемое имя').fill('Мастерская');
 	await page.getByLabel('Ник', { exact: true }).fill('new-artist');
+	await page.getByLabel('Категория', { exact: true }).selectOption('illustration');
 	await main.getByRole('button', { name: 'Сохранить', exact: true }).click();
 	await expect(page.getByText('Профиль сохранён.', { exact: true })).toBeVisible();
 	const header = page.getByRole('banner');

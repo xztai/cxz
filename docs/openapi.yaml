@@ -1196,7 +1196,20 @@ paths:
       operationId: listAuthors
       tags: [Authors]
       summary: Search the author catalog
-      description: Blocked authors are excluded from the catalog and search results.
+      description: |-
+        Lists verified, unblocked authors with public profiles. Search is literal and case-insensitive
+        across nickname (including an optional @), display name, and description.
+
+        Recommendations add 3 points each for an avatar and cover, 2 for a nonblank description,
+        and 5, 3, or 1 for the latest visible post within 7, 30, or 90 days respectively.
+        Popularity adds up to 6 points using 2 × ln(1 + active subscribers). The subscriber count
+        includes active grants to verified, unblocked accounts. Sorting breaks ties by latest
+        visible post (authors without posts come last), profile creation time, then author ID,
+        all descending.
+      security:
+        - {}
+        - session: []
+        - localSession: []
       parameters:
         - name: q
           in: query
@@ -1207,21 +1220,55 @@ paths:
               pattern: \u0000
             description: Literal case-insensitive search text. At most 100 Unicode code points after trimming.
         - $ref: '#/components/parameters/Offset'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 24
+            default: 24
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/AuthorCategory'
+        - name: maxPriceKopecks
+          in: query
+          description: Inclusive upper bound for the cheapest unarchived tier. Authors without such a tier are excluded when set.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000000
+        - name: hideSubscribed
+          in: query
+          description: Exclude authors for whom the caller has an active subscription grant. Ignored for anonymous requests.
+          schema:
+            type: boolean
+            default: false
+        - name: sort
+          in: query
+          description: Sort by recommendation score, latest visible post, or active subscriber count.
+          schema:
+            type: string
+            enum: [recommended, recent, popular]
+            default: recommended
       responses:
         '200':
-          description: Up to 24 public authors; literal case-insensitive search across nickname, name and description
+          description: A page of matched authors and the total match count before pagination.
           content:
             application/json:
               schema:
                 type: object
-                required: [authors, hasMore]
+                required: [authors, hasMore, total]
                 properties:
                   authors:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Profile'
+                      $ref: '#/components/schemas/CatalogAuthor'
                   hasMore:
                     type: boolean
+                  total:
+                    type: integer
+                    minimum: 0
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -4702,6 +4749,9 @@ components:
           description: Same-origin API route, with authorization on every request.
         thumbnailUrl:
           type: [string, 'null']
+    AuthorCategory:
+      type: string
+      enum: [illustration, 3d, design, photo, music, writing, crafts, blogs]
     ProfileInput:
       type: object
       additionalProperties: false
@@ -4721,6 +4771,11 @@ components:
           not:
             pattern: \u0000
           description: 0–5000 Unicode code points after trimming whitespace. NUL is rejected.
+        category:
+          description: Omit to preserve the current category or send null to clear it.
+          oneOf:
+            - $ref: '#/components/schemas/AuthorCategory'
+            - type: 'null'
     Profile:
       type: object
       required: [id, nickname, displayName, description, avatar, cover]
@@ -4733,6 +4788,9 @@ components:
           type: string
         description:
           type: string
+        category:
+          description: Omitted when the author has not selected a category.
+          $ref: '#/components/schemas/AuthorCategory'
         avatar:
           oneOf:
             - $ref: '#/components/schemas/ImageMetadata'
@@ -4741,6 +4799,33 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ImageMetadata'
             - type: 'null'
+    CatalogAuthor:
+      allOf:
+        - $ref: '#/components/schemas/Profile'
+        - type: object
+          required: [minPriceKopecks, subscribed, lastPostAt, previewThumbnailUrls]
+          properties:
+            minPriceKopecks:
+              type: [integer, 'null']
+              minimum: 0
+              description: Cheapest unarchived subscription tier, or null if the author has none.
+            subscribed:
+              type: boolean
+              description: True when the caller has an active grant from this author. False for anonymous requests.
+            lastPostAt:
+              type: [string, 'null']
+              format: date-time
+              description: Publication time of the latest visible post, including posts with restricted access.
+            previewThumbnailUrls:
+              type: array
+              maxItems: 3
+              items:
+                type: string
+              description: |-
+                When there is no profile cover, returns the first ready image thumbnail from
+                each of up to three latest publicly readable posts with thumbnails, newest first.
+                URLs are same-origin and use the existing post media authorization. Empty when
+                a cover exists or there are no eligible thumbnails.
     ImageMetadata:
       type: object
       required: [url, contentType, sizeBytes, width, height]

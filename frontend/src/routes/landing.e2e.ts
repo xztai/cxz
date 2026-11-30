@@ -317,7 +317,7 @@ test('verification clears the URL fragment, previews without consuming and requi
 		route.fulfill({ json: { user: verified ? user : null } })
 	);
 	await page.route('**/api/v1/authors?**', (route) =>
-		route.fulfill({ json: { authors: [], hasMore: false } })
+		route.fulfill({ json: { authors: [], hasMore: false, total: 0 } })
 	);
 	await page.route('**/api/v1/auth/verify-email/preview', async (route) => {
 		expect(route.request().postDataJSON()).toEqual({ token: csrf });
@@ -537,9 +537,25 @@ test('discovery searches real API results and opens the public profile', async (
 		avatar: null,
 		cover: null
 	};
+	const preview = '/api/v1/media/42/thumbnail';
+	const card = {
+		...profile,
+		category: 'illustration',
+		subscribed: false,
+		minPriceKopecks: 35000,
+		lastPostAt: '2026-11-28T12:00:00Z',
+		previewThumbnailUrls: [preview]
+	};
+	await page.route(`**${preview}`, (route) =>
+		route.fulfill({ contentType: 'image/png', body: authorImage })
+	);
 	await page.route('**/api/v1/authors?**', (route) => {
-		const query = new URL(route.request().url()).searchParams.get('q');
-		return route.fulfill({ json: { authors: query ? [profile] : [], hasMore: false } });
+		const params = new URL(route.request().url()).searchParams;
+		expect(params.get('limit')).toBe('9');
+		const hasMatch = params.get('q') && !params.has('category') && !params.has('maxPriceKopecks');
+		return route.fulfill({
+			json: { authors: hasMatch ? [card] : [], hasMore: false, total: hasMatch ? 1 : 0 }
+		});
 	});
 	await page.route('**/api/v1/authors/studio', (route) =>
 		route.fulfill({ json: { profile, tiers: [] } })
@@ -548,6 +564,21 @@ test('discovery searches real API results and opens the public profile', async (
 	await expect(page.getByRole('heading', { name: 'Здесь появятся авторы' })).toBeVisible();
 	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
 	await page.getByRole('button', { name: 'Найти', exact: true }).click();
+	await expect(page.getByText('1 автор', { exact: true })).toBeVisible();
+	await expect(page.locator(`img[src="${preview}"]`)).toBeVisible();
+	await page.getByRole('button', { name: 'Фото', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Никого не нашлось' })).toBeVisible();
+	await page.getByRole('button', { name: 'Сбросить всё' }).click();
+	await expect(page.getByLabel('Поиск авторов')).toHaveValue('');
+	await expect(page.getByRole('button', { name: 'Все', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
+	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Цена подписки' }).selectOption('Бесплатно');
+	await expect(page.getByRole('heading', { name: 'Никого не нашлось' })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Цена подписки' }).selectOption('Любая цена');
 	await page.getByRole('link', { name: 'Мастерская', exact: false }).click();
 	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
 });

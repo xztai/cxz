@@ -104,10 +104,16 @@ func TestIntegrationCreatorsAndTiers(t *testing.T) {
 	h.expect("GET", "/me/profile", "", 200)
 	h.expect("POST", "/me/tiers", `{"name":"Ранний","description":"","priceKopecks":100}`, 409)
 	h.expect("PUT", "/me/profile", `{"nickname":"bad.name","displayName":"Автор","description":""}`, 422)
-	h.expect("PUT", "/me/profile", `{"nickname":"AUTHOR","displayName":"Анна — керамика","description":"Дневник мастерской"}`, 200)
+	h.expect("PUT", "/me/profile", `{"nickname":"AUTHOR","displayName":"Анна — керамика","description":"Дневник мастерской","category":"crafts"}`, 200)
+	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Анна — керамика","description":"Дневник мастерской"}`, 200)
+	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Анна","description":"","category":"other"}`, 422)
 	body := h.expect("GET", "/authors?q=КЕРАМИКА", "", 200)
-	if !strings.Contains(body, "Анна") || strings.Contains(body, "email") || strings.Contains(body, "object_key") {
+	if !strings.Contains(body, "Анна") || !strings.Contains(body, `"category":"crafts"`) || strings.Contains(body, "email") || strings.Contains(body, "object_key") {
 		t.Fatal(body)
+	}
+	body = h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Анна — керамика","description":"Дневник мастерской","category":null}`, 200)
+	if strings.Contains(body, `"category"`) {
+		t.Fatal("category was not cleared")
 	}
 	h.expect("GET", "/authors?q=%25", "", 200)
 	h.expect("GET", "/authors?offset=-1", "", 422)

@@ -58,7 +58,7 @@
 
 <a class="skip-link" href="#main" onclick={skipToMain}>Перейти к содержимому</a>
 <header class="site-header">
-	<div class="shell header-inner">
+	<div class={['shell', 'header-inner', { 'catalog-header': page.route.id === '/authors' }]}>
 		<a class="wordmark" href={resolve('/')} aria-label="etheyl — главная"
 			>etheyl<span aria-hidden="true">.</span></a
 		>
@@ -118,6 +118,10 @@
 		display: flex;
 		align-items: center;
 		gap: clamp(12px, 4vw, 48px);
+	}
+
+	.catalog-header {
+		max-inline-size: 1136px;
 	}
 
 	.wordmark {

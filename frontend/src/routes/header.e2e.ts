@@ -133,9 +133,12 @@ test('uses initials for a broken image and closes the account disclosure on navi
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
+	await page.route('**/api/v1/authors?**', (route) =>
+		route.fulfill({ json: { authors: [], total: 0, hasMore: false } })
+	);
 	await page.route('**/missing-avatar.png', (route) => route.fulfill({ status: 404 }));
 	const failed = page.waitForResponse('**/missing-avatar.png');
-	await page.goto('/');
+	await page.goto('/authors');
 	await failed;
 	const header = page.getByRole('banner');
 	const trigger = header.getByRole('button', { name: 'Аккаунт @seed-admin' });

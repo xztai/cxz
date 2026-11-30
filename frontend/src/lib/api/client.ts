@@ -4,6 +4,9 @@ export type User = components['schemas']['User'];
 export type AccountSession = components['schemas']['Session'];
 export type Profile = components['schemas']['Profile'];
 export type ProfileInput = components['schemas']['ProfileInput'];
+export type AuthorCategory = components['schemas']['AuthorCategory'];
+export type CatalogAuthor = components['schemas']['CatalogAuthor'];
+export type CatalogQuery = NonNullable<operations['listAuthors']['parameters']['query']>;
 export type ProfileImageKind = operations['uploadProfileImage']['parameters']['path']['kind'];
 export type Tier = components['schemas']['Tier'];
 export type TierInput = components['schemas']['TierInput'];
@@ -394,11 +397,13 @@ export const api = {
 			period ? `/me/analytics?${new URLSearchParams(period)}` : '/me/analytics',
 			{ expectedUserId, fetcher }
 		),
-	authors: (q: string, offset: number, signal?: AbortSignal) =>
-		request<Result<'listAuthors', 200>>(
-			`/authors?${new URLSearchParams({ q, offset: String(offset) })}`,
-			{ signal }
-		),
+	authors: (query: CatalogQuery, signal?: AbortSignal) => {
+		const params = new URLSearchParams();
+		for (const [key, value] of Object.entries(query)) {
+			if (value !== undefined) params.set(key, String(value));
+		}
+		return request<Result<'listAuthors', 200>>(`/authors?${params}`, { signal });
+	},
 	author: (nickname: string, signal?: AbortSignal) =>
 		request<Result<'publicAuthor', 200>>(`/authors/${encodeURIComponent(nickname)}`, { signal }),
 	authorPosts: (nickname: string, offset: number, signal?: AbortSignal) =>

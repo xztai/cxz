@@ -467,7 +467,15 @@ export interface paths {
 		};
 		/**
 		 * Search the author catalog
-		 * @description Blocked authors are excluded from the catalog and search results.
+		 * @description Lists verified, unblocked authors with public profiles. Search is literal and case-insensitive
+		 *     across nickname (including an optional @), display name, and description.
+		 *
+		 *     Recommendations add 3 points each for an avatar and cover, 2 for a nonblank description,
+		 *     and 5, 3, or 1 for the latest visible post within 7, 30, or 90 days respectively.
+		 *     Popularity adds up to 6 points using 2 × ln(1 + active subscribers). The subscriber count
+		 *     includes active grants to verified, unblocked accounts. Sorting breaks ties by latest
+		 *     visible post (authors without posts come last), profile creation time, then author ID,
+		 *     all descending.
 		 */
 		get: operations['listAuthors'];
 		put?: never;
@@ -1984,20 +1992,45 @@ export interface components {
 			url: string;
 			thumbnailUrl: string | null;
 		};
+		/** @enum {string} */
+		AuthorCategory:
+			'illustration' | '3d' | 'design' | 'photo' | 'music' | 'writing' | 'crafts' | 'blogs';
 		ProfileInput: {
 			nickname: components['schemas']['Nickname'];
 			/** @description 1–80 Unicode code points after trimming whitespace. NUL is rejected. */
 			displayName: string;
 			/** @description 0–5000 Unicode code points after trimming whitespace. NUL is rejected. */
 			description: string;
+			/** @description Omit to preserve the current category or send null to clear it. */
+			category?: components['schemas']['AuthorCategory'] | null;
 		};
 		Profile: {
 			id: components['schemas']['EntityID'];
 			nickname: string;
 			displayName: string;
 			description: string;
+			/** @description Omitted when the author has not selected a category. */
+			category?: components['schemas']['AuthorCategory'];
 			avatar: components['schemas']['ImageMetadata'] | null;
 			cover: components['schemas']['ImageMetadata'] | null;
+		};
+		CatalogAuthor: components['schemas']['Profile'] & {
+			/** @description Cheapest unarchived subscription tier, or null if the author has none. */
+			minPriceKopecks: number | null;
+			/** @description True when the caller has an active grant from this author. False for anonymous requests. */
+			subscribed: boolean;
+			/**
+			 * Format: date-time
+			 * @description Publication time of the latest visible post, including posts with restricted access.
+			 */
+			lastPostAt: string | null;
+			/**
+			 * @description When there is no profile cover, returns the first ready image thumbnail from
+			 *     each of up to three latest publicly readable posts with thumbnails, newest first.
+			 *     URLs are same-origin and use the existing post media authorization. Empty when
+			 *     a cover exists or there are no eligible thumbnails.
+			 */
+			previewThumbnailUrls: string[];
 		};
 		ImageMetadata: {
 			url: string;
@@ -4225,6 +4258,14 @@ export interface operations {
 				q?: string;
 				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
 				offset?: components['parameters']['Offset'];
+				limit?: number;
+				category?: components['schemas']['AuthorCategory'];
+				/** @description Inclusive upper bound for the cheapest unarchived tier. Authors without such a tier are excluded when set. */
+				maxPriceKopecks?: number;
+				/** @description Exclude authors for whom the caller has an active subscription grant. Ignored for anonymous requests. */
+				hideSubscribed?: boolean;
+				/** @description Sort by recommendation score, latest visible post, or active subscriber count. */
+				sort?: 'recommended' | 'recent' | 'popular';
 			};
 			header?: never;
 			path?: never;
@@ -4232,7 +4273,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Up to 24 public authors; literal case-insensitive search across nickname, name and description */
+			/** @description A page of matched authors and the total match count before pagination. */
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
@@ -4241,8 +4282,9 @@ export interface operations {
 				};
 				content: {
 					'application/json': {
-						authors: components['schemas']['Profile'][];
+						authors: components['schemas']['CatalogAuthor'][];
 						hasMore: boolean;
+						total: number;
 					};
 				};
 			};

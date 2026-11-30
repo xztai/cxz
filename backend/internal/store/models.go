@@ -43,6 +43,7 @@ type CreatorProfile struct {
 	Description string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	Category    string
 }
 
 type CurrentPasswordFailure struct {
