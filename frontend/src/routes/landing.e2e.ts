@@ -13,17 +13,15 @@ test.beforeEach(async ({ page }) => {
 	await page.route('**/api/v1/me', (route) => route.fulfill({ json: { user: null } }));
 });
 
-test('credentials cannot be submitted before hydration or with JavaScript disabled', async ({
-	browser,
-	baseURL
-}) => {
+test('login and registration forms require JavaScript', async ({ browser, baseURL }) => {
 	const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
 	const page = await context.newPage();
 	for (const path of ['/register', '/login']) {
-		await page.goto(path);
-		await expect(page.getByLabel('Пароль', { exact: true })).toBeDisabled();
-		await expect(page.locator('form')).toHaveAttribute('method', 'POST');
-		await expect(page.locator('form button[type="submit"]')).toBeDisabled();
+		const response = await page.goto(path);
+		await expect(page.locator('main form')).toHaveCount(0);
+		expect(await response?.text()).toContain(
+			'Для работы с аккаунтом включите JavaScript в браузере.'
+		);
 	}
 	await context.close();
 });
@@ -36,6 +34,43 @@ async function mockCsrf(page: Page) {
 		})
 	);
 }
+
+for (const [path, destination] of [
+	['/login?next=%2F%2Foutside.example', '/feed'],
+	['/register', '/feed'],
+	['/register?next=%2Fabout%3Ffrom%3Dauth%23how-it-works', '/about?from=auth#how-it-works']
+] as const) {
+	test(`an active session skips ${path}`, async ({ page }) => {
+		await mockCsrf(page);
+		const session = Promise.withResolvers<void>();
+		await page.route('**/api/v1/me', async (route) => {
+			await session.promise;
+			await route.fulfill({ json: { user } });
+		});
+		await page.route('**/api/v1/me/profile', (route) =>
+			route.fulfill({ json: { ownerId: user.id, profile: null } })
+		);
+		await page.route('**/api/v1/me/feed', (route) =>
+			route.fulfill({ json: { posts: [], nextCursor: null } })
+		);
+		await page.route('**/api/v1/me/feed/authors', (route) =>
+			route.fulfill({ json: { authors: [] } })
+		);
+		await page.route('**/api/v1/me/notifications/summary', (route) =>
+			route.fulfill({ json: { unreadCount: 0 } })
+		);
+		try {
+			await page.goto(path);
+			await expect(page.getByRole('main').getByRole('status')).toHaveText('Проверяем сеанс…');
+			await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0);
+		} finally {
+			session.resolve();
+		}
+		await expect(page).toHaveURL(destination);
+		await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0);
+	});
+}
+
 async function fillRegistration(page: Page, password = ' original password 🌿 ') {
 	await page.getByLabel('Email', { exact: true }).fill('artist@example.com');
 	await page.getByLabel('Никнейм', { exact: true }).fill('artist');
@@ -234,32 +269,39 @@ test('restores the session on refresh and retries a failed logout without losing
 
 test('a stale session response cannot overwrite a successful login', async ({ page }) => {
 	let signedIn = false;
-	let release = () => {};
-	const hold = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	await page.route('**/api/v1/me', async (route) => {
-		if (signedIn) return route.fulfill({ json: { user } });
-		await hold;
-		await route.fulfill({ json: { user: null } });
-	});
+	const hold = Promise.withResolvers<void>();
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? user : null } })
+	);
 	await mockCsrf(page);
 	await page.route('**/api/v1/auth/login', (route) => {
 		signedIn = true;
 		return route.fulfill({ json: { user } });
 	});
-	const stale = page.waitForRequest('**/api/v1/me');
 	await page.goto('/login');
-	await stale;
 	await page.getByLabel('Email', { exact: true }).fill(user.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('original password');
-	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page.getByRole('banner')).toContainText('@artist');
+	await page.route(
+		'**/api/v1/me',
+		async (route) => {
+			await hold.promise;
+			await route.fulfill({ json: { user: null } });
+		},
+		{ times: 1 }
+	);
+	const stale = page.waitForRequest('**/api/v1/me');
 	const restored = page.waitForResponse(
 		async (response) =>
 			response.url().endsWith('/api/v1/me') && (await response.json()).user === null
 	);
-	release();
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+	try {
+		await stale;
+		await page.getByRole('button', { name: 'Войти', exact: true }).click();
+		await expect(page.getByRole('banner')).toContainText('@artist');
+	} finally {
+		hold.resolve();
+	}
 	await restored;
 	await expect(page).toHaveURL('/feed');
 	await expect(page.getByRole('heading', { name: 'Лента', exact: true })).toBeVisible();
@@ -711,6 +753,7 @@ test('guest auth links preserve the author path, query and fragment', async ({ p
 		(url) => url.pathname === '/register' && url.searchParams.get('next') === destination
 	);
 	await page.getByRole('main').getByRole('link', { name: 'Войти', exact: true }).click();
+	await expect(page).toHaveURL((url) => url.pathname === '/login');
 	await page.getByLabel('Email', { exact: true }).fill(user.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('original password');
 	await page.getByRole('main').getByRole('button', { name: 'Войти', exact: true }).click();

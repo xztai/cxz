@@ -95,7 +95,8 @@
 				token = '';
 				session.setUser(user);
 				void session.refresh();
-				await continueAfterAuth(destination);
+				// GuestPage redirects after login when the session becomes active.
+				if (mode === 'verify') await continueAfterAuth(destination);
 				return;
 			} else if (mode === 'forgot') await api.forgot(email.trim());
 			else {
@@ -142,12 +143,13 @@
 	}
 </script>
 
-<svelte:head
-	><title>{title} — etheyl</title><meta name="robots" content="noindex" /><meta
-		name="referrer"
-		content="no-referrer"
-	/></svelte:head
->
+<svelte:head>
+	{#if mode !== 'login'}
+		<title>{title} — etheyl</title>
+		<meta name="robots" content="noindex" />
+		<meta name="referrer" content="no-referrer" />
+	{/if}
+</svelte:head>
 <div class="auth-panel">
 	<noscript><p class="feedback">Для работы с аккаунтом включите JavaScript в браузере.</p></noscript
 	>

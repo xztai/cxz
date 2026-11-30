@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { authNext } from '#lib/auth/navigation.js';
+	import GuestPage from '#lib/auth/GuestPage.svelte';
 	import AuthPanel from '#lib/components/AuthPanel.svelte';
 
 	const author = $derived(page.url.searchParams.get('author') ?? '');
@@ -16,6 +17,6 @@
 	);
 </script>
 
-<main id="main" class="shell simple-page">
+<GuestPage title="С возвращением" {next}>
 	<AuthPanel mode="login" {next} />
-</main>
+</GuestPage>
