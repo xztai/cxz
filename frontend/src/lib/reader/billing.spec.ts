@@ -13,7 +13,6 @@ const tier: Tier = {
 	id: '1',
 	name: 'Семена',
 	description: '',
-	position: 1,
 	priceKopecks: 15050,
 	used: false,
 	archived: false

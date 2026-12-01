@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,26 +120,11 @@ func TestIntegrationCreatorsAndTiers(t *testing.T) {
 	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Взлом","description":"","userId":"2"}`, 422)
 	low := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Читатель","description":"Новости","priceKopecks":9900}`, 201))
 	high := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Друг","description":"Всё младшее","priceKopecks":29950}`, 201))
-	if high.Position <= low.Position {
-		t.Fatal("new tier was not placed above old tier")
-	}
 	h.expect("POST", "/me/tiers", `{"name":"Дробь","description":"","priceKopecks":0.5}`, 422)
 	h.expect("POST", "/me/tiers", `{"name":"Нет цены","description":""}`, 422)
-	includes, err := h.server.q.TierIncludes(t.Context(), store.TierIncludesParams{GrantedID: mustID(t, high.ID), RequiredID: mustID(t, low.ID)})
-	if err != nil || !includes {
-		t.Fatal("higher tier must include lower", err)
-	}
-	includes, err = h.server.q.TierIncludes(t.Context(), store.TierIncludesParams{GrantedID: mustID(t, low.ID), RequiredID: mustID(t, high.ID)})
-	if err != nil || includes {
-		t.Fatal("lower tier included higher", err)
-	}
-	order := fmt.Sprintf(`{"ids":[%q,%q]}`, low.ID, high.ID)
-	h.expect("PUT", "/me/tiers/order", order, 200)
-	h.expect("PUT", "/me/tiers/order", fmt.Sprintf(`{"ids":[%q,%q]}`, high.ID, low.ID), 200)
 	if _, err := h.server.q.MarkTierUsed(t.Context(), store.MarkTierUsedParams{ID: mustID(t, low.ID), AuthorID: 1}); err != nil {
 		t.Fatal(err)
 	}
-	h.expect("PUT", "/me/tiers/order", order, 200)
 	h.expect("PUT", "/me/tiers/"+low.ID, `{"name":"Читатель+","description":"Новое описание","priceKopecks":10000}`, 200)
 	if _, err := h.pool.Exec(t.Context(), "DELETE FROM subscription_tiers WHERE id=$1", mustID(t, low.ID)); err == nil {
 		t.Fatal("database deleted a used tier")
@@ -163,10 +147,6 @@ func TestIntegrationCreatorsAndTiers(t *testing.T) {
 	if body := h.expect("DELETE", "/me/tiers/"+high.ID, "", 200); !strings.Contains(body, `"archived":false`) {
 		t.Fatal("response did not report physical deletion")
 	}
-	for _, body := range []string{`null`, `{}`, `{"ids":null}`} {
-		h.expect("PUT", "/me/tiers/order", body, 422)
-	}
-	h.expect("PUT", "/me/tiers/order", `{"ids":[]}`, 200)
 	newTestSession(t, h, "visitor")
 	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Другой","description":""}`, 409)
 	modCode(t, h.expect("PUT", "/me/profile", `{"nickname":"Deleted","displayName":"Другой","description":""}`, 409), "nickname_exists")
@@ -176,98 +156,11 @@ func TestIntegrationCreatorsAndTiers(t *testing.T) {
 	h.expect("PUT", "/me/tiers/"+low.ID, `{"name":"Взлом","description":"","priceKopecks":0}`, 404)
 	h.expect("POST", "/me/tiers/"+low.ID+"/archive", "", 404)
 	h.expect("DELETE", "/me/tiers/"+low.ID, "", 404)
-	h.expect("PUT", "/me/tiers/order", fmt.Sprintf(`{"ids":[%q]}`, low.ID), 422)
-	own := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Другой автор","description":"","priceKopecks":0}`, 201))
-	includes, err = h.server.q.TierIncludes(t.Context(), store.TierIncludesParams{GrantedID: mustID(t, own.ID), RequiredID: mustID(t, low.ID)})
-	if err != nil || includes {
-		t.Fatal("cross-author access", err)
-	}
+	h.expect("POST", "/me/tiers/"+low.ID+"/unarchive", "", 404)
+	h.expect("POST", "/me/tiers", `{"name":"Другой автор","description":"","priceKopecks":10000}`, 201)
 	h.expect("PUT", "/me/profile", `{"nickname":"new_visitor","displayName":"Другой","description":""}`, 200)
 	h.expect("GET", "/authors/visitor", "", 404)
 	h.expect("GET", "/authors/new_visitor", "", 200)
-}
-
-func TestIntegrationTierOrderPreservesGrantAccess(t *testing.T) {
-	h := publicationHarness(t)
-	createTier := func(name string) Tier {
-		t.Helper()
-		return testTier(t, h.expect("POST", "/me/tiers", fmt.Sprintf(
-			`{"name":%q,"description":"","priceKopecks":100}`, name), 201))
-	}
-	publish := func(tier Tier) Post {
-		t.Helper()
-		post := postResult(t, h.expect("POST", "/me/posts", postBody(strconv.Quote(tier.ID)), 201))
-		return postResult(t, h.expect("POST", "/me/posts/"+post.ID+"/publish", "", 200))
-	}
-	assertOrder := func(body string, ids ...string) {
-		t.Helper()
-		var result struct {
-			Tiers []Tier `json:"tiers"`
-		}
-		if err := json.Unmarshal([]byte(body), &result); err != nil {
-			t.Fatal(err)
-		}
-		var actual []string
-		for i, tier := range result.Tiers {
-			actual = append(actual, tier.ID)
-			if i > 0 && result.Tiers[i-1].Position <= tier.Position {
-				t.Fatalf("tier positions are not strictly descending: %s", body)
-			}
-		}
-		if !slices.Equal(actual, ids) {
-			t.Fatalf("tier order %v, want %v", actual, ids)
-		}
-	}
-
-	low := createTier("Начальный")
-	unusedArchive := createTier("Архивный без подписок")
-	archived := createTier("Архивный")
-	high := createTier("Старший")
-	lowPost := publish(low)
-	archivedPost := publish(archived)
-	highPost := publish(high)
-	h.expect("POST", "/me/tiers/"+unusedArchive.ID+"/archive", "", 200)
-	h.expect("POST", "/me/tiers/"+archived.ID+"/archive", "", 200)
-	newTier := createTier("Новый")
-	authorClient, authorCSRF := h.client, h.csrf
-	newTestSession(t, h, "reader")
-	fixtureSubscription(t, h, archived.ID)
-	readerClient, readerCSRF := h.client, h.csrf
-	assertAccess := func() {
-		t.Helper()
-		for _, tc := range []struct {
-			post    Post
-			canRead bool
-		}{{lowPost, true}, {archivedPost, true}, {highPost, false}} {
-			post := postResult(t, h.expect("GET", "/posts/"+tc.post.ID, "", 200))
-			if post.CanRead != tc.canRead || (post.BodyHTML != nil) != tc.canRead {
-				t.Fatalf("post %s: canRead=%t, want %t", post.ID, post.CanRead, tc.canRead)
-			}
-		}
-	}
-	assertAccess()
-
-	h.client, h.csrf = authorClient, authorCSRF
-	assertOrder(h.expect("GET", "/me/tiers", "", 200), newTier.ID, high.ID, archived.ID, unusedArchive.ID, low.ID)
-	order := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, high.ID, low.ID, newTier.ID)
-	savedOrder := []string{high.ID, archived.ID, unusedArchive.ID, low.ID, newTier.ID}
-	assertOrder(h.expect("PUT", "/me/tiers/order", order, 200), savedOrder...)
-	assertOrder(h.expect("PUT", "/me/tiers/order", order, 200), savedOrder...)
-	swapped := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, low.ID, high.ID, newTier.ID)
-	modCode(t, h.expect("PUT", "/me/tiers/order", swapped, 409), "tier_order_locked")
-	wrongIDs := fmt.Sprintf(`{"ids":[%q,%q,%q]}`, high.ID, low.ID, archived.ID)
-	h.expect("PUT", "/me/tiers/order", wrongIDs, 422)
-
-	_, err := h.pool.Exec(t.Context(), `
-		UPDATE subscription_tiers
-		SET position = CASE WHEN id = $1 THEN $4::integer ELSE $3::integer END
-		WHERE id IN ($1, $2)`, mustID(t, archived.ID), mustID(t, unusedArchive.ID), high.Position, archived.Position)
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" {
-		t.Fatalf("database allowed a used tier to cross an archived tier: %v", err)
-	}
-	assertOrder(h.expect("GET", "/me/tiers", "", 200), savedOrder...)
-	h.client, h.csrf = readerClient, readerCSRF
-	assertAccess()
 }
 
 func mustID(t *testing.T, id string) int64 {

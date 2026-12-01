@@ -73,7 +73,9 @@
 <section aria-labelledby="author-tiers-heading" {@attach checkSubscription}>
 	<h2 id="author-tiers-heading" tabindex="-1">Уровни подписки</h2>
 	{#if tiers?.length}
-		<p class="section-note">Более высокий уровень открывает и материалы нижних</p>
+		<p class="section-note">
+			В подписку входят материалы выбранного уровня и уровней с меньшей ценой
+		</p>
 	{/if}
 	{#if current && tiers?.some((tier) => tier.id !== current?.tierId)}
 		<p id="active-subscription-note" class="subscription-note">

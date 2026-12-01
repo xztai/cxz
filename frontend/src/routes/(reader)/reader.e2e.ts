@@ -30,8 +30,7 @@ const tier: Tier = {
 	priceKopecks: 15050,
 	description: 'Заметки о растениях',
 	used: true,
-	archived: false,
-	position: 1
+	archived: false
 };
 const publishedAt = '2026-11-21T08:00:00Z';
 const paidUntil = '2026-12-20T09:00:00Z';
@@ -437,7 +436,7 @@ test('changing tiers loads the new price and waits for a second confirmation', a
 	await mockSession(page);
 	let attempts = 0;
 	let scheduled = false;
-	const nextTier = { ...tier, id: '8', name: 'Питомник', position: 2 };
+	const nextTier = { ...tier, id: '8', name: 'Питомник' };
 	await page.route('**/api/v1/me/subscriptions?offset=0', (route) =>
 		route.fulfill({
 			json: {
@@ -456,7 +455,7 @@ test('changing tiers loads the new price and waits for a second confirmation', a
 	);
 	await page.route(`**/api/v1${authorPath}`, (route) =>
 		route.fulfill({
-			json: { profile, tiers: [tier, { ...nextTier, priceKopecks: attempts ? 19099 : 17950 }] }
+			json: { profile, tiers: [{ ...nextTier, priceKopecks: attempts ? 19099 : 17950 }, tier] }
 		})
 	);
 	await page.route('**/api/v1/me/subscriptions/3/tier', (route) => {
@@ -603,8 +602,8 @@ test('checkout handles a disabled selection and an existing invoice without redi
 	page
 }) => {
 	await mockSession(page);
-	const free = { ...tier, id: '9', name: 'Бесплатные заметки', priceKopecks: 0, position: 2 };
-	const alternate = { ...tier, id: '8', name: 'Саженцы' };
+	const free = { ...tier, id: '9', name: 'Бесплатные заметки', priceKopecks: 0 };
+	const alternate = { ...tier, id: '8', name: 'Саженцы', priceKopecks: 10000 };
 	await page.route(`**/api/v1${authorPath}`, (route) =>
 		route.fulfill({ json: { profile, tiers: [tier, alternate, free] } })
 	);
@@ -775,7 +774,9 @@ test('direct payment and reload use its avatar and tier, then retry selects its 
 	let authorRequests = 0;
 	await page.route(`**/api/v1${authorPath}`, (route) => {
 		authorRequests++;
-		return route.fulfill({ json: { profile, tiers: [{ ...tier, id: '8', position: 2 }, tier] } });
+		return route.fulfill({
+			json: { profile, tiers: [{ ...tier, id: '8', priceKopecks: 20000 }, tier] }
+		});
 	});
 
 	const retry = page.getByRole('link', { name: 'Повторить оплату' });

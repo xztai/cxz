@@ -33,8 +33,7 @@ const author: AuthorResponse = {
 			description: '',
 			priceKopecks: 100,
 			used: true,
-			archived: false,
-			position: 1
+			archived: false
 		}
 	]
 };

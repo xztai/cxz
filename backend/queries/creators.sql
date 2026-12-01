@@ -122,32 +122,36 @@ ON CONFLICT (user_id,kind) DO UPDATE SET object_key=EXCLUDED.object_key,
 DELETE FROM profile_images WHERE user_id = $1 AND kind = $2;
 
 -- name: ListTiers :many
-SELECT * FROM subscription_tiers WHERE author_id = $1 ORDER BY position DESC;
+SELECT * FROM subscription_tiers WHERE author_id = $1 ORDER BY price_kopecks DESC, id DESC;
+
+-- name: GetTier :one
+SELECT * FROM subscription_tiers WHERE id=$1 AND author_id=$2;
+
+-- name: CountActiveTiers :one
+SELECT count(*) FROM subscription_tiers WHERE author_id=$1 AND archived_at IS NULL;
+
+-- name: ActiveTierPriceExists :one
+SELECT EXISTS (
+ SELECT 1 FROM subscription_tiers
+ WHERE author_id=$1 AND price_kopecks=$2 AND archived_at IS NULL AND id<>sqlc.arg(exclude_id)::bigint
+);
 
 -- name: CreateTier :one
-INSERT INTO subscription_tiers (author_id,name,description,price_kopecks,position)
-SELECT $1,$2,$3,$4,COALESCE(MAX(position),0)+1 FROM subscription_tiers WHERE author_id=$1 RETURNING *;
+INSERT INTO subscription_tiers (author_id,name,description,price_kopecks)
+VALUES ($1,$2,$3,$4) RETURNING *;
 
 -- name: UpdateTier :one
 UPDATE subscription_tiers SET name=$3,description=$4,price_kopecks=$5
 WHERE id=$1 AND author_id=$2 AND archived_at IS NULL RETURNING *;
 
--- name: SetTierPositions :exec
-UPDATE subscription_tiers t SET position=ordering.position
-FROM (SELECT unnest(sqlc.arg(tier_ids)::bigint[]) AS id,
-             unnest(sqlc.arg(positions)::integer[]) AS position) AS ordering
-WHERE t.id=ordering.id AND t.author_id=sqlc.arg(author_id);
-
 -- name: ArchiveTier :execrows
 UPDATE subscription_tiers SET archived_at=COALESCE(archived_at,now()) WHERE id=$1 AND author_id=$2;
+
+-- name: UnarchiveTier :one
+UPDATE subscription_tiers SET archived_at=NULL WHERE id=$1 AND author_id=$2 RETURNING *;
 
 -- name: DeleteUnusedTier :execrows
 DELETE FROM subscription_tiers WHERE id=$1 AND author_id=$2 AND used_at IS NULL;
 
 -- name: MarkTierUsed :execrows
 UPDATE subscription_tiers SET used_at=COALESCE(used_at,now()) WHERE id=$1 AND author_id=$2 AND archived_at IS NULL;
-
--- name: TierIncludes :one
-SELECT EXISTS(SELECT 1 FROM subscription_tiers granted JOIN subscription_tiers required
-ON granted.author_id=required.author_id WHERE granted.id=sqlc.arg(granted_id)
-AND required.id=sqlc.arg(required_id) AND granted.position >= required.position)::boolean AS includes;

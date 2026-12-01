@@ -9,6 +9,7 @@ export type CatalogAuthor = components['schemas']['CatalogAuthor'];
 export type CatalogQuery = NonNullable<operations['listAuthors']['parameters']['query']>;
 export type ProfileImageKind = operations['uploadProfileImage']['parameters']['path']['kind'];
 export type Tier = components['schemas']['Tier'];
+export type OwnTier = components['schemas']['OwnTier'];
 export type TierInput = components['schemas']['TierInput'];
 export type Post = components['schemas']['Post'];
 export type PostInput = components['schemas']['PostInput'];
@@ -68,8 +69,6 @@ type Result<K extends keyof operations, S extends number> = operations[K] extend
 }
 	? T
 	: never;
-
-export type TierOrderConflictCode = Result<'reorderTiers', 409>['error']['code'];
 
 export class ApiError extends Error {
 	constructor(
@@ -303,19 +302,15 @@ export const api = {
 			expectedUserId,
 			method: 'POST'
 		}),
+	unarchiveTier: (expectedUserId: string, id: string) =>
+		request<Result<'unarchiveTier', 200>>(`/me/tiers/${encodeURIComponent(id)}/unarchive`, {
+			expectedUserId,
+			method: 'POST'
+		}),
 	deleteTier: (expectedUserId: string, id: string) =>
 		request<Result<'deleteTier', 200>>(`/me/tiers/${encodeURIComponent(id)}`, {
 			expectedUserId,
 			method: 'DELETE'
-		}),
-	reorderTiers: (
-		expectedUserId: string,
-		body: operations['reorderTiers']['requestBody']['content']['application/json']
-	) =>
-		request<Result<'reorderTiers', 200>>('/me/tiers/order', {
-			expectedUserId,
-			body,
-			method: 'PUT'
 		}),
 	ownPosts: (
 		expectedUserId: string,
@@ -577,8 +572,8 @@ export function errorMessage(error: unknown): string {
 		admin_cannot_delete: 'Администратор не может удалить аккаунт самостоятельно.',
 		validation: 'Проверьте заполненные поля и попробуйте снова.',
 		invalid_nickname: 'Никнейм: от 3 до 30 латинских букв, цифр, знаков _ или -.',
-		tier_limit: 'Можно создать не более 50 активных уровней.',
-		tier_order_locked: 'Позицию используемого уровня менять нельзя.',
+		tier_limit: 'Допускается не более 50 активных уровней.',
+		tier_price_exists: 'Уже есть активный уровень с такой ценой.',
 		payments_disabled: 'Оплата пока недоступна.',
 		price_changed: 'Цена изменилась. Обновите страницу, чтобы увидеть новую сумму.',
 		tier_unavailable: 'Уровень больше недоступен. Обновите страницу.',

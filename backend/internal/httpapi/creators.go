@@ -214,8 +214,8 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"profile": p, "tiers": tiers})
 }
 
-// All creator mutations take locks in user -> creator order. Creation, reordering,
-// usage marking and archival must share this order in future publication/payment flows.
+// All creator mutations take locks in user -> creator order. Tier changes
+// share the creator lock with publication and billing.
 func (s *Server) creatorTx(r *http.Request) (pgx.Tx, *store.Queries, int64, error) {
 	u, err := s.requireUser(r)
 	if err != nil {

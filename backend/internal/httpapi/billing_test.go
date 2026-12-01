@@ -263,6 +263,8 @@ func TestIntegrationBillingCheckoutReplayTerms(t *testing.T) {
 			}
 			tier := f.low.ID
 			if tc.tierChanged {
+				// Free the catalog price while the open payment retains its original amount.
+				accountExec(t, f.h, "UPDATE subscription_tiers SET price_kopecks=12000 WHERE id=$1", mustID(t, f.low.ID))
 				tier = f.high.ID
 				tc.livePrice = tc.price
 			}
@@ -500,16 +502,19 @@ func (s *recordingSender) Send(_ context.Context, m store.MailOutbox) error {
 	return nil
 }
 func TestIntegrationBillingCancellationAndArchiveKeepAccess(t *testing.T) {
-	for _, reason := range []string{"cancel", "archive", "block"} {
+	for _, reason := range []string{"cancel", "archive", "unarchive", "block"} {
 		t.Run(reason, func(t *testing.T) {
 			f := billingHarness(t, true)
 			f.paid(t)
 			switch reason {
 			case "cancel":
 				f.h.expect("POST", "/me/subscriptions/"+f.payment.AgreementID+"/cancel", "", 200)
-			case "archive":
-				if _, err := f.h.pool.Exec(t.Context(), "UPDATE subscription_tiers SET archived_at=now() WHERE id=$1", mustID(t, f.low.ID)); err != nil {
-					t.Fatal(err)
+			case "archive", "unarchive":
+				setTestSession(t, f.h, 1)
+				path := "/me/tiers/" + f.low.ID
+				f.h.expect("POST", path+"/archive", "", 200)
+				if reason == "unarchive" {
+					f.h.expect("POST", path+"/unarchive", "", 200)
 				}
 			case "block":
 				if _, err := f.h.pool.Exec(t.Context(), "UPDATE users SET blocked_at=now() WHERE nickname='reader'"); err != nil {

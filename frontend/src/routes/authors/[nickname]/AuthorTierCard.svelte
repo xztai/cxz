@@ -24,7 +24,6 @@
 	} = $props();
 	const noteId = $props.id();
 
-	// A zero-price tier keeps its access position, but checkout cannot grant it on its own.
 	let belowMinimum = $derived(tier.priceKopecks < minimumPrice);
 	let subscribeLabel = $derived(`Подписаться на уровень «${tier.name}»`);
 </script>

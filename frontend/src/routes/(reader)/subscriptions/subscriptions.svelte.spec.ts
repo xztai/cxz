@@ -45,11 +45,10 @@ const current: Tier = {
 	description: 'Заметки из мастерской',
 	priceKopecks: subscription.priceKopecks,
 	used: true,
-	archived: false,
-	position: 2
+	archived: false
 };
-const nextTier = { ...current, id: '5', name: 'Оранжерея', priceKopecks: 49900, position: 3 };
-const lowTier = { ...current, id: '6', name: 'Садовые заметки', priceKopecks: 50, position: 1 };
+const nextTier = { ...current, id: '5', name: 'Оранжерея', priceKopecks: 49900 };
+const lowTier = { ...current, id: '6', name: 'Садовые заметки', priceKopecks: 50 };
 const dialog = () => page.getByRole('dialog');
 
 function setup() {
@@ -103,12 +102,12 @@ it('shows the payments-unavailable banner and disables both billing actions', as
 		.toBeDisabled();
 });
 
-it('sorts tiers, disables the current and low-price tiers, and waits for revised price approval', async () => {
+it('shows tiers by price, disables the current and low-price tiers, and waits for revised price approval', async () => {
 	setup();
 	const loadAuthor = vi
 		.fn<(nickname: string, refresh?: boolean) => ReturnType<typeof api.author>>()
-		.mockResolvedValueOnce({ profile, tiers: [lowTier, current, nextTier] })
-		.mockResolvedValueOnce({ profile, tiers: [current, { ...nextTier, priceKopecks: 54950 }] });
+		.mockResolvedValueOnce({ profile, tiers: [nextTier, current, lowTier] })
+		.mockResolvedValueOnce({ profile, tiers: [{ ...nextTier, priceKopecks: 54950 }, current] });
 	const change = vi
 		.spyOn(api, 'changeSubscriptionTier')
 		.mockRejectedValueOnce(new ApiError('price_changed', 409))

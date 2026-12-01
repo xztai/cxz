@@ -79,6 +79,12 @@ func TestIntegrationStudioExpectedAccount(t *testing.T) {
 	if saved.OwnerID != first.OwnerID || saved.Profile == nil || saved.Profile.ID != first.OwnerID {
 		t.Fatal("saved profile has the wrong owner")
 	}
+	tier := testTier(t, h.expect("POST", "/me/tiers", tierBody("Уровень", 100), 201))
+	h.expect("POST", "/me/tiers/"+tier.ID+"/archive", "", 200)
+	unarchive := "/me/tiers/" + tier.ID + "/unarchive"
+	request("POST", unarchive, "", nil, false, http.StatusForbidden, first.OwnerID)
+	request("POST", unarchive, "", nil, true, http.StatusPreconditionFailed, "999")
+	request("POST", unarchive, "", nil, true, http.StatusOK, first.OwnerID)
 
 	newTestSession(t, h, "potter")
 	second := parseProfile(request("GET", profilePath, "", nil, false, http.StatusOK))

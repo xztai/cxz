@@ -365,7 +365,7 @@ func TestIntegrationAccountDeletion(t *testing.T) {
 	h.server.files = objects
 	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Личное имя","description":"Сведения об авторе"}`, 200)
 	authorTier := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Личный уровень","description":"Сведения автора","priceKopecks":10000}`, 201))
-	h.expect("POST", "/me/tiers", `{"name":"Неиспользованный","description":"","priceKopecks":10000}`, 201)
+	h.expect("POST", "/me/tiers", `{"name":"Неиспользованный","description":"","priceKopecks":20000}`, 201)
 	authorPost := modPost(t, h, "null")
 	var imageData bytes.Buffer
 	if err := png.Encode(&imageData, image.NewNRGBA(image.Rect(0, 0, 12, 6))); err != nil {

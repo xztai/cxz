@@ -198,8 +198,8 @@ FROM users u WHERE u.id=s.author_id AND u.nickname<>'writer'`)
 UPDATE subscription_tiers t SET archived_at=now()
 FROM users u WHERE t.author_id=u.id AND u.nickname IN ('lens','writer')`)
 	accountExec(t, h, `
-INSERT INTO subscription_tiers (author_id,name,price_kopecks,position)
-SELECT id,'Работы',35000,2 FROM users WHERE nickname='writer'`)
+INSERT INTO subscription_tiers (author_id,name,price_kopecks)
+SELECT id,'Работы',35000 FROM users WHERE nickname='writer'`)
 	accountExec(t, h, `
 WITH fixtures(title,nickname,published,hidden,paid,state) AS (VALUES
  ('work-1','writer',now()-interval '6 days',NULL::timestamptz,false,'ready'),
@@ -217,7 +217,7 @@ WITH fixtures(title,nickname,published,hidden,paid,state) AS (VALUES
   CASE WHEN f.hidden IS NOT NULL THEN u.id END, CASE WHEN f.hidden IS NOT NULL THEN 'Moderation fixture' END,
   CASE WHEN f.paid THEN t.id END
  FROM fixtures f JOIN users u ON f.nickname=u.nickname
- LEFT JOIN subscription_tiers t ON t.author_id=u.id AND t.position=1
+ LEFT JOIN subscription_tiers t ON t.author_id=u.id AND t.price_kopecks=10000
  RETURNING id,author_id,title
 )
 INSERT INTO post_media(author_id,post_id,kind,filename,content_type,size_bytes,object_key,thumbnail_key,state)

@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeTierPriceExists = `-- name: ActiveTierPriceExists :one
+SELECT EXISTS (
+ SELECT 1 FROM subscription_tiers
+ WHERE author_id=$1 AND price_kopecks=$2 AND archived_at IS NULL AND id<>$3::bigint
+)
+`
+
+type ActiveTierPriceExistsParams struct {
+	AuthorID     int64
+	PriceKopecks int64
+	ExcludeID    int64
+}
+
+func (q *Queries) ActiveTierPriceExists(ctx context.Context, arg ActiveTierPriceExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeTierPriceExists, arg.AuthorID, arg.PriceKopecks, arg.ExcludeID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const archiveTier = `-- name: ArchiveTier :execrows
 UPDATE subscription_tiers SET archived_at=COALESCE(archived_at,now()) WHERE id=$1 AND author_id=$2
 `
@@ -28,9 +48,20 @@ func (q *Queries) ArchiveTier(ctx context.Context, arg ArchiveTierParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const countActiveTiers = `-- name: CountActiveTiers :one
+SELECT count(*) FROM subscription_tiers WHERE author_id=$1 AND archived_at IS NULL
+`
+
+func (q *Queries) CountActiveTiers(ctx context.Context, authorID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveTiers, authorID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createTier = `-- name: CreateTier :one
-INSERT INTO subscription_tiers (author_id,name,description,price_kopecks,position)
-SELECT $1,$2,$3,$4,COALESCE(MAX(position),0)+1 FROM subscription_tiers WHERE author_id=$1 RETURNING id, author_id, name, description, price_kopecks, position, used_at, archived_at, created_at
+INSERT INTO subscription_tiers (author_id,name,description,price_kopecks)
+VALUES ($1,$2,$3,$4) RETURNING id, author_id, name, description, price_kopecks, used_at, archived_at, created_at
 `
 
 type CreateTierParams struct {
@@ -54,7 +85,6 @@ func (q *Queries) CreateTier(ctx context.Context, arg CreateTierParams) (Subscri
 		&i.Name,
 		&i.Description,
 		&i.PriceKopecks,
-		&i.Position,
 		&i.UsedAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
@@ -121,6 +151,31 @@ func (q *Queries) DeleteUnusedTier(ctx context.Context, arg DeleteUnusedTierPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getTier = `-- name: GetTier :one
+SELECT id, author_id, name, description, price_kopecks, used_at, archived_at, created_at FROM subscription_tiers WHERE id=$1 AND author_id=$2
+`
+
+type GetTierParams struct {
+	ID       int64
+	AuthorID int64
+}
+
+func (q *Queries) GetTier(ctx context.Context, arg GetTierParams) (SubscriptionTier, error) {
+	row := q.db.QueryRow(ctx, getTier, arg.ID, arg.AuthorID)
+	var i SubscriptionTier
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorID,
+		&i.Name,
+		&i.Description,
+		&i.PriceKopecks,
+		&i.UsedAt,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const listCreators = `-- name: ListCreators :many
@@ -294,7 +349,7 @@ func (q *Queries) ListCreators(ctx context.Context, arg ListCreatorsParams) ([]L
 }
 
 const listTiers = `-- name: ListTiers :many
-SELECT id, author_id, name, description, price_kopecks, position, used_at, archived_at, created_at FROM subscription_tiers WHERE author_id = $1 ORDER BY position DESC
+SELECT id, author_id, name, description, price_kopecks, used_at, archived_at, created_at FROM subscription_tiers WHERE author_id = $1 ORDER BY price_kopecks DESC, id DESC
 `
 
 func (q *Queries) ListTiers(ctx context.Context, authorID int64) ([]SubscriptionTier, error) {
@@ -312,7 +367,6 @@ func (q *Queries) ListTiers(ctx context.Context, authorID int64) ([]Subscription
 			&i.Name,
 			&i.Description,
 			&i.PriceKopecks,
-			&i.Position,
 			&i.UsedAt,
 			&i.ArchivedAt,
 			&i.CreatedAt,
@@ -522,40 +576,29 @@ func (q *Queries) SaveProfileImage(ctx context.Context, arg SaveProfileImagePara
 	return err
 }
 
-const setTierPositions = `-- name: SetTierPositions :exec
-UPDATE subscription_tiers t SET position=ordering.position
-FROM (SELECT unnest($2::bigint[]) AS id,
-             unnest($3::integer[]) AS position) AS ordering
-WHERE t.id=ordering.id AND t.author_id=$1
+const unarchiveTier = `-- name: UnarchiveTier :one
+UPDATE subscription_tiers SET archived_at=NULL WHERE id=$1 AND author_id=$2 RETURNING id, author_id, name, description, price_kopecks, used_at, archived_at, created_at
 `
 
-type SetTierPositionsParams struct {
-	AuthorID  int64
-	TierIds   []int64
-	Positions []int32
+type UnarchiveTierParams struct {
+	ID       int64
+	AuthorID int64
 }
 
-func (q *Queries) SetTierPositions(ctx context.Context, arg SetTierPositionsParams) error {
-	_, err := q.db.Exec(ctx, setTierPositions, arg.AuthorID, arg.TierIds, arg.Positions)
-	return err
-}
-
-const tierIncludes = `-- name: TierIncludes :one
-SELECT EXISTS(SELECT 1 FROM subscription_tiers granted JOIN subscription_tiers required
-ON granted.author_id=required.author_id WHERE granted.id=$1
-AND required.id=$2 AND granted.position >= required.position)::boolean AS includes
-`
-
-type TierIncludesParams struct {
-	GrantedID  int64
-	RequiredID int64
-}
-
-func (q *Queries) TierIncludes(ctx context.Context, arg TierIncludesParams) (bool, error) {
-	row := q.db.QueryRow(ctx, tierIncludes, arg.GrantedID, arg.RequiredID)
-	var includes bool
-	err := row.Scan(&includes)
-	return includes, err
+func (q *Queries) UnarchiveTier(ctx context.Context, arg UnarchiveTierParams) (SubscriptionTier, error) {
+	row := q.db.QueryRow(ctx, unarchiveTier, arg.ID, arg.AuthorID)
+	var i SubscriptionTier
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorID,
+		&i.Name,
+		&i.Description,
+		&i.PriceKopecks,
+		&i.UsedAt,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const updateNickname = `-- name: UpdateNickname :exec
@@ -574,7 +617,7 @@ func (q *Queries) UpdateNickname(ctx context.Context, arg UpdateNicknameParams) 
 
 const updateTier = `-- name: UpdateTier :one
 UPDATE subscription_tiers SET name=$3,description=$4,price_kopecks=$5
-WHERE id=$1 AND author_id=$2 AND archived_at IS NULL RETURNING id, author_id, name, description, price_kopecks, position, used_at, archived_at, created_at
+WHERE id=$1 AND author_id=$2 AND archived_at IS NULL RETURNING id, author_id, name, description, price_kopecks, used_at, archived_at, created_at
 `
 
 type UpdateTierParams struct {
@@ -600,7 +643,6 @@ func (q *Queries) UpdateTier(ctx context.Context, arg UpdateTierParams) (Subscri
 		&i.Name,
 		&i.Description,
 		&i.PriceKopecks,
-		&i.Position,
 		&i.UsedAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,

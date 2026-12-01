@@ -16,8 +16,7 @@
 		checkoutResult,
 		priceChanged,
 		priceError,
-		selectableTier,
-		sortTiers
+		selectableTier
 	} from '#lib/reader/billing.js';
 	import { formatMoney } from '#lib/reader/format.js';
 	import {
@@ -50,7 +49,7 @@
 	const session = getSession();
 	const lifetime = new AbortController();
 	let author = $state.raw<{ profile: Profile; tiers: Tier[] }>();
-	let tiers = $derived(sortTiers(author?.tiers ?? []));
+	let tiers = $derived(author?.tiers ?? []);
 	let selectedId = $state<string>();
 	let rejected = $state<string>();
 	let selected = $derived(selectableTier(tiers.find((item) => item.id === selectedId)));

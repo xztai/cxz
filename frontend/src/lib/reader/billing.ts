@@ -66,10 +66,6 @@ export function billingError(error: unknown) {
 		: errorMessage(error);
 }
 
-export function sortTiers(tiers: Tier[]) {
-	return tiers.toSorted((a, b) => b.position - a.position);
-}
-
 export function selectableTier(tier: Tier | undefined) {
 	return tier && !tier.archived && tier.priceKopecks >= minimumPrice ? tier : undefined;
 }

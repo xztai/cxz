@@ -22,8 +22,8 @@ WITH authors AS (
  INSERT INTO creator_profiles(user_id,display_name)
  SELECT id,nickname FROM authors RETURNING user_id
 )
-INSERT INTO subscription_tiers(author_id,name,price_kopecks,position)
-SELECT user_id,'Первый уровень',10000,1 FROM profiles`, nicknames)
+INSERT INTO subscription_tiers(author_id,name,price_kopecks)
+SELECT user_id,'Первый уровень',10000 FROM profiles`, nicknames)
 	accountExec(t, h, `
 INSERT INTO subscriptions(subscriber_id,author_id,tier_id,starts_at,expires_at)
 SELECT reader.id,author.id,t.id,now()-interval '1 day',now()+interval '1 day'

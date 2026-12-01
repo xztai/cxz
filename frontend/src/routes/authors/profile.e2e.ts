@@ -18,9 +18,9 @@ const viewer: User = {
 	isAdmin: false
 };
 const tiers: Tier[] = [
-	{ id: '2', name: 'Оранжерея', priceKopecks: 45050, position: 3 },
-	{ id: '3', name: 'Гербарий', priceKopecks: 70000, position: 2 },
-	{ id: '1', name: 'Семена', priceKopecks: 20000, position: 1 }
+	{ id: '3', name: 'Гербарий', priceKopecks: 70000 },
+	{ id: '2', name: 'Оранжерея', priceKopecks: 45050 },
+	{ id: '1', name: 'Семена', priceKopecks: 20000 }
 ].map((tier) => ({ ...tier, description: 'Заметки и новые эскизы', used: true, archived: false }));
 
 function post(id: string, title: string, minimumTierName: string | null): PostListItem {
@@ -43,7 +43,7 @@ async function mockProfile(page: Page, user: User | null) {
 	);
 }
 
-test('author profile shows the current tier by position and appends public and locked posts', async ({
+test('author profile shows tiers by descending price and appends public and locked posts', async ({
 	page
 }) => {
 	await mockProfile(page, viewer);
@@ -97,8 +97,8 @@ test('author profile shows the current tier by position and appends public and l
 	await page.goto(routePath);
 	const plans = page.getByRole('region', { name: 'Уровни подписки' });
 	await expect(plans.getByRole('heading', { level: 3 })).toHaveText([
-		'Оранжерея',
 		'Гербарий',
+		'Оранжерея',
 		'Семена'
 	]);
 	const current = plans.getByRole('listitem').filter({ hasText: 'Гербарий' });

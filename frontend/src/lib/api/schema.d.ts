@@ -533,12 +533,15 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** List the current author’s tiers */
+		/**
+		 * List the current author’s tiers
+		 * @description Returns active and archived tiers in descending price and ID order with private subscription statistics.
+		 */
 		get: operations['ownTiers'];
 		put?: never;
 		/**
 		 * Create a subscription tier
-		 * @description New tier is always placed above all existing tiers, including archived tiers. Maximum 50 active tiers.
+		 * @description The price must be unique among the author’s active tiers. Maximum 50 active tiers.
 		 *
 		 *     Below 100 kopecks, a tier functions as a catalog and hierarchy entry. It cannot be purchased through checkout.
 		 */
@@ -559,12 +562,15 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
-		/** Update a subscription tier */
+		/**
+		 * Update an active subscription tier
+		 * @description A price change updates the access hierarchy. Already paid subscription prices stay fixed.
+		 */
 		put: operations['updateTier'];
 		post?: never;
 		/**
 		 * Remove a subscription tier
-		 * @description Unused tiers are deleted. Used tiers are archived and retain their place in the access hierarchy.
+		 * @description Unused tiers are deleted. Used tiers are archived and retain their price for access checks.
 		 */
 		delete: operations['deleteTier'];
 		options?: never;
@@ -589,7 +595,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/me/tiers/order': {
+	'/me/tiers/{id}/unarchive': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -597,14 +603,12 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
+		put?: never;
 		/**
-		 * Reorder active subscription tiers
-		 * @description Send every active tier ID exactly once, highest first. Unused active tiers may be moved anywhere in the
-		 *     active list. The server recalculates numeric positions while preserving the relative order of all used
-		 *     and archived tiers so that existing grants and post access are preserved. Omit archived tiers from the request.
+		 * Restore an archived subscription tier
+		 * @description Restores the tier to the public list and makes it eligible for new subscriptions. Returns the tier if already active.
 		 */
-		put: operations['reorderTiers'];
-		post?: never;
+		post: operations['unarchiveTier'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -785,7 +789,7 @@ export interface paths {
 		};
 		/**
 		 * Get a post
-		 * @description Drafts are visible to their author. Published posts can require an active subscription of the minimum tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations.
+		 * @description Drafts are visible to their author. A paid post is readable by its author and readers with a current paid grant to a tier of the same author whose current price is at least the minimum tier's price. Archived tiers use their saved prices. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations.
 		 */
 		get: operations['getPost'];
 		put?: never;
@@ -2054,12 +2058,19 @@ export interface components {
 			name: string;
 			description: string;
 			priceKopecks: components['schemas']['TierPrice'];
-			/** @description Larger values rank higher. Numeric positions may change after reordering. */
-			position: number;
-			/** @description Whether use locks the tier’s relative order with other used and archived tiers. */
+			/** @description Whether the tier has been used and must be retained for history when removed. */
 			used: boolean;
 			/** @description Always false in the public author response. */
 			archived: boolean;
+		};
+		OwnTier: components['schemas']['Tier'] & {
+			/** @description Current paid grants on this tier, including canceled renewals. Blocked subscribers are excluded. */
+			activeSubscribers: number;
+			/**
+			 * Format: int64
+			 * @description Sum of the frozen subscription prices for those grants.
+			 */
+			monthlyRevenueKopecks: number;
 		};
 		User: {
 			id: components['schemas']['EntityID'];
@@ -2927,7 +2938,7 @@ export interface components {
 				};
 			};
 		};
-		/** @description Own tiers including archive, highest first */
+		/** @description Private tier statistics including archived tiers, ordered by descending price and ID. */
 		Tiers: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
@@ -2936,7 +2947,12 @@ export interface components {
 			};
 			content: {
 				'application/json': {
-					tiers: components['schemas']['Tier'][];
+					tiers: components['schemas']['OwnTier'][];
+					/**
+					 * Format: int64
+					 * @description Sum of frozen prices across current paid grants on all the author’s tiers, including archived tiers.
+					 */
+					totalMonthlyRevenueKopecks: number;
 				};
 			};
 		};
@@ -3196,6 +3212,22 @@ export interface components {
 					error?: {
 						/** @constant */
 						code?: 'profile_required';
+					};
+				};
+			};
+		};
+		/** @description The creator profile is missing or another active tier for this author already has the requested price. */
+		TierConflict: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'profile_required' | 'tier_price_exists';
 					};
 				};
 			};
@@ -4307,7 +4339,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Public profile and active tiers ordered highest first; no email or storage keys */
+			/** @description Public profile and active tiers ordered by descending price and ID. */
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
@@ -4394,7 +4426,7 @@ export interface operations {
 			201: components['responses']['Tier'];
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
-			409: components['responses']['ProfileRequired'];
+			409: components['responses']['TierConflict'];
 			412: components['responses']['AccountChanged'];
 			415: components['responses']['BadContentType'];
 			/** @description Invalid fields or the author already has 50 active tiers. */
@@ -4441,7 +4473,7 @@ export interface operations {
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
 			404: components['responses']['ModerationNotFound'];
-			409: components['responses']['ProfileRequired'];
+			409: components['responses']['TierConflict'];
 			412: components['responses']['AccountChanged'];
 			415: components['responses']['BadContentType'];
 			422: components['responses']['InvalidRequest'];
@@ -4501,7 +4533,7 @@ export interface operations {
 			default: components['responses']['Error'];
 		};
 	};
-	reorderTiers: {
+	unarchiveTier: {
 		parameters: {
 			query?: never;
 			header: {
@@ -4510,22 +4542,21 @@ export interface operations {
 				/** @description Exactly one value matching the configured application origin, including scheme and port. */
 				Origin: components['parameters']['Origin'];
 			};
-			path?: never;
+			path: {
+				id: components['parameters']['TierID'];
+			};
 			cookie?: never;
 		};
-		requestBody: {
-			content: {
-				'application/json': {
-					ids: components['schemas']['EntityID'][];
-				};
-			};
-		};
+		requestBody?: never;
 		responses: {
-			200: components['responses']['Tiers'];
+			200: components['responses']['Tier'];
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
-			/** @description tier_order_locked if the requested order changes the relative order of used tiers, or profile_required if the creator profile is missing. */
-			409: {
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['TierConflict'];
+			412: components['responses']['AccountChanged'];
+			/** @description The author already has 50 active tiers. */
+			422: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
 					Vary: components['headers']['VaryCookie'];
@@ -4534,15 +4565,12 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['Error'] & {
 						error?: {
-							/** @enum {string} */
-							code?: 'tier_order_locked' | 'profile_required';
+							/** @constant */
+							code?: 'tier_limit';
 						};
 					};
 				};
 			};
-			412: components['responses']['AccountChanged'];
-			415: components['responses']['BadContentType'];
-			422: components['responses']['InvalidRequest'];
 			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};

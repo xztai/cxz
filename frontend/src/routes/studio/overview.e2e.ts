@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page, type Request } from '@pla
 import type {
 	Analytics,
 	OwnPostSummary,
+	OwnTier,
 	Post,
 	PostFile,
 	Profile,
@@ -30,10 +31,10 @@ const tier: Tier = {
 	name: 'Мастерская',
 	description: '',
 	priceKopecks: 15050,
-	position: 1,
 	used: false,
 	archived: false
 };
+const ownTier: OwnTier = { ...tier, activeSubscribers: 0, monthlyRevenueKopecks: 0 };
 const analytics: Analytics = {
 	from: '2026-10-20',
 	to: '2026-11-18',
@@ -86,11 +87,18 @@ function expectStudioMutation(request: Request) {
 	expect(request.headers().cookie).toContain(`csrf=${csrf}`);
 }
 
+function tierList(tiers: OwnTier[]) {
+	return {
+		tiers: tiers.toSorted((a, b) => b.priceKopecks - a.priceKopecks || Number(b.id) - Number(a.id)),
+		totalMonthlyRevenueKopecks: tiers.reduce((total, tier) => total + tier.monthlyRevenueKopecks, 0)
+	};
+}
+
 test('Studio guides setup and supports a public post before the first tier', async ({ page }) => {
 	await mockAccount(page);
 	let savedProfile: Profile | null = null;
 	let savedPost: Post | null = null;
-	let tiers: Tier[] = [{ ...tier, id: '2', archived: true }];
+	let tiers = [{ ...ownTier, id: '2', archived: true }];
 	await page.route('**/api/v1/me', (route) =>
 		route.fulfill({
 			json: { user: { ...user, nickname: savedProfile?.nickname ?? user.nickname } }
@@ -110,11 +118,11 @@ test('Studio guides setup and supports a public post before the first tier', asy
 		if (request.method() === 'POST') {
 			expectStudioMutation(request);
 			expect(request.postDataJSON().priceKopecks).toBe(15050);
-			tiers = [tier, ...tiers];
+			tiers = [...tiers, ownTier];
 			await route.fulfill({ status: 201, json: { tier } });
 			return;
 		}
-		await route.fulfill({ json: { tiers } });
+		await route.fulfill({ json: tierList(tiers) });
 	});
 	await page.route('**/api/v1/me/analytics', async (route) => {
 		expect(savedProfile).not.toBeNull();
@@ -217,7 +225,7 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [tier] } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([ownTier]) }));
 
 	let savedPost = post('7');
 	let publishAttempts = 0;
@@ -380,7 +388,7 @@ test('studio can abort an upload and retry a rate-limited file as an attachment'
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [] } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([]) }));
 	let savedPost = post('8');
 	await page.route('**/api/v1/me/posts/8', (route) => route.fulfill({ json: { post: savedPost } }));
 
@@ -454,101 +462,95 @@ test('studio can abort an upload and retry a rate-limited file as an attachment'
 	expect(attempts).toBe(2);
 });
 
-test('Studio moves unused tiers across locked tiers and reloads the order after a conflict', async ({
+test('Studio shows tier revenue and restores an archived tier after its price becomes available', async ({
 	page
 }) => {
 	await mockAccount(page);
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
-	let tiers: Tier[] = [
-		{ ...tier, id: '1', name: 'Первая', position: 6 },
-		{ ...tier, id: '2', name: 'Вторая', position: 5 },
-		{ ...tier, id: '3', name: 'Используемая', position: 4, priceKopecks: 99999999, used: true },
-		{ ...tier, id: '4', name: 'Четвёртая', position: 3 },
-		{ ...tier, id: '5', name: 'Архивная', position: 2, used: true, archived: true },
-		{ ...tier, id: '6', name: 'Последняя', position: 1 }
+	let tiers: OwnTier[] = [
+		{ ...ownTier, name: 'Эскизы', activeSubscribers: 1, monthlyRevenueKopecks: 2500 },
+		{
+			...ownTier,
+			id: '2',
+			name: 'Чертежи',
+			priceKopecks: 40000,
+			used: true,
+			activeSubscribers: 2,
+			monthlyRevenueKopecks: 5000
+		},
+		{
+			...ownTier,
+			id: '3',
+			name: 'Архивная',
+			archived: true,
+			used: true,
+			activeSubscribers: 1,
+			monthlyRevenueKopecks: 2500
+		}
 	];
-	let reorderRequests = 0;
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers } }));
-	await page.route('**/api/v1/me/tiers/order', async (route) => {
-		expectStudioMutation(route.request());
-		reorderRequests++;
-		if (reorderRequests === 1) {
-			expect(route.request().postDataJSON()).toEqual({ ids: ['2', '3', '4', '6', '1'] });
-			tiers = tiers.map((current) => (current.id === '1' ? { ...current, used: true } : current));
-			await route.fulfill({ status: 409, json: { error: { code: 'tier_order_locked' } } });
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList(tiers) }));
+	await page.route('**/api/v1/me/tiers/1', async (route) => {
+		const request = route.request();
+		expectStudioMutation(request);
+		expect(request.method()).toBe('PUT');
+		const { priceKopecks } = request.postDataJSON();
+		if (
+			tiers.some((tier) => tier.id !== '1' && !tier.archived && tier.priceKopecks === priceKopecks)
+		) {
+			await route.fulfill({ status: 409, json: { error: { code: 'tier_price_exists' } } });
 			return;
 		}
-		expect(route.request().postDataJSON()).toEqual({ ids: ['1', '3', '2', '4', '6'] });
-		const positions = { '2': 4, '3': 5 } as Record<string, number | undefined>;
-		tiers = tiers.map((current) => ({
-			...current,
-			position: positions[current.id] ?? current.position
-		}));
-		await route.fulfill({ json: { tiers } });
+		const updated = { ...tiers[0], priceKopecks };
+		tiers = [updated, ...tiers.slice(1)];
+		await route.fulfill({ json: { tier: updated } });
+	});
+	await page.route('**/api/v1/me/tiers/3/unarchive', async (route) => {
+		expectStudioMutation(route.request());
+		expect(route.request().method()).toBe('POST');
+		if (tiers[0].priceKopecks === tiers[2].priceKopecks) {
+			await route.fulfill({ status: 409, json: { error: { code: 'tier_price_exists' } } });
+			return;
+		}
+		const restored = { ...tiers[2], archived: false };
+		tiers = [...tiers.slice(0, 2), restored];
+		await route.fulfill({ json: { tier: restored } });
 	});
 
 	await page.goto('/studio/tiers');
 	const active = page.getByRole('list', { name: 'Активные уровни' });
-	const row = (name: string) =>
-		active.getByRole('listitem').filter({
-			has: page.getByRole('heading', { name, exact: true })
-		});
-	const saveOrder = page.getByRole('button', { name: 'Сохранить', exact: true });
-	const discardOrder = page.getByRole('button', { name: 'Отменить', exact: true });
 	const archive = page.getByRole('list', { name: 'Архивные уровни' });
-	const listTop = () => active.evaluate((list) => list.getBoundingClientRect().top + scrollY);
-	await expect(archive).toBeHidden();
-	await expect(saveOrder).toHaveCount(0);
-	const initialTop = await listTop();
-	const columns = async (name: string) => ({
-		price: (await row(name).getByText('/ мес.', { exact: true }).boundingBox())?.x,
-		edit: (await row(name).getByRole('button', { name: 'Изменить' }).boundingBox())?.x
-	});
-	expect(await columns('Первая')).toEqual(await columns('Используемая'));
-	await expect(row('Используемая').getByRole('button', { name: 'Ниже' })).toHaveCount(0);
-	await expect(row('Используемая').getByText('Используется')).toHaveAccessibleDescription(
-		'Взаимный порядок используемых и архивных уровней закреплён.'
-	);
-	await expect(row('Последняя').getByRole('button', { name: 'Ниже' })).toBeDisabled();
-	await row('Первая').getByRole('button', { name: 'Ниже' }).press('Enter');
-	await expect(active.getByRole('heading').first()).toHaveText('Вторая');
-	await expect(page.getByText('Порядок изменён', { exact: true })).toBeVisible();
-	await expect(saveOrder).toBeEnabled();
-	expect(await listTop()).toBeCloseTo(initialTop);
-	await expect(saveOrder).toBeInViewport();
-	await row('Первая').getByRole('button', { name: 'Выше' }).press('Enter');
-	await expect(saveOrder).toHaveCount(0);
-	await row('Четвёртая').getByRole('button', { name: 'Ниже' }).click();
-	await expect(active.getByRole('heading').last()).toHaveText('Четвёртая');
-	await discardOrder.click();
-	await expect(active.getByRole('heading').last()).toHaveText('Последняя');
-	await expect(saveOrder).toHaveCount(0);
-	await row('Первая').locator('[draggable=true]').dragTo(row('Последняя'));
-	await expect(active.getByRole('heading').last()).toHaveText('Первая');
-	expect(await listTop()).toBeCloseTo(initialTop);
-	expect(reorderRequests).toBe(0);
-	await saveOrder.click();
-	const toasts = page.locator('.toast-viewport');
-	await expect(toasts.getByText('Порядок изменился, обновляем список')).toBeVisible();
-	await expect(active.getByRole('heading')).toHaveText([
-		'Первая',
-		'Вторая',
-		'Используемая',
-		'Четвёртая',
-		'Последняя'
+	const sketches = active.getByRole('listitem').filter({ hasText: 'Эскизы' });
+	const conflict = 'Уже есть активный уровень с такой ценой.';
+	await expect(active.getByRole('heading')).toHaveText(['Чертежи', 'Эскизы']);
+	await expect(active.getByRole('listitem').first().locator('dd')).toHaveText([
+		'2',
+		/^50\s*₽$/,
+		/^50\s*%$/
 	]);
-	await expect(saveOrder).toHaveCount(0);
-	await row('Вторая').getByRole('button', { name: 'Ниже' }).click();
-	await saveOrder.click();
-	await expect(toasts.getByText('Порядок уровней сохранён.')).toBeVisible();
-	await expect(active.getByRole('heading').nth(2)).toHaveText('Вторая');
-	await expect(saveOrder).toHaveCount(0);
-	await page.getByText('Архив', { exact: true }).first().click();
-	await expect(archive.getByText('Используется')).toBeVisible();
-	await expect(archive.getByText('Архив', { exact: true })).toHaveCount(0);
-	await expect(archive).toContainText('150,5');
+	await expect(archive).toBeHidden();
+	await page.getByText('Архив', { exact: true }).click();
+	await expect(archive.locator('dd')).toHaveText(['1', /^25\s*₽$/, /^25\s*%$/]);
+	await archive.getByRole('button', { name: 'Восстановить' }).click();
+	await expect(archive.getByRole('alert')).toHaveText(conflict);
+
+	await sketches.getByRole('button', { name: 'Изменить' }).click();
+	const dialog = page.getByRole('dialog');
+	const price = dialog.getByLabel('Стоимость в месяц, ₽');
+	await price.fill('400');
+	await dialog.getByRole('button', { name: 'Сохранить' }).click();
+	await expect(dialog.getByRole('alert')).toHaveText(conflict);
+	await expect(price).toHaveValue('400');
+	await price.fill('500');
+	await dialog.getByRole('button', { name: 'Сохранить' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(active.getByRole('heading')).toHaveText(['Эскизы', 'Чертежи']);
+	await archive.getByRole('button', { name: 'Восстановить' }).click();
+	await expect(archive).toHaveCount(0);
+	await expect(active.getByRole('heading')).toHaveText(['Эскизы', 'Чертежи', 'Архивная']);
+	await expect(page.getByRole('heading', { name: 'Уровни подписки' })).toBeFocused();
+	await expect(page.getByText('Уровень восстановлен.')).toBeVisible();
 });
 
 test('Studio explains tier prices and reloads a deletion that becomes an archive', async ({
@@ -560,11 +562,11 @@ test('Studio explains tier prices and reloads a deletion that becomes an archive
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
 	let tiers = [
-		{ ...tier, name: 'Эскизы', position: 3, priceKopecks: 99 },
-		{ ...tier, id: '2', name: 'Мастерская', position: 2, priceKopecks: 100, used: true },
-		{ ...tier, id: '3', name: 'Чертежи', position: 1 }
+		{ ...ownTier, name: 'Эскизы', priceKopecks: 99 },
+		{ ...ownTier, id: '2', name: 'Мастерская', priceKopecks: 100, used: true },
+		{ ...ownTier, id: '3', name: 'Чертежи' }
 	];
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList(tiers) }));
 	await page.route('**/api/v1/me/tiers/1', async (route) => {
 		expectStudioMutation(route.request());
 		expect(route.request().method()).toBe('DELETE');
@@ -588,26 +590,14 @@ test('Studio explains tier prices and reloads a deletion that becomes an archive
 	const active = page.getByRole('list', { name: 'Активные уровни' });
 	const sketches = active.getByRole('listitem').filter({ hasText: 'Эскизы' });
 	const workshop = active.getByRole('listitem').filter({ hasText: 'Мастерская' });
-	const moveDown = sketches.getByRole('button', { name: 'Ниже' });
 	const modal = page.getByRole('dialog');
 	const paymentWarning = 'Этот уровень нельзя оформить как подписку, минимальный платёж 1 ₽';
-	await expect(sketches).toContainText('Выше в иерархии, но дешевле уровня ниже');
 	await expect(sketches).toContainText(paymentWarning);
 	await expect(workshop).not.toContainText(paymentWarning);
-	const hitArea = await moveDown.boundingBox();
-	expect(hitArea?.width).toBeGreaterThanOrEqual(32);
-	expect(hitArea?.height).toBeGreaterThanOrEqual(32);
-	const initialTop = (await active.boundingBox())?.y;
-	await moveDown.click();
-	await expect(active.getByRole('heading').first()).toHaveText('Мастерская');
-	expect((await active.boundingBox())?.y).toBe(initialTop);
-	await page.getByRole('button', { name: 'Отменить', exact: true }).click();
-	await expect(active.getByRole('heading').first()).toHaveText('Эскизы');
+	await expect(active.getByRole('heading')).toHaveText(['Чертежи', 'Мастерская', 'Эскизы']);
 	await workshop.getByRole('button', { name: 'Изменить' }).click();
 	await expect(modal.getByLabel('Стоимость в месяц, ₽')).toHaveValue('1');
-	await expect(modal).toContainText(
-		'Новая цена применится к новым подписчикам, действующие продлеваются по прежней'
-	);
+	await expect(modal).toContainText('Действующие подписки продлеваются по прежней цене.');
 	await modal.getByRole('button', { name: 'Отмена' }).click();
 	await expect(workshop.getByRole('button', { name: 'Изменить' })).toBeFocused();
 
@@ -629,7 +619,7 @@ test('Studio explains tier prices and reloads a deletion that becomes an archive
 	await expect(workshop).toHaveCount(0);
 	await page.getByText('Архив', { exact: true }).first().click();
 	await expect(page.getByRole('list', { name: 'Архивные уровни' }).getByRole('heading')).toHaveText(
-		['Эскизы', 'Мастерская']
+		['Мастерская', 'Эскизы']
 	);
 });
 
@@ -652,7 +642,7 @@ test('Studio detects older publications in one request and retries analytics on 
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [tier] } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([ownTier]) }));
 	await page.route('**/api/v1/me/posts', (route) =>
 		route.fulfill({
 			json: {
@@ -701,7 +691,7 @@ test('Studio links to the newest draft when the author has no publications', asy
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [tier] } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([ownTier]) }));
 	await page.route('**/api/v1/me/posts', (route) =>
 		route.fulfill({
 			json: { posts: [post('2'), post('1')], hasMore: false, hasPublishedPost: false }
@@ -1219,7 +1209,7 @@ test('A private read can restart session verification during an account reload',
 			await route.fulfill({ status: 401, json: { error: { code: 'unauthorized' } } });
 		} else {
 			expect(ownerId).toBe(current.id);
-			await route.fulfill({ json: { tiers: [tier] } });
+			await route.fulfill({ json: tierList([ownTier]) });
 		}
 	});
 
@@ -1278,7 +1268,7 @@ test('Studio reuses the initial overview read after verifying its matching accou
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [tier] } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([ownTier]) }));
 	await page.route('**/api/v1/me/analytics', (route) => route.fulfill({ json: analytics }));
 	await page.route('**/api/v1/me/posts', (route) => {
 		firstPageRequests++;
@@ -1465,7 +1455,7 @@ test('Studio retries loading posts and keeps a row when deletion fails', async (
 					json: { posts: deleted ? [] : [draft], hasMore: false, hasPublishedPost: false }
 				})
 	);
-	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: { tiers: [] } }));
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([]) }));
 	await page.route('**/api/v1/me/posts/7', (route) => {
 		if (route.request().method() === 'GET') return route.fulfill({ json: { post: draft } });
 		expect(route.request().method()).toBe('DELETE');

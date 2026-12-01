@@ -72,8 +72,7 @@ function mockAuthor(avatar: Profile['avatar']) {
 				description: '',
 				priceKopecks: 100,
 				used: true,
-				archived: false,
-				position: 1
+				archived: false
 			}
 		]
 	}));

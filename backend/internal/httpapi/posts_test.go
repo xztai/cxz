@@ -330,9 +330,9 @@ SELECT id,'Черновик' FROM users WHERE nickname='writer' RETURNING id`).S
 
 func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 	h := publicationHarness(t)
-	low := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Начальный","description":"","priceKopecks":99900}`, 201))
+	high := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Старший","description":"","priceKopecks":99900}`, 201))
 	mid := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Средний","description":"","priceKopecks":100}`, 201))
-	high := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Старший","description":"","priceKopecks":0}`, 201))
+	low := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Начальный","description":"","priceKopecks":0}`, 201))
 	p := postResult(t, h.expect("POST", "/me/posts", postBody(fmt.Sprintf("%q", mid.ID)), 201))
 	h.expect("PUT", "/me/posts/"+p.ID, `{"title":"Не открывать случайно","teaser":"","bodyMarkdown":"private"}`, 422)
 	h.expect("PUT", "/me/posts/"+p.ID, `{"title":"Не открывать случайно","teaser":"","bodyMarkdown":"private","minimumTierId":false}`, 422)

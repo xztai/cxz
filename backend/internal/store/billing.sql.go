@@ -111,7 +111,7 @@ func (q *Queries) BillingRecipient(ctx context.Context, id int64) (BillingRecipi
 }
 
 const billingTier = `-- name: BillingTier :one
-SELECT t.id, t.author_id, t.name, t.description, t.price_kopecks, t.position, t.used_at, t.archived_at, t.created_at FROM subscription_tiers t JOIN users u ON u.id=t.author_id
+SELECT t.id, t.author_id, t.name, t.description, t.price_kopecks, t.used_at, t.archived_at, t.created_at FROM subscription_tiers t JOIN users u ON u.id=t.author_id
 WHERE t.id=$1 AND t.archived_at IS NULL AND account_visible(u.blocked_at,u.email_verified)
 `
 
@@ -124,7 +124,6 @@ func (q *Queries) BillingTier(ctx context.Context, id int64) (SubscriptionTier, 
 		&i.Name,
 		&i.Description,
 		&i.PriceKopecks,
-		&i.Position,
 		&i.UsedAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,

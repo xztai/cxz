@@ -1288,7 +1288,7 @@ paths:
         - $ref: '#/components/parameters/AuthorNickname'
       responses:
         '200':
-          description: Public profile and active tiers ordered highest first; no email or storage keys
+          description: Public profile and active tiers ordered by descending price and ID.
           content:
             application/json:
               schema:
@@ -1348,6 +1348,7 @@ paths:
       operationId: ownTiers
       tags: [Tiers]
       summary: List the current author’s tiers
+      description: Returns active and archived tiers in descending price and ID order with private subscription statistics.
       security:
         - session: []
         - localSession: []
@@ -1367,7 +1368,7 @@ paths:
       tags: [Tiers]
       summary: Create a subscription tier
       description: |-
-        New tier is always placed above all existing tiers, including archived tiers. Maximum 50 active tiers.
+        The price must be unique among the author’s active tiers. Maximum 50 active tiers.
 
         Below 100 kopecks, a tier functions as a catalog and hierarchy entry. It cannot be purchased through checkout.
       security:
@@ -1394,7 +1395,7 @@ paths:
         '403':
           $ref: '#/components/responses/CreatorForbidden'
         '409':
-          $ref: '#/components/responses/ProfileRequired'
+          $ref: '#/components/responses/TierConflict'
         '412':
           $ref: '#/components/responses/AccountChanged'
         '415':
@@ -1427,7 +1428,8 @@ paths:
     put:
       operationId: updateTier
       tags: [Tiers]
-      summary: Update a subscription tier
+      summary: Update an active subscription tier
+      description: A price change updates the access hierarchy. Already paid subscription prices stay fixed.
       security:
         - session: []
           csrfCookie: []
@@ -1454,7 +1456,7 @@ paths:
         '404':
           $ref: '#/components/responses/ModerationNotFound'
         '409':
-          $ref: '#/components/responses/ProfileRequired'
+          $ref: '#/components/responses/TierConflict'
         '412':
           $ref: '#/components/responses/AccountChanged'
         '415':
@@ -1469,7 +1471,7 @@ paths:
       operationId: deleteTier
       tags: [Tiers]
       summary: Remove a subscription tier
-      description: Unused tiers are deleted. Used tiers are archived and retain their place in the access hierarchy.
+      description: Unused tiers are deleted. Used tiers are archived and retain their price for access checks.
       security:
         - session: []
           csrfCookie: []
@@ -1530,15 +1532,12 @@ paths:
           $ref: '#/components/responses/RateLimited'
         default:
           $ref: '#/components/responses/Error'
-  /me/tiers/order:
-    put:
-      operationId: reorderTiers
+  /me/tiers/{id}/unarchive:
+    post:
+      operationId: unarchiveTier
       tags: [Tiers]
-      summary: Reorder active subscription tiers
-      description: |
-        Send every active tier ID exactly once, highest first. Unused active tiers may be moved anywhere in the
-        active list. The server recalculates numeric positions while preserving the relative order of all used
-        and archived tiers so that existing grants and post access are preserved. Omit archived tiers from the request.
+      summary: Restore an archived subscription tier
+      description: Restores the tier to the public list and makes it eligible for new subscriptions. Returns the tier if already active.
       security:
         - session: []
           csrfCookie: []
@@ -1548,32 +1547,23 @@ paths:
           csrf: []
       parameters:
         - $ref: '#/components/parameters/ExpectedUserId'
+        - $ref: '#/components/parameters/TierID'
         - $ref: '#/components/parameters/Origin'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [ids]
-              properties:
-                ids:
-                  type: array
-                  maxItems: 50
-                  items:
-                    $ref: '#/components/schemas/EntityID'
-                  uniqueItems: true
       responses:
         '200':
-          $ref: '#/components/responses/Tiers'
+          $ref: '#/components/responses/Tier'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/CreatorForbidden'
+        '404':
+          $ref: '#/components/responses/ModerationNotFound'
         '409':
-          description: tier_order_locked if the requested order changes the relative order of used tiers, or
-            profile_required if the creator profile is missing.
+          $ref: '#/components/responses/TierConflict'
+        '412':
+          $ref: '#/components/responses/AccountChanged'
+        '422':
+          description: The author already has 50 active tiers.
           content:
             application/json:
               schema:
@@ -1584,18 +1574,12 @@ paths:
                         properties:
                           code:
                             type: string
-                            enum: [tier_order_locked, profile_required]
+                            const: tier_limit
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
             Vary:
               $ref: '#/components/headers/VaryCookie'
-        '412':
-          $ref: '#/components/responses/AccountChanged'
-        '415':
-          $ref: '#/components/responses/BadContentType'
-        '422':
-          $ref: '#/components/responses/InvalidRequest'
         '429':
           $ref: '#/components/responses/RateLimited'
         default:
@@ -2033,10 +2017,10 @@ paths:
       operationId: getPost
       tags: [Posts]
       summary: Get a post
-      description: Drafts are visible to their author. Published posts can require an active subscription of the minimum
-        tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly
-        hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate
-        operations.
+      description: Drafts are visible to their author. A paid post is readable by its author and readers with a current paid
+        grant to a tier of the same author whose current price is at least the minimum tier's price. Archived tiers use their
+        saved prices. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked
+        authors return 404 not_found. Author studio and administrator detail are separate operations.
       security:
         - session: []
         - localSession: []
@@ -4869,7 +4853,7 @@ components:
           $ref: '#/components/schemas/TierPrice'
     Tier:
       type: object
-      required: [id, name, description, priceKopecks, position, used, archived]
+      required: [id, name, description, priceKopecks, used, archived]
       properties:
         id:
           $ref: '#/components/schemas/EntityID'
@@ -4879,15 +4863,27 @@ components:
           type: string
         priceKopecks:
           $ref: '#/components/schemas/TierPrice'
-        position:
-          type: integer
-          description: Larger values rank higher. Numeric positions may change after reordering.
         used:
           type: boolean
-          description: Whether use locks the tier’s relative order with other used and archived tiers.
+          description: Whether the tier has been used and must be retained for history when removed.
         archived:
           type: boolean
           description: Always false in the public author response.
+    OwnTier:
+      allOf:
+        - $ref: '#/components/schemas/Tier'
+        - type: object
+          required: [activeSubscribers, monthlyRevenueKopecks]
+          properties:
+            activeSubscribers:
+              type: integer
+              minimum: 0
+              description: Current paid grants on this tier, including canceled renewals. Blocked subscribers are excluded.
+            monthlyRevenueKopecks:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Sum of the frozen subscription prices for those grants.
     User:
       type: object
       required: [id, email, nickname, emailVerified, isAdmin]
@@ -6131,17 +6127,22 @@ components:
         Vary:
           $ref: '#/components/headers/VaryCookie'
     Tiers:
-      description: Own tiers including archive, highest first
+      description: Private tier statistics including archived tiers, ordered by descending price and ID.
       content:
         application/json:
           schema:
             type: object
-            required: [tiers]
+            required: [tiers, totalMonthlyRevenueKopecks]
             properties:
               tiers:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Tier'
+                  $ref: '#/components/schemas/OwnTier'
+              totalMonthlyRevenueKopecks:
+                type: integer
+                format: int64
+                minimum: 0
+                description: Sum of frozen prices across current paid grants on all the author’s tiers, including archived tiers.
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'
@@ -6448,6 +6449,24 @@ components:
                       code:
                         type: string
                         const: profile_required
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+    TierConflict:
+      description: The creator profile is missing or another active tier for this author already has the requested price.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code:
+                        type: string
+                        enum: [profile_required, tier_price_exists]
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'
