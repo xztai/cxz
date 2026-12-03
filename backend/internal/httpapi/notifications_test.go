@@ -457,7 +457,6 @@ func TestIntegrationNotificationVisibility(t *testing.T) {
 	assertNeutral(ln)
 	assertUnread(t, reader.expect("GET", notificationPath+"/summary", "", 200), 1)
 	accountExec(t, h, "UPDATE posts SET published_at=now() WHERE id=$1", older)
-	// Comment hints require discussion access and current comment visibility.
 	comment := accountQuery[int64](t, h, `INSERT INTO post_comments(post_id,user_id,body)
 		VALUES($1,$2,'Секретный комментарий') RETURNING id`, older, user)
 	restored := notice(user, notifications.ContentRestored, fmt.Sprintf(`{"targetKind":"comment","targetId":%d}`, comment))

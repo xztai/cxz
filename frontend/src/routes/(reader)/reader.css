@@ -48,9 +48,6 @@
 .reader-muted {
 	color: var(--muted);
 }
-.reader-pagination {
-	margin-top: 16px;
-}
 .reader-amount {
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;

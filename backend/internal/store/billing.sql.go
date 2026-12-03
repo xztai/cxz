@@ -745,38 +745,6 @@ func (q *Queries) PaymentByID(ctx context.Context, id string) (Payment, error) {
 	return i, err
 }
 
-const paymentByProvider = `-- name: PaymentByProvider :one
-SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold FROM payments WHERE provider_id=$1
-`
-
-func (q *Queries) PaymentByProvider(ctx context.Context, providerID string) (Payment, error) {
-	row := q.db.QueryRow(ctx, paymentByProvider, providerID)
-	var i Payment
-	err := row.Scan(
-		&i.ID,
-		&i.AgreementID,
-		&i.TierID,
-		&i.AmountKopecks,
-		&i.Renewal,
-		&i.SaveMethod,
-		&i.RequestBody,
-		&i.ProviderID,
-		&i.ConfirmationUrl,
-		&i.Status,
-		&i.CreatedAt,
-		&i.FirstSentAt,
-		&i.AvailableAt,
-		&i.LeaseUntil,
-		&i.CompletedAt,
-		&i.PeriodStart,
-		&i.PeriodEnd,
-		&i.FailureCode,
-		&i.Attempts,
-		&i.ModerationHold,
-	)
-	return i, err
-}
-
 const paymentDetails = `-- name: PaymentDetails :one
 SELECT p.id,p.agreement_id,p.amount_kopecks,p.status,p.renewal,p.created_at,p.period_start,p.period_end,p.failure_code,
  p.confirmation_url,p.moderation_hold,u.nickname,cp.display_name,p.tier_id,t.name AS tier_name,(u.deleted_at IS NOT NULL)::boolean AS author_deleted,

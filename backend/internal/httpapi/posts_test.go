@@ -316,7 +316,6 @@ SELECT id,'Черновик' FROM users WHERE nickname='writer' RETURNING id`).S
 	h.expect("POST", "/me/posts/"+draftIDs[0]+"/publish", "", 200)
 	h.expect("PUT", "/me/posts/"+older.ID, postBody(fmt.Sprintf("%q", tier.ID)), 200)
 	checkPage(publishedPage, []string{draftIDs[0], older.ID}, false, true)
-	// Publishing the older ID again gives it the newest publication date.
 	h.expect("POST", "/me/posts/"+older.ID+"/unpublish", "", 200)
 	h.expect("POST", "/me/posts/"+older.ID+"/publish", "", 200)
 	checkPage(publishedPage, []string{older.ID, draftIDs[0]}, false, true)
@@ -344,7 +343,6 @@ func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 	if err := png.Encode(&img, image.NewNRGBA(image.Rect(0, 0, 1200, 600))); err != nil {
 		t.Fatal(err)
 	}
-	// Preserve original trailing data; thumbnails are separate, fully decoded PNGs.
 	original := append(img.Bytes(), []byte("ORIGINAL-METADATA")...)
 	uploadFile(t, h, p.ID, "image", "photo.png", original, false, 403)
 	uploadFile(t, h, p.ID, "image", "fake.png", []byte("<script>bad()</script>"), true, 422)
@@ -400,7 +398,6 @@ func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 	if !strings.HasPrefix(headers.Get("Content-Disposition"), "attachment;") || headers.Get("Content-Type") != "application/octet-stream" {
 		t.Fatal("attachment rendered inline")
 	}
-	// Anonymous requests cannot discover a draft, even when they know its media IDs.
 	h.client = &http.Client{}
 	h.expect("GET", "/posts/"+p.ID, "", 404)
 	for _, f := range files {
@@ -472,7 +469,6 @@ func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 			mediaRequest(t, h, "HEAD", sample.file.URL, "", 200)
 		}
 	}
-	// Revoked, expired and not-yet-active subscriptions all lose access immediately.
 	for _, change := range []string{"revoked_at=now()", "expires_at=now()-interval '1 second',starts_at=now()-interval '1 day'", "starts_at=now()+interval '1 hour'"} {
 		fixtureSubscription(t, h, high.ID)
 		if _, err := h.pool.Exec(t.Context(), "UPDATE subscriptions SET "+change); err != nil {
@@ -493,7 +489,6 @@ func TestIntegrationPublicationsAccessAndMedia(t *testing.T) {
 	locked(mid.Name)
 	h.client, h.csrf = ownerClient, ownerCSRF
 	h.expect("PUT", "/me/posts/"+p.ID, postBody(fmt.Sprintf("%q", other.ID)), 422)
-	// Public lists never include full bodies or filenames, even for the owner.
 	listing := h.expect("GET", "/authors/writer/posts", "", 200)
 	if strings.Contains(listing, "Секретный текст") || strings.Contains(listing, "photo.png") {
 		t.Fatal("list leaked content")
@@ -649,7 +644,6 @@ func TestIntegrationMediaCleanupRetriesAndReservations(t *testing.T) {
 		t.Fatal("cleanup tombstones retained", err)
 	}
 	mediaRequest(t, h, "GET", f.URL, "", 200)
-	// Requests without both exact Origin and cookie/header CSRF cannot mutate posts.
 	for _, origin := range []string{"", "http://example.test.evil", "https://example.test", "http://example.test:80"} {
 		req, err := http.NewRequestWithContext(t.Context(), "DELETE", h.url+"/api/v1/me/posts/"+p.ID, nil)
 		if err != nil {

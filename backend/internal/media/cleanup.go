@@ -19,7 +19,6 @@ const (
 
 var managedMediaPrefixes = [...]string{"posts/", "profiles/"}
 
-// Cleaner retains an orphan-scan position for one worker. A new cleaner starts at the first prefix.
 type Cleaner struct {
 	q        *store.Queries
 	objects  Objects
@@ -32,7 +31,6 @@ func NewCleaner(q *store.Queries, objects Objects, pageSize int) *Cleaner {
 	return &Cleaner{q: q, objects: objects, pageSize: pageSize}
 }
 
-// RunCycle retries tombstones and multipart cleanup, then scans from the current orphan checkpoint.
 func (c *Cleaner) RunCycle(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -120,7 +118,6 @@ func (c *Cleaner) cleanupOrphans(ctx context.Context, before time.Time) error {
 					if ctx.Err() != nil {
 						return errors.Join(deletionErr, err, ctx.Err())
 					}
-					// A failed deletion leaves the object in storage for the next pass.
 					deletionErr = err
 				}
 			}

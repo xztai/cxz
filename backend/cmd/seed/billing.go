@@ -196,7 +196,6 @@ func (s *seeder) paid(f paidFixture) error {
 	return nil
 }
 
-// Analytics events are authored as one-time purchases on distinct agreements.
 func (s *seeder) analyticsPayment(user, tier string, daysAgo int) error {
 	start := s.now.AddDate(0, 0, -daysAgo)
 	return s.paid(paidFixture{user: user, tier: tier, firstStart: start, months: 1})
@@ -263,7 +262,6 @@ func (s *seeder) createBilling() error {
 			}
 		}
 	}
-	// Existing payments keep the tier ID and show its new name in the API.
 	tier := s.tiers[levEntry]
 	updated, err := s.q.UpdateTier(s.ctx, store.UpdateTierParams{
 		ID: tier.ID, AuthorID: tier.AuthorID, Name: levEntry, Description: tier.Description, PriceKopecks: tier.PriceKopecks,

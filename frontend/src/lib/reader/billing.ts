@@ -6,7 +6,6 @@ export const minimumPriceNote = 'Минимальный платёж 1 ₽, эт
 export const paymentsUnavailable = 'Оплата временно недоступна';
 export const isPaymentId = (id: string) => /^[A-Za-z0-9_-]+$/.test(id);
 
-// Keep provider and moderation details out of user-facing payment messages.
 const failureReasons = new Map([
 	['payment_canceled', 'Оплата не прошла.'],
 	['provider_rejected', 'Оплата не прошла.'],

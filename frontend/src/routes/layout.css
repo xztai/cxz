@@ -123,8 +123,7 @@ input {
 	font-size: 13px;
 	font-weight: 700;
 }
-.field input,
-.search-input {
+.field input {
 	width: 100%;
 	min-height: 50px;
 	border: 1px solid #aeb6ca;

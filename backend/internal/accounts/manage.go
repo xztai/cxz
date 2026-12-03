@@ -393,7 +393,6 @@ func clearEmailChangeNotice(ctx context.Context, q *store.Queries, userID int64)
 }
 
 func (s *Service) notifySecurity(ctx context.Context, tx pgx.Tx, userID int64, kind notifications.Type) {
-	// The random event identifier is independent of credentials and action tokens.
 	_ = s.notices.Emit(ctx, tx, notifications.Event{
 		Type: kind, RecipientID: userID, DedupeKey: string(kind) + ":" + rand.Text(),
 	})

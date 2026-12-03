@@ -208,7 +208,6 @@ func (s *Service) checkLoginLimit(ctx context.Context, email, ip string) error {
 	if hits >= 10 {
 		return problem("rate_limit", "Слишком много попыток. Попробуйте через 15 минут.")
 	}
-	// Account risk adds a bounded delay, never a global account lockout.
 	risk, err := s.q.FailedLoginHits(ctx, auth.Digest("risk:"+email))
 	if err != nil {
 		return err
@@ -371,7 +370,6 @@ func (s *Service) queueAction(ctx context.Context, q *store.Queries, u store.Use
 	return q.QueueMail(ctx, store.QueueMailParams{Recipient: u.Email, Subject: subject, Body: encrypted, TokenHash: auth.Digest(token), ExpiresAt: expires})
 }
 
-// Only include a local, canonical destination in a verification link.
 func validVerificationReturn(next string) bool {
 	if len(next) > 2048 || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") ||
 		strings.ContainsAny(next, "\\\r\n\t") {

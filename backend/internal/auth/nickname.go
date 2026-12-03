@@ -4,7 +4,6 @@ import "strings"
 
 const DeletedAuthorNickname = "deleted"
 
-// NormalizeNickname accepts only URL-safe ASCII characters, without Unicode folding.
 func NormalizeNickname(value string) (string, bool) {
 	if len(value) < 3 || len(value) > 30 {
 		return "", false

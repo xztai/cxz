@@ -263,7 +263,6 @@ func TestIntegrationBillingCheckoutReplayTerms(t *testing.T) {
 			}
 			tier := f.low.ID
 			if tc.tierChanged {
-				// Free the catalog price while the open payment retains its original amount.
 				accountExec(t, f.h, "UPDATE subscription_tiers SET price_kopecks=12000 WHERE id=$1", mustID(t, f.low.ID))
 				tier = f.high.ID
 				tc.livePrice = tc.price
@@ -362,7 +361,6 @@ func TestIntegrationBillingConcurrentWorkerRestartAndUnknownResults(t *testing.T
 	f := billingHarness(t, false)
 	f.provider.loseResponse = true
 	f.process(t)
-	// Restart with the same database and provider. Reuse the exact stored payload/key.
 	restarted, err := billing.NewWithProvider(f.h.pool, config.Config{Origin: "http://example.test", OutboxKeys: testOutboxKey, YooKassaShopID: "1531842", YooKassaAPIKey: "test_key"}, f.provider)
 	if err != nil {
 		t.Fatal(err)

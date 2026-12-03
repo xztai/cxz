@@ -206,7 +206,13 @@ func run(ctx context.Context, cfg settings, reset, dryRun bool) error {
 	s.now = s.now.UTC()
 	ffmpeg, _ := exec.LookPath("ffmpeg")
 	if dryRun {
-		fmt.Printf("Dry run: %d аккаунта, 35 профилей, 15 именованных сценариев читателей. ffmpeg: %t.\n", len(accounts), ffmpeg != "")
+		profiles := 0
+		for _, user := range accounts {
+			if user.topic != "" {
+				profiles++
+			}
+		}
+		fmt.Printf("Сценарии сида: аккаунтов — %d, профилей — %d, читательских сценариев — %d. ffmpeg: %t.\n", len(accounts), profiles, len(readers), ffmpeg != "")
 		switch {
 		case reset:
 			fmt.Println("Действие: пересоздать данные домена " + emailSuffix)

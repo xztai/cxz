@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 
 const csrf = 'a'.repeat(43);
 const user = {

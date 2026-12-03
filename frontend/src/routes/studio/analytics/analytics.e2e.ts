@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { test } from '../../../../tests/mocked-session.js';
+import { expect } from '@playwright/test';
 import type { Analytics } from '#lib/api/client.js';
 
 test.use({

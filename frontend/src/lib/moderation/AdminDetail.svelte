@@ -44,7 +44,6 @@
 	function complete(message: string) {
 		notice(message);
 		refresh();
-		// The old control is removed while the current state reloads.
 		void tick().then(() => document.getElementById('main')?.focus({ preventScroll: true }));
 	}
 </script>

@@ -71,8 +71,6 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, event Event) error {
 	return s.EmitBatch(ctx, tx, []Event{event})
 }
 
-// EmitBatch writes events of one type for distinct recipients. Each recipient
-// can have distinct parameters and keys.
 func (s *Service) EmitBatch(ctx context.Context, tx pgx.Tx, events []Event) (err error) {
 	defer func() {
 		if err != nil {

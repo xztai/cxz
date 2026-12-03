@@ -274,7 +274,6 @@ func readSnapshot(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) {
 
 func postModeration(hidden pgtype.Timestamptz) *PostModeration {
 	if hidden.Valid {
-		// The studio exposes the fact of moderation without the internal reason.
 		return &PostModeration{Hidden: true}
 	}
 	return nil

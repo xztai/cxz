@@ -14,7 +14,8 @@ releases = {
 }
 destination = Path(sys.argv[1])
 destination.mkdir(parents=True, exist_ok=True)
-for name, (repo, version, platform, checksum) in releases.items():
+for name in sys.argv[2:] or releases:
+    repo, version, platform, checksum = releases[name]
     url = f'https://github.com/{repo}/releases/download/v{version}/{name}_{version}_{platform}.tar.gz'
     with urllib.request.urlopen(url, timeout=120) as response:
         data = response.read()

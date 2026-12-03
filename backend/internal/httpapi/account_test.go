@@ -145,7 +145,6 @@ func TestIntegrationAccountCurrentPasswordQuota(t *testing.T) {
 	badChange := `{"currentPassword":"wrong","newPassword":"replacement password 456"}`
 	badDelete := `{"password":"wrong","nickname":"author"}`
 	modCode(t, h.expect("POST", "/me/password", badChange, 422), "current_password_invalid")
-	// A successful password check in a different endpoint leaves the failure in the window.
 	h.expect("POST", "/me/email", emailChangeBody("good@example.com", accountPassword), 202)
 	modCode(t, h.expect("DELETE", "/me", badDelete, 422), "current_password_invalid")
 	modCode(t, h.expect("POST", "/me/email", emailChangeBody("other@example.com", "wrong"), 422), "current_password_invalid")

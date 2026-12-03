@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 import type { Notification, Payment, User } from '#lib/api/client.js';
 import { notification, noticePayment, updatedAt } from '../../lib/notifications/fixtures.ts';
 
@@ -67,7 +68,7 @@ test('opens the mobile inbox and keeps tab and category filters in the URL', asy
 			json: { notifications: matches ? [notification()] : [], nextCursor: null }
 		});
 	});
-	await page.goto('/');
+	await page.goto('/feed');
 	await page.getByRole('link', { name: /^Уведомления/ }).click();
 	await expect(page).toHaveURL(/\/notifications$/);
 	await expect(page.getByRole('heading', { name: 'Уведомления', exact: true })).toBeVisible();

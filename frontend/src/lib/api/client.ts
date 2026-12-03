@@ -28,18 +28,18 @@ export type FeedQuery = NonNullable<operations['feed']['parameters']['query']>;
 export type Notification = components['schemas']['Notification'];
 export type NotificationCategory = components['schemas']['NotificationCategory'];
 export type NotificationPreference = components['schemas']['NotificationPreference'];
-export type NotificationQuery = NonNullable<operations['listNotifications']['parameters']['query']>;
-export type ReadAllNotificationsInput = components['schemas']['ReadAllNotificationsInput'];
-export type UpdateNotificationPreferencesInput =
+type NotificationQuery = NonNullable<operations['listNotifications']['parameters']['query']>;
+type ReadAllNotificationsInput = components['schemas']['ReadAllNotificationsInput'];
+type UpdateNotificationPreferencesInput =
 	components['schemas']['UpdateNotificationPreferencesInput'];
 export type OwnPostStatus = Required<
 	NonNullable<operations['ownPosts']['parameters']['query']>
 >['status'];
 export type Analytics = components['schemas']['Analytics'];
-export type RegisterInput = components['schemas']['Register'];
+type RegisterInput = components['schemas']['Register'];
 export type ReportInput = components['schemas']['ReportInput'];
-export type ModerationActionInput = components['schemas']['ModerationActionInput'];
-export type CloseReportInput = components['schemas']['CloseReportInput'];
+type ModerationActionInput = components['schemas']['ModerationActionInput'];
+type CloseReportInput = components['schemas']['CloseReportInput'];
 export type AdminReportsQuery = NonNullable<operations['adminReports']['parameters']['query']>;
 export type AdminAuditQuery = NonNullable<
 	operations['adminModerationAudit']['parameters']['query']

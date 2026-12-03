@@ -14,7 +14,7 @@ export type AdminLive = AdminReportDetail['live'];
 export type AdminAudit = Schema['AdminAuditEntry'];
 export type AdminReport = Schema['AdminReport'];
 export type AdminAccount = Schema['AdminAccountData'];
-export type AdminAction = AdminMutation['action'];
+type AdminAction = AdminMutation['action'];
 
 export const actions = {
 	resolve: {

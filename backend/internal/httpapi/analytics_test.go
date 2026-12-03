@@ -67,7 +67,6 @@ func TestIntegrationAnalyticsConfirmedPaymentsUTCAndActiveSnapshot(t *testing.T)
 	f := billingHarness(t, true)
 	f.paid(t)
 	h := f.h
-	// Identical repeated provider events cannot change payment counts/sums.
 	for range 3 {
 		if err := f.svc.Webhook(t.Context(), "remote-"+f.payment.ID); err != nil {
 			t.Fatal(err)
@@ -117,7 +116,6 @@ func TestIntegrationAnalyticsConfirmedPaymentsUTCAndActiveSnapshot(t *testing.T)
 			t.Fatal("private billing data exposed")
 		}
 	}
-	// A second creator cannot request another author's aggregates with injected parameters.
 	newTestSession(t, h, "another_creator")
 	h.expect("PUT", "/me/profile", `{"nickname":"another_creator","displayName":"Другой автор","description":""}`, 200)
 	other := get("from=2026-01-31&to=2026-02-02&authorId=1")
@@ -140,7 +138,6 @@ func TestIntegrationAnalyticsConfirmedPaymentsUTCAndActiveSnapshot(t *testing.T)
 		t.Fatal("blocked subscriber counted")
 	}
 	h.expect("GET", "/me/analytics?from=2024-01-01&to=2025-01-01", "", 422)
-	// The provider uniqueness constraint is the second defense against duplicate money.
 	if _, err := h.pool.Exec(t.Context(), "INSERT INTO payments(id,agreement_id,tier_id,amount_kopecks,renewal,save_method,request_body,provider_id,status) VALUES('duplicate',$1,$2,10000,false,false,'{}','provider-next','succeeded')", mustID(t, f.payment.AgreementID), mustID(t, f.low.ID)); err == nil {
 		t.Fatal("duplicate provider payment allowed")
 	}

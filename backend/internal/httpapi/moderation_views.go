@@ -318,7 +318,6 @@ type adminContentModeration struct {
 func (t moderationTarget) live(ctx context.Context, q *store.Queries) (any, error) {
 	switch t.kind {
 	case "post":
-		// Admin review includes drafts and paywalled bodies and uses only attached, ready files.
 		p, err := q.ModerationPostDetail(ctx, t.id)
 		if err != nil {
 			return nil, err

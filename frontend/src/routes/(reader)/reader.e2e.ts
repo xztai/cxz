@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 import type {
 	FeedPost,
 	Payment,
@@ -923,7 +924,6 @@ test('payment history honors Retry-After, deduplicates offsets and opens a row o
 		.getByRole('cell', { name: '150,50 ₽', exact: true });
 	await cell.scrollIntoViewIfNeeded();
 	const box = (await cell.boundingBox())!;
-	// The amount cell hits the stretched payment link.
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 	await expect(page).toHaveURL(paymentPath);
 	await expect(page.getByRole('heading', { name: 'Платёж на проверке' })).toBeVisible();

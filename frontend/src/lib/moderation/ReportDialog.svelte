@@ -48,7 +48,6 @@
 		issue = undefined;
 		let done = false;
 		try {
-			// A repeated report has the same 202 response and the same UI.
 			await api.report(target, { reason, comment }, controller.signal);
 			if (controller.signal.aborted) return;
 			done = true;

@@ -162,7 +162,6 @@ func TestIntegrationOwnTierStatisticsUseFrozenPrices(t *testing.T) {
 	h.expect("POST", "/me/tiers/"+f.low.ID+"/archive", "", 200)
 	empty := testTier(t, h.expect("POST", "/me/tiers", tierBody("Без подписок", 500), 201))
 
-	// Multiple frozen prices, including a second paid grant on the archived tier.
 	accountExec(t, h, `
 WITH fixtures(nickname,tier_id,price,starts_at,expires_at,revoked_at,blocked_at,email_verified) AS (VALUES
  ('second_paid',$1::bigint,11000,now()-interval '1 day',now()+interval '1 day',NULL::timestamptz,NULL::timestamptz,true),

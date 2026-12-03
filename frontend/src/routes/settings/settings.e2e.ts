@@ -1,3 +1,4 @@
+import { test as mockedTest } from '../../../tests/mocked-session.js';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -5,9 +6,7 @@ const oldPassword = 'settings-example-password';
 const newPassword = 'updated-settings-example-password';
 const mailURL = process.env.E2E_ACCOUNT_MAIL_URL;
 
-test('guards settings before any private request and returns there after login', async ({
-	page
-}) => {
+mockedTest('guards settings before private requests and returns after login', async ({ page }) => {
 	let signedIn = false;
 	let sessionRequests = 0;
 	const user = {

@@ -21,7 +21,6 @@ func (s *seeder) createNotifications() error {
 	if err != nil {
 		return err
 	}
-	s.tiers[tier.Name] = tier
 	post, err := s.addPost(denis, "Записки читателя", "Книжные встречи.", "## Первая встреча", "", 4)
 	if err != nil {
 		return err
@@ -108,8 +107,10 @@ func (s *seeder) createNotifications() error {
 	}); err != nil {
 		return err
 	}
-	if _, err := s.tx.Exec(s.ctx, `UPDATE notifications SET read_at=statement_timestamp()
-		WHERE user_id=$1 AND id%3=0`, recipient); err != nil {
+	if _, err := s.tx.Exec(s.ctx, `WITH ordered AS (
+			SELECT id,row_number() OVER (ORDER BY id) AS position FROM notifications WHERE user_id=$1
+		) UPDATE notifications n SET read_at=statement_timestamp() FROM ordered
+		WHERE n.id=ordered.id AND ordered.position%3=0`, recipient); err != nil {
 		return err
 	}
 	// Seed posts represent historical publications.

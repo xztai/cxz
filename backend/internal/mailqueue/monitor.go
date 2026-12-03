@@ -33,13 +33,11 @@ func (m *Monitor) Refresh(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 	m.mu.Lock()
 	m.lastPoll = time.Now()
 	m.mu.Unlock()
-	logger.Info("mail queue state", "pending", stats.Pending, "failed", stats.Failed, "oldest_seconds", stats.OldestSeconds)
 	if stats.Failed > 0 || stats.OldestSeconds > 300 {
 		logger.Error("mail delivery degraded", "pending", stats.Pending, "failed", stats.Failed, "oldest_seconds", stats.OldestSeconds)
 	}
 }
 
-// Status is served only by the internal worker, separately from process liveness.
 func Status(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m *Monitor) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()

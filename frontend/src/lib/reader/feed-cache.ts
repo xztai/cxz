@@ -6,7 +6,7 @@ const feedLifetime = 5 * 60_000;
 const authorRequestLimit = 3;
 
 export type TierNames = ReadonlyMap<string, string>;
-export type SavedFeed = {
+type SavedFeed = {
 	filterKey: string;
 	authors: FeedAuthor[];
 	posts: FeedPost[];

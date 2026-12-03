@@ -24,7 +24,6 @@
 
 	function loadProfile() {
 		const nickname = data.nickname;
-		// Track retries even when the route parameter is unchanged.
 		void retryCount;
 		const controller = new AbortController();
 		author = null;

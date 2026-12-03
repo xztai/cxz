@@ -6,8 +6,7 @@ RUN npm install --global pnpm@12.18.0
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY frontend/ ./
-RUN pnpm build
-RUN pnpm prune --prod --ignore-scripts
+RUN node --run build && pnpm prune --prod --ignore-scripts
 
 FROM base AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000

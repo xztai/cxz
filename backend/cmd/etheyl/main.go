@@ -251,7 +251,6 @@ func createAdmin(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 	return err
 }
 
-// Server-side limits complement handler cancellation, including clients that disconnect.
 func openPool(ctx context.Context, url string, command string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {

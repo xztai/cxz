@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 import type {
 	Analytics,
 	OwnPostSummary,
