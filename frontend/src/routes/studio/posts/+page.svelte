@@ -9,6 +9,7 @@
 	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 	import { formatPostDate } from '#lib/studio/format.js';
+	import { PostDraftStore } from './draft.js';
 	import { maxPage, postsDependency, postsHref } from './listing.js';
 	import type { PageProps } from './$types';
 
@@ -127,6 +128,7 @@
 		try {
 			try {
 				await detail.request(ownerId, post.id);
+				if (action === 'delete') new PostDraftStore(ownerId, post.id).remove();
 			} catch (error) {
 				if (isActive() && onSamePage()) rowErrors[post.id] = errorMessage(error);
 				return;

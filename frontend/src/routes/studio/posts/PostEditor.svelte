@@ -1,23 +1,18 @@
 <script lang="ts">
-	import { goto, invalidate } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { HtmlRenderer, Parser } from 'commonmark';
-	import { untrack } from 'svelte';
-	import {
-		api,
-		errorMessage,
-		type Post,
-		type PostFile,
-		type PostInput,
-		type Tier
-	} from '#lib/api/client.js';
+	import { onDestroy, untrack } from 'svelte';
+	import { api, errorMessage, type Post, type PostFile, type Tier } from '#lib/api/client.js';
 	import HiddenPostNotice from '#lib/moderation/HiddenPostNotice.svelte';
 	import ReaderDialog from '#lib/reader/ReaderDialog.svelte';
 	import { hiddenPostPublishNote } from '#lib/moderation/labels.js';
 	import Icon from '#lib/components/Icon.svelte';
 	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
+	import { formatDate } from '#lib/reader/format.js';
+	import { PostDraftStore, postFields, sameFields } from './draft.js';
 	import PostAttachments from './PostAttachments.svelte';
 
 	let {
@@ -31,24 +26,26 @@
 	const initial = untrack(() => initialPost);
 	let post = $state.raw(initial);
 	let hidden = $derived(post?.moderation?.hidden);
-	let fields = $state<PostInput>({
-		title: initial?.title ?? '',
-		teaser: initial?.teaser ?? '',
-		bodyMarkdown: initial?.bodyMarkdown ?? '',
-		minimumTierId: initial?.minimumTierId ?? null
-	});
+	const store = new PostDraftStore(ownerId, initial?.id);
+	const original = postFields(initial);
+	const copy = store.read();
+	const recoverable = copy && !sameFields(copy.fields, original) ? copy : null;
+	if (copy && !recoverable) store.write(null);
+	const restored = recoverable && sameFields(recoverable.base, original) ? recoverable : null;
+	let alternative = $state.raw(restored ? null : recoverable);
+	let fields = $state(restored?.fields ?? original);
+	let base = $derived(postFields(post));
+	let dirty = $derived(!sameFields(fields, base));
+	let savedAt = $state(recoverable?.savedAt);
+	let draftStatus = $state<'idle' | 'pending' | 'restored' | 'saved' | 'unavailable' | 'conflict'>(
+		restored ? 'restored' : 'idle'
+	);
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	let operation = $state<'save' | 'publish' | 'unpublish' | 'delete'>();
 	let deleting = $state(false);
 	let deleteError = $state('');
 	let saved = $state(untrack(() => !!initial && page.state.postEditorSaved === initial.id));
-	const savedStatus = $derived(
-		saved &&
-			post &&
-			fields.title === post.title &&
-			fields.teaser === post.teaser &&
-			fields.bodyMarkdown === post.bodyMarkdown &&
-			fields.minimumTierId === post.minimumTierId
-	);
+	const savedStatus = $derived(saved && !dirty);
 
 	let retrying = $state(false);
 	let attachmentsBusy = $state(false);
@@ -60,6 +57,55 @@
 		tiers?.filter((tier) => !tier.archived || tier.id === post?.minimumTierId) ?? []
 	);
 	const currentTierId = $derived(post?.minimumTierId);
+
+	function clearDraft() {
+		clearTimeout(timer);
+		timer = undefined;
+		draftStatus = 'idle';
+		if (!savedAt) return;
+		const result = store.write(null);
+		if (result === 'unavailable') draftStatus = result;
+		else savedAt = undefined;
+	}
+
+	function flushDraft() {
+		clearTimeout(timer);
+		timer = undefined;
+		if (alternative) return;
+		if (!dirty) {
+			clearDraft();
+			return;
+		}
+		const time = new Date().toISOString();
+		const result = store.write({ base, fields, savedAt: time });
+		draftStatus = result === 'ok' ? 'saved' : result;
+		if (result === 'ok') savedAt = time;
+	}
+
+	function scheduleDraft() {
+		clearTimeout(timer);
+		draftStatus = 'pending';
+		timer = setTimeout(flushDraft, 500);
+	}
+
+	function resolveDraft(restore: boolean) {
+		if (!alternative) return;
+		if (restore) fields = alternative.fields;
+		alternative = null;
+		flushDraft();
+	}
+
+	function flushPending() {
+		if (timer !== undefined) flushDraft();
+	}
+
+	onDestroy(flushPending);
+	beforeNavigate(({ type, cancel }) => {
+		if (!isActive()) return;
+		flushPending();
+		if (!dirty || (draftStatus !== 'unavailable' && draftStatus !== 'conflict')) return;
+		if (type === 'leave' || !window.confirm('Изменения не сохранены. Уйти из редактора?')) cancel();
+	});
 
 	async function reloadTiers() {
 		retrying = true;
@@ -76,7 +122,7 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (operation || attachmentsBusy || !isActive()) return;
+		if (operation || alternative || attachmentsBusy || !isActive()) return;
 		const publish = (event.submitter as HTMLButtonElement | null)?.value === 'publish';
 		if (publish && hidden) return;
 		const input = { ...fields };
@@ -88,7 +134,8 @@
 				: await api.createPost(ownerId, input);
 			if (!isActive()) return;
 			post = result.post;
-			fields.title = post.title;
+			fields = postFields(post);
+			clearDraft();
 			saved = true;
 
 			if (publish && !post.moderation?.hidden) {
@@ -147,7 +194,9 @@
 		deleteError = '';
 		try {
 			await api.deletePost(ownerId, post.id);
+			store.remove();
 			if (isActive()) {
+				fields = postFields(post);
 				await invalidate('studio:overview');
 				if (isActive()) await goto(resolve('/studio/posts'), { replaceState: true });
 			}
@@ -158,6 +207,17 @@
 		}
 	}
 </script>
+
+<svelte:document
+	onvisibilitychange={() => {
+		if (document.hidden) flushPending();
+	}}
+/>
+<svelte:window
+	onstorage={(event) => {
+		if ((event.key === store.key || event.key === null) && dirty) flushDraft();
+	}}
+/>
 
 <header class="editor-header">
 	<div class="editor-toolbar">
@@ -170,9 +230,22 @@
 				{post?.publishedAt ? 'Опубликован' : 'Черновик'}
 			</span>
 			<span class="saved-status" role="status">
-				<span class={{ visible: savedStatus }} aria-hidden={!savedStatus}>
+				{#if draftStatus === 'unavailable'}
+					{#if dirty}
+						Автосохранение недоступно. Нажмите «Сохранить».
+					{:else}
+						{savedStatus ? 'Пост сохранён. ' : ''}Не удалось удалить локальную копию.
+					{/if}
+				{:else if draftStatus === 'conflict'}
+					Черновик изменён в другой вкладке. Сохраните свои правки вручную.
+				{:else if dirty && draftStatus === 'pending'}
+					Есть несохранённые изменения
+				{:else if dirty && savedAt}
+					{draftStatus === 'restored' ? 'Восстановлен черновик от' : 'Сохранено в браузере'}
+					<time datetime={savedAt}>{formatDate(savedAt, true)}</time>
+				{:else if savedStatus}
 					<Icon name="check" size={15} /> Сохранено
-				</span>
+				{/if}
 			</span>
 		</div>
 		<div class="editor-actions">
@@ -180,7 +253,7 @@
 				type="submit"
 				form="post-editor-form"
 				class={['button', post?.publishedAt ? 'button-primary' : 'button-outline']}
-				disabled={!!operation || attachmentsBusy}
+				disabled={!!operation || attachmentsBusy || !!alternative}
 			>
 				{operation === 'save' ? 'Сохраняем…' : 'Сохранить'}
 			</button>
@@ -188,7 +261,7 @@
 				<button
 					type="button"
 					class="button button-outline"
-					disabled={!!operation || attachmentsBusy || hidden}
+					disabled={!!operation || attachmentsBusy || hidden || !!alternative}
 					title={hidden ? hiddenPostPublishNote : undefined}
 					onclick={unpublish}
 				>
@@ -199,7 +272,7 @@
 					type="submit"
 					form="post-editor-form"
 					class="button button-primary"
-					disabled={!!operation || attachmentsBusy || hidden}
+					disabled={!!operation || attachmentsBusy || hidden || !!alternative}
 					title={hidden ? hiddenPostPublishNote : undefined}
 					value="publish"
 				>
@@ -210,6 +283,23 @@
 	</div>
 	<h1 class="studio-heading">{initial ? 'Редактировать пост' : 'Новый пост'}</h1>
 </header>
+
+{#if alternative}
+	<div class="studio-panel recovery">
+		<p>
+			Пост изменился после автосохранения. Восстановить черновик от
+			<time datetime={alternative.savedAt}>{formatDate(alternative.savedAt, true)}</time>?
+		</p>
+		<div class="editor-actions">
+			<button class="button button-outline" onclick={() => resolveDraft(true)}
+				>Восстановить черновик</button
+			>
+			<button class="studio-link" onclick={() => resolveDraft(false)}
+				>Оставить версию с сервера</button
+			>
+		</div>
+	</div>
+{/if}
 
 {#if hidden}
 	<HiddenPostNotice />
@@ -258,8 +348,9 @@
 		class="editor-form studio-panel"
 		aria-busy={!!operation}
 		onsubmit={save}
+		oninput={scheduleDraft}
 	>
-		<fieldset disabled={!!operation}>
+		<fieldset disabled={!!operation || !!alternative}>
 			<div class="field title-field">
 				<label for="post-title">Заголовок</label>
 				<input id="post-title" bind:value={fields.title} placeholder="Название поста" required />
@@ -278,6 +369,9 @@
 					<label for="post-tier">Доступ</label>
 					<select id="post-tier" bind:value={fields.minimumTierId}>
 						<option value={null}>Публичный</option>
+						{#if fields.minimumTierId && fields.minimumTierId !== currentTierId && !availableTiers.some((tier) => tier.id === fields.minimumTierId)}
+							<option value={fields.minimumTierId}>Уровень из черновика</option>
+						{/if}
 						{#if currentTierId && !availableTiers.some((tier) => tier.id === currentTierId)}
 							<option value={currentTierId}>Текущий уровень подписки</option>
 						{/if}
@@ -433,15 +527,18 @@
 		color: var(--muted);
 		font-size: 12px;
 		font-weight: 700;
+		font-variant-numeric: tabular-nums;
 	}
-	.saved-status span {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		visibility: hidden;
+	.saved-status :global(svg) {
+		display: inline;
+		vertical-align: text-bottom;
 	}
-	.saved-status .visible {
-		visibility: visible;
+	.recovery {
+		margin-block-end: 20px;
+	}
+	.recovery .editor-actions {
+		margin-block-start: 10px;
+		flex-wrap: wrap;
 	}
 	.editor-layout {
 		display: grid;

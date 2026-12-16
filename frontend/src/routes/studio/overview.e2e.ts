@@ -1,4 +1,5 @@
 import { test } from '../../../tests/mocked-session.js';
+import { PostDraftStore } from './posts/draft.js';
 import { expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 import type {
 	Analytics,
@@ -319,10 +320,25 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await page.getByRole('button', { name: 'Редактор' }).click();
 	await expect(page.getByLabel('Текст поста')).toHaveValue(markdown);
 
+	const localStatus = page.getByRole('status').filter({ hasText: 'Сохранено в браузере' });
+	await expect(localStatus).toBeVisible();
+	const savedAt = await localStatus.locator('time').getAttribute('datetime');
+	await page.reload();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'Восстановлен черновик' }).locator('time')
+	).toHaveAttribute('datetime', savedAt!);
+	await expect(page.getByLabel('Заголовок')).toHaveValue('Новый эскиз');
+	await expect(page.getByLabel('Тизер')).toHaveValue('Заметки из мастерской');
+	await expect(page.getByLabel('Текст поста')).toHaveValue(markdown);
+	await expect(page.getByLabel('Доступ')).toHaveValue(tier.id);
+	await expect(picker).toBeDisabled();
 	await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
 	await expect(page).toHaveURL('/studio/posts/7/edit');
 	await expect(page.getByText('Сохранено', { exact: true })).toBeVisible();
-	await page.reload();
+	await page.goto('/studio/posts/new');
+	await expect(page.getByLabel('Заголовок')).toHaveValue('');
+	await expect(page.getByLabel('Текст поста')).toHaveValue('');
+	await page.goBack();
 	await expect(page.getByLabel('Заголовок')).toHaveValue('Новый эскиз');
 	await page.getByRole('button', { name: 'Опубликовать' }).click();
 	await expect(page).toHaveURL('/studio/posts/7/edit');
@@ -380,6 +396,85 @@ test('Post editor previews Markdown and unlocks attachments after saving a draft
 	await expect(confirmation).toBeHidden();
 	await page.getByRole('button', { name: 'Снять', exact: true }).click();
 	await expect(page.getByText('Черновик', { exact: true })).toBeVisible();
+});
+
+test('Post editor recovers the last input and offers a choice when the published post changed', async ({
+	page
+}) => {
+	await mockAccount(page);
+	await page.route('**/api/v1/me/profile', (route) =>
+		route.fulfill({ json: { ownerId: user.id, profile } })
+	);
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([]) }));
+	let remote = { ...post('7', publishedAt), bodyMarkdown: 'Опубликованный текст' };
+	let writes = 0;
+	await page.route('**/api/v1/me/posts/7', (route) => {
+		if (route.request().method() === 'GET') return route.fulfill({ json: { post: remote } });
+		writes++;
+		return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } });
+	});
+
+	await page.goto('/studio/posts/7/edit');
+	const body = page.getByLabel('Текст поста');
+	await body.fill('Последняя строка');
+	await page.reload();
+	await expect(body).toHaveValue('Последняя строка');
+	expect(writes).toBe(0);
+	await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+	await expect(page.getByText(/Сервис временно недоступен/)).toBeVisible();
+	expect(writes).toBe(1);
+	remote = { ...remote, bodyMarkdown: 'Новая версия с сервера' };
+	await page.reload();
+	await expect(body).toHaveValue(remote.bodyMarkdown);
+	await expect(body).toBeDisabled();
+	await page.getByRole('button', { name: 'Восстановить черновик' }).click();
+	await expect(body).toHaveValue('Последняя строка');
+	await expect(body).toBeEnabled();
+	remote = { ...remote, title: 'Новый заголовок с сервера' };
+	await page.reload();
+	await page.getByRole('button', { name: 'Оставить версию с сервера' }).click();
+	await expect(body).toHaveValue(remote.bodyMarkdown);
+	await page.reload();
+	await expect(page.getByLabel('Заголовок')).toHaveValue(remote.title);
+	await expect(body).toBeEnabled();
+	expect(writes).toBe(1);
+});
+
+test('Post editor warns before leaving when a local copy cannot be written', async ({ page }) => {
+	await mockAccount(page);
+	await page.route('**/api/v1/me/profile', (route) =>
+		route.fulfill({ json: { ownerId: user.id, profile } })
+	);
+	await page.route('**/api/v1/me/tiers', (route) => route.fulfill({ json: tierList([]) }));
+	await page.goto('/studio/posts/new');
+	await page.evaluate(() => {
+		const setItem = Storage.prototype.setItem;
+		Storage.prototype.setItem = function (key, value) {
+			if (this === localStorage) throw new DOMException('Storage full', 'QuotaExceededError');
+			setItem.call(this, key, value);
+		};
+	});
+	const body = page.getByLabel('Текст поста');
+	await body.fill('Незаконченный текст');
+	await expect(page.getByText(/Автосохранение недоступно/)).toBeVisible();
+	const confirm = page.waitForEvent('dialog');
+	const back = page.getByRole('link', { name: 'Назад' }).click();
+	const dialog = await confirm;
+	expect(dialog.type()).toBe('confirm');
+	await dialog.dismiss();
+	await back;
+	await expect(body).toHaveValue('Незаконченный текст');
+	const unload = page.waitForEvent('dialog');
+	await page.evaluate(() => {
+		setTimeout(() => location.reload(), 0);
+	});
+	const warning = await unload;
+	expect(warning.type()).toBe('beforeunload');
+	await warning.dismiss();
+	await expect(body).toHaveValue('Незаконченный текст');
+	await body.fill('');
+	await page.reload();
+	await expect(body).toHaveValue('');
 });
 
 test('studio can abort an upload and retry a rate-limited file as an attachment', async ({
@@ -1466,6 +1561,10 @@ test('Studio retries loading posts and keeps a row when deletion fails', async (
 		return route.fulfill({ json: { message: 'Публикация удалена.' } });
 	});
 
+	await page.goto('/studio/posts/7/edit');
+	await page.getByLabel('Текст поста').fill('Локальные правки');
+	const { key } = new PostDraftStore(user.id, draft.id);
+	const readCopy = () => page.evaluate((key) => localStorage.getItem(key), key);
 	await page.goto('/studio/posts');
 	const main = page.getByRole('main');
 	const retry = main.getByRole('button', { name: 'Повторить' });
@@ -1484,8 +1583,10 @@ test('Studio retries loading posts and keeps a row when deletion fails', async (
 	await dialog.getByRole('button', { name: 'Удалить', exact: true }).click();
 	await expect(main.getByRole('alert')).toBeVisible();
 	await expect(main.getByText(draft.title, { exact: true })).toBeVisible();
+	expect(await readCopy()).not.toBeNull();
 	failDelete = false;
 	await remove.click();
 	await dialog.getByRole('button', { name: 'Удалить', exact: true }).click();
 	await expect(main.getByText('Черновиков пока нет')).toBeVisible();
+	expect(await readCopy()).toBeNull();
 });
