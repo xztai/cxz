@@ -1233,11 +1233,17 @@ paths:
             $ref: '#/components/schemas/AuthorCategory'
         - name: maxPriceKopecks
           in: query
-          description: Inclusive upper bound for the cheapest unarchived tier. Authors without such a tier are excluded when set.
+          description: Inclusive upper bound for the cheapest unarchived tier priced at 100 kopecks or more. Authors without such a tier are excluded when set.
           schema:
             type: integer
             minimum: 0
             maximum: 100000000
+        - name: hasPublicPosts
+          in: query
+          description: Only include authors with at least one published post readable by an anonymous viewer, with or without media.
+          schema:
+            type: boolean
+            default: false
         - name: hideSubscribed
           in: query
           description: Exclude authors for whom the caller has an active subscription grant. Ignored for anonymous requests.
@@ -4563,7 +4569,8 @@ components:
             failureCode:
               type: string
               description: Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable
-                while verification is retried. Terminal failure or review codes include payment_canceled, provider_rejected,
+                or provider_configuration (shop credentials or permissions). Both keep the original attempt and renewal consent.
+                Terminal failure or review codes include payment_canceled, provider_rejected,
                 renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked,
                 author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured.
     Subscription:
@@ -4793,8 +4800,8 @@ components:
           properties:
             minPriceKopecks:
               type: [integer, 'null']
-              minimum: 0
-              description: Cheapest unarchived subscription tier, or null if the author has none.
+              minimum: 100
+              description: Price of the cheapest unarchived tier eligible for checkout (at least 100 kopecks), or null if the author has none.
             subscribed:
               type: boolean
               description: True when the caller has an active grant from this author. False for anonymous requests.

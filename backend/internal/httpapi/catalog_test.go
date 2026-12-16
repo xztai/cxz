@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -265,7 +266,59 @@ FROM users WHERE nickname='writer'`)
 	if len(covered.Authors) != 1 || covered.Authors[0].Cover == nil || len(covered.Authors[0].PreviewThumbnailURLs) != 0 {
 		t.Fatal("the author cover should take precedence over thumbnails")
 	}
-	for _, query := range []string{"category=other", "category=", "limit=25", "limit=", "sort=invalid", "maxPriceKopecks=-1", "hideSubscribed=1", "hideSubscribed="} {
+	for _, query := range []string{"category=other", "category=", "limit=25", "limit=", "sort=invalid", "maxPriceKopecks=-1", "hideSubscribed=1", "hideSubscribed=", "hasPublicPosts=1", "hasPublicPosts=", "hasPublicPosts=true&hasPublicPosts=false"} {
 		modCode(t, h.expect("GET", "/authors?"+query, "", 422), "validation")
+	}
+}
+
+func TestIntegrationCatalogPublicPostsAndMinimumCheckoutPrice(t *testing.T) {
+	h := setup(t)
+	newTestSession(t, h, "reader")
+	seedFeedAuthors(t, h, "writer", "closed", "unpriced", "blocked")
+	accountExec(t, h, `UPDATE users SET blocked_at=now() WHERE nickname='blocked'`)
+	accountExec(t, h, `UPDATE subscription_tiers SET archived_at=now()
+WHERE author_id=(SELECT id FROM users WHERE nickname='unpriced')`)
+	accountExec(t, h, `INSERT INTO subscription_tiers(author_id,name,price_kopecks)
+SELECT u.id,'Уровень',price FROM (VALUES ('writer',99),('writer',100),('unpriced',0)) f(nickname,price)
+JOIN users u USING(nickname)`)
+	accountExec(t, h, `INSERT INTO posts(author_id,title,body_markdown,published_at)
+SELECT id,'Открытый пост','Текст без вложений',now() FROM users WHERE nickname IN ('writer','unpriced','blocked')`)
+	accountExec(t, h, `INSERT INTO posts(author_id,title,published_at,minimum_tier_id,hidden_at,hidden_by,hidden_reason)
+SELECT u.id,f.title,f.published, CASE WHEN f.paid THEN t.id END, f.hidden,
+ CASE WHEN f.hidden IS NOT NULL THEN u.id END, CASE WHEN f.hidden IS NOT NULL THEN 'Moderation fixture' END
+FROM users u JOIN subscription_tiers t ON t.author_id=u.id
+CROSS JOIN (VALUES ('Черновик',NULL::timestamptz,false,NULL::timestamptz),
+ ('Скрытый',now(),false,now()),('Закрытый',now(),true,NULL),
+ ('Будущий',now()+interval '1 day',false,NULL)) f(title,published,paid,hidden)
+WHERE u.nickname='closed'`)
+
+	for _, tc := range []struct {
+		query string
+		want  map[string]int64 // -1 means no purchasable tier.
+	}{
+		{"hasPublicPosts=true", map[string]int64{"writer": 100, "unpriced": -1}},
+		{"hasPublicPosts=false", map[string]int64{"writer": 100, "unpriced": -1, "closed": 10000}},
+		{"maxPriceKopecks=0", nil},
+		{"maxPriceKopecks=99", nil},
+		{"maxPriceKopecks=100", map[string]int64{"writer": 100}},
+		{"maxPriceKopecks=10000&hasPublicPosts=true", map[string]int64{"writer": 100}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			page := modJSON[struct {
+				Authors []catalogAuthor `json:"authors"`
+				Total   int             `json:"total"`
+			}](t, h.expect("GET", "/authors?"+tc.query, "", 200))
+			got := make(map[string]int64)
+			for _, author := range page.Authors {
+				price := int64(-1)
+				if author.MinPriceKopecks != nil {
+					price = *author.MinPriceKopecks
+				}
+				got[author.Nickname] = price
+			}
+			if page.Total != len(tc.want) || !maps.Equal(got, tc.want) {
+				t.Errorf("total=%d authors=%v, want %v", page.Total, got, tc.want)
+			}
+		})
 	}
 }

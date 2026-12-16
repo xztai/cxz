@@ -382,6 +382,12 @@ func (s *Service) process(ctx context.Context, p store.Payment) error {
 		remote, err = s.provider.Get(ctx, p.ProviderID)
 	}
 	if err != nil {
+		if errors.Is(err, ErrShopAccess) {
+			if retryErr := s.q.RetryPayment(ctx, store.RetryPaymentParams{ID: p.ID, FailureCode: "provider_configuration"}); retryErr != nil {
+				return retryErr
+			}
+			return ErrShopAccess
+		}
 		return s.q.RetryPayment(ctx, store.RetryPaymentParams{ID: p.ID, FailureCode: "provider_unavailable"})
 	}
 	_, err = s.apply(ctx, p, remote)

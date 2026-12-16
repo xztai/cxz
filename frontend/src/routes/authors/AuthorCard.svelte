@@ -60,9 +60,7 @@
 			{#if author.subscribed}
 				<span class="subscribed"><Icon name="check" size={14} /> Вы подписаны</span>
 			{:else if author.minPriceKopecks === null}
-				<span>Нет уровней</span>
-			{:else if author.minPriceKopecks === 0}
-				<strong>Бесплатно</strong>
+				<span>Нет платной подписки</span>
 			{:else}
 				<span class="price"><strong>от {formatRubles(author.minPriceKopecks)}</strong> / мес</span>
 			{/if}

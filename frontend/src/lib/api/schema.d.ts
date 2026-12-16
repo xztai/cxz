@@ -1916,7 +1916,7 @@ export interface components {
 			 * @description Null unless this payment granted a paid period.
 			 */
 			periodEnd: string | null;
-			/** @description Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable while verification is retried. Terminal failure or review codes include payment_canceled, provider_rejected, renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked, author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured. */
+			/** @description Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable or provider_configuration (shop credentials or permissions). Both keep the original attempt and renewal consent. Terminal failure or review codes include payment_canceled, provider_rejected, renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked, author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured. */
 			failureCode: string;
 		};
 		Subscription: {
@@ -2021,7 +2021,7 @@ export interface components {
 			cover: components['schemas']['ImageMetadata'] | null;
 		};
 		CatalogAuthor: components['schemas']['Profile'] & {
-			/** @description Cheapest unarchived subscription tier, or null if the author has none. */
+			/** @description Price of the cheapest unarchived tier eligible for checkout (at least 100 kopecks), or null if the author has none. */
 			minPriceKopecks: number | null;
 			/** @description True when the caller has an active grant from this author. False for anonymous requests. */
 			subscribed: boolean;
@@ -4295,8 +4295,10 @@ export interface operations {
 				offset?: components['parameters']['Offset'];
 				limit?: number;
 				category?: components['schemas']['AuthorCategory'];
-				/** @description Inclusive upper bound for the cheapest unarchived tier. Authors without such a tier are excluded when set. */
+				/** @description Inclusive upper bound for the cheapest unarchived tier priced at 100 kopecks or more. Authors without such a tier are excluded when set. */
 				maxPriceKopecks?: number;
+				/** @description Only include authors with at least one published post readable by an anonymous viewer, with or without media. */
+				hasPublicPosts?: boolean;
 				/** @description Exclude authors for whom the caller has an active subscription grant. Ignored for anonymous requests. */
 				hideSubscribed?: boolean;
 				/** @description Sort by recommendation score, latest visible post, or active subscriber count. */

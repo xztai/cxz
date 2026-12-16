@@ -29,6 +29,7 @@ type fakeYooKassa struct {
 	getCalls      int
 	loseResponse  bool
 	failGet       bool
+	createErr     error
 	renewalStatus string
 }
 
@@ -40,6 +41,9 @@ func (f *fakeYooKassa) Create(_ context.Context, key, body string) (billing.Remo
 		return billing.RemotePayment{}, errors.New("idempotence payload changed")
 	}
 	f.bodies[key] = body
+	if f.createErr != nil {
+		return billing.RemotePayment{}, f.createErr
+	}
 	p, ok := f.payments[key]
 	if !ok {
 		var req billing.CreateRequest
@@ -439,6 +443,38 @@ func TestIntegrationBillingFrozenPriceLevelChangeAndRenewal(t *testing.T) {
 		t.Fatal("unexpected payment count")
 	}
 }
+func TestIntegrationBillingShopAccessErrorPreservesRenewal(t *testing.T) {
+	f := billingHarness(t, true)
+	f.paid(t)
+	f.due(t)
+	ctx := t.Context()
+	if err := f.svc.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, agreement := f.openCheckout(t)
+	f.provider.createErr = billing.ErrShopAccess
+	if found, err := f.svc.ProcessOne(ctx); !found || !errors.Is(err, billing.ErrShopAccess) {
+		t.Fatal("worker did not report the shop configuration error", found, err)
+	}
+	pending, after := f.openCheckout(t)
+	if pending.ID != before.ID || pending.Status != "queued" || pending.FailureCode != "provider_configuration" ||
+		pending.RequestBody != before.RequestBody || after != agreement || !after.AutoRenew {
+		t.Fatal("shop error changed the renewal attempt or agreement")
+	}
+	if count := accountQuery[int](t, f.h, "SELECT count(*) FROM mail_outbox WHERE kind='billing'"); count != 0 {
+		t.Fatal("shop error sent a decline email")
+	}
+	f.provider.createErr = nil
+	if _, err := f.h.pool.Exec(ctx, "UPDATE payments SET available_at=now() WHERE id=$1", pending.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.process(t)
+	paid, err := f.h.server.q.PaymentByID(ctx, pending.ID)
+	if err != nil || paid.Status != "succeeded" || paid.FailureCode != "" || f.provider.count() != 2 {
+		t.Fatal("renewal did not recover using the original attempt", err)
+	}
+}
+
 func TestIntegrationBillingDeclineStopsRetriesAndNotifies(t *testing.T) {
 	f := billingHarness(t, true)
 	f.paid(t)

@@ -187,14 +187,18 @@ WITH matches AS MATERIALIZED (
   AND sub.revoked_at IS NULL AND sub.starts_at <= now() AND sub.expires_at > now()
  CROSS JOIN LATERAL (
   SELECT min(t.price_kopecks)::bigint AS min_price_kopecks
-  FROM subscription_tiers t WHERE t.author_id = p.user_id AND t.archived_at IS NULL
+  FROM subscription_tiers t WHERE t.author_id = p.user_id AND t.archived_at IS NULL AND t.price_kopecks >= 100
  ) price
  WHERE account_visible(u.blocked_at,u.email_verified) AND u.deleted_at IS NULL
   AND ($2::text = '' OR strpos(lower(p.display_name), lower($2)) > 0
    OR strpos('@' || u.nickname, lower($2)) > 0 OR strpos(lower(p.description), lower($2)) > 0)
   AND ($3::text = '' OR p.category = $3)
   AND ($4::bigint < 0 OR price.min_price_kopecks <= $4)
-  AND (NOT $5::boolean OR sub.subscriber_id IS NULL)
+  AND (NOT $5::boolean OR EXISTS (
+   SELECT 1 FROM posts post WHERE post.author_id = p.user_id
+    AND post.published_at <= now() AND post.hidden_at IS NULL AND post_readable(post, 0)
+  ))
+  AND (NOT $6::boolean OR sub.subscriber_id IS NULL)
 ), scored AS (
  SELECT m.user_id, m.display_name, m.description, m.created_at, m.updated_at, m.category, m.nickname, m.min_price_kopecks, m.subscribed, latest.published_at AS last_post_at, audience.subscribers,
   3 * (avatar.user_id IS NOT NULL)::integer + 3 * (cover.user_id IS NOT NULL)::integer
@@ -222,10 +226,10 @@ WITH matches AS MATERIALIZED (
  ) audience
 ), page AS (
  SELECT user_id, display_name, description, created_at, updated_at, category, nickname, min_price_kopecks, subscribed, last_post_at, subscribers, score, row_number() OVER (ORDER BY
-  CASE WHEN $6::text = 'recommended' THEN score END DESC,
-  CASE WHEN $6 = 'popular' THEN subscribers END DESC,
+  CASE WHEN $7::text = 'recommended' THEN score END DESC,
+  CASE WHEN $7 = 'popular' THEN subscribers END DESC,
   last_post_at DESC NULLS LAST, created_at DESC, user_id DESC) AS position
- FROM scored ORDER BY position LIMIT $8 OFFSET $7
+ FROM scored ORDER BY position LIMIT $9 OFFSET $8
 )
 SELECT total.match_count AS total,
  COALESCE(page.user_id, 0::bigint) AS user_id,
@@ -269,6 +273,7 @@ type ListCreatorsParams struct {
 	Search         string
 	Category       string
 	MaxPrice       int64
+	HasPublicPosts bool
 	HideSubscribed bool
 	Sort           string
 	Offset         int32
@@ -304,6 +309,7 @@ func (q *Queries) ListCreators(ctx context.Context, arg ListCreatorsParams) ([]L
 		arg.Search,
 		arg.Category,
 		arg.MaxPrice,
+		arg.HasPublicPosts,
 		arg.HideSubscribed,
 		arg.Sort,
 		arg.Offset,

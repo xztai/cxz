@@ -98,6 +98,8 @@ export function paymentDescription(
 				'Результат уточняется. Пока не создавайте новый платёж.'
 			);
 		default:
+			if (payment.failureCode === 'provider_configuration')
+				return 'Оплата временно недоступна из-за настроек магазина. Платёж сохранён, повторять его не нужно.';
 			if (phase === 'stopped')
 				return 'Автоматическая проверка остановлена. Статус сохранится в истории платежей.';
 			if (phase === 'slow')

@@ -11,10 +11,13 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+
+	"etheyl.local/backend/internal/config"
 )
 
 var providerID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 var ErrProvider = errors.New("payment provider unavailable")
+var ErrShopAccess = &config.Error{Message: "check YooKassa test shop credentials and API permissions"}
 
 type Amount struct {
 	Value    string `json:"value"`
@@ -86,6 +89,9 @@ func (c *Client) call(ctx context.Context, method, path, key, body string) (Remo
 		return out, ErrProvider
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		return out, ErrShopAccess
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 429 && res.StatusCode != 408 {
 			return out, &Rejected{}

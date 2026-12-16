@@ -555,7 +555,11 @@ test('discovery searches real API results and opens the public profile', async (
 	await page.route('**/api/v1/authors?**', (route) => {
 		const params = new URL(route.request().url()).searchParams;
 		expect(params.get('limit')).toBe('9');
-		const hasMatch = params.get('q') && !params.has('category') && !params.has('maxPriceKopecks');
+		const maxPrice = params.get('maxPriceKopecks');
+		const hasMatch =
+			params.get('q') &&
+			!params.has('category') &&
+			(maxPrice === null || card.minPriceKopecks <= Number(maxPrice));
 		return route.fulfill({
 			json: { authors: hasMatch ? [card] : [], hasMore: false, total: hasMatch ? 1 : 0 }
 		});
@@ -579,9 +583,24 @@ test('discovery searches real API results and opens the public profile', async (
 	);
 	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
 	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
-	await page.getByRole('combobox', { name: 'Цена подписки' }).selectOption('Бесплатно');
+	const openPosts = page.getByRole('switch', { name: 'Есть открытые посты' });
+	const publicSearch = page.waitForRequest((request) => {
+		const url = new URL(request.url());
+		return (
+			url.pathname === '/api/v1/authors' &&
+			url.searchParams.get('hasPublicPosts') === 'true' &&
+			!url.searchParams.has('maxPriceKopecks')
+		);
+	});
+	await openPosts.check();
+	await publicSearch;
+	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
+	await expect(page.getByText('от 350 ₽', { exact: true })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Цена подписки' }).selectOption('До 300 ₽');
 	await expect(page.getByRole('heading', { name: 'Никого не нашлось' })).toBeVisible();
-	await page.getByRole('combobox', { name: 'Цена подписки' }).selectOption('Любая цена');
+	await page.getByRole('button', { name: 'Сбросить всё' }).click();
+	await expect(openPosts).not.toBeChecked();
+	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
 	await page.getByRole('link', { name: 'Мастерская', exact: false }).click();
 	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
 });

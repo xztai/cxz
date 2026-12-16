@@ -27,7 +27,7 @@ func catalogFilters(r *http.Request) (store.ListCreatorsParams, error) {
 	if err != nil {
 		return filters, invalid()
 	}
-	for _, name := range []string{"q", "offset", "limit", "category", "maxPriceKopecks", "hideSubscribed", "sort"} {
+	for _, name := range []string{"q", "offset", "limit", "category", "maxPriceKopecks", "hasPublicPosts", "hideSubscribed", "sort"} {
 		if len(query[name]) > 1 {
 			return filters, invalid()
 		}
@@ -56,15 +56,13 @@ func catalogFilters(r *http.Request) (store.ListCreatorsParams, error) {
 			return filters, invalid()
 		}
 	}
-	if query.Has("hideSubscribed") {
-		switch query.Get("hideSubscribed") {
-		case "true":
-			filters.HideSubscribed = true
-		case "false":
-		default:
+	for _, name := range []string{"hasPublicPosts", "hideSubscribed"} {
+		if query.Has(name) && query.Get(name) != "true" && query.Get(name) != "false" {
 			return filters, invalid()
 		}
 	}
+	filters.HasPublicPosts = query.Get("hasPublicPosts") == "true"
+	filters.HideSubscribed = query.Get("hideSubscribed") == "true"
 	filters.Sort = "recommended"
 	if query.Has("sort") {
 		filters.Sort = query.Get("sort")

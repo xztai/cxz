@@ -25,7 +25,6 @@
 	] as const;
 	const priceOptions = [
 		{ value: '', label: 'Любая цена' },
-		{ value: 0, label: 'Бесплатно' },
 		{ value: 30000, label: 'До 300 ₽' },
 		{ value: 50000, label: 'До 500 ₽' },
 		{ value: 100000, label: 'До 1 000 ₽' }
@@ -35,10 +34,13 @@
 	let activeSearch = $state('');
 	let category = $state<AuthorCategory>();
 	let maxPrice = $state<number | ''>('');
+	let hasPublicPosts = $state(false);
 	let sort = $state<NonNullable<CatalogQuery['sort']>>('recommended');
 	let hiddenFor = $state<string>();
 	const hideSubscribed = $derived(!!hiddenFor && hiddenFor === session.user?.id);
-	const filtered = $derived(!!(activeSearch || category || maxPrice !== '' || hideSubscribed));
+	const filtered = $derived(
+		!!(activeSearch || category || maxPrice !== '' || hasPublicPosts || hideSubscribed)
+	);
 	let authors = $state.raw<CatalogAuthor[]>([]);
 	let total = $state<number>();
 	let busy = $state(true);
@@ -94,6 +96,7 @@
 					q: search,
 					category,
 					maxPriceKopecks: maxPrice === '' ? undefined : maxPrice,
+					hasPublicPosts: hasPublicPosts || undefined,
 					hideSubscribed,
 					sort,
 					offset: nextOffset,
@@ -122,6 +125,7 @@
 		query = '';
 		category = undefined;
 		maxPrice = '';
+		hasPublicPosts = false;
 		sort = 'recommended';
 		hiddenFor = undefined;
 		void load();
@@ -183,8 +187,20 @@
 		<div class="toolbar">
 			<p class="count" aria-live="polite">{total === undefined ? '' : countLabel(total)}</p>
 			<div class="filters">
+				<label class="filter-toggle">
+					Есть открытые посты
+					<input
+						type="checkbox"
+						role="switch"
+						checked={hasPublicPosts}
+						onchange={(event) => {
+							hasPublicPosts = event.currentTarget.checked;
+							void load();
+						}}
+					/>
+				</label>
 				{#if session.user}
-					<label class="hide-subscribed">
+					<label class="filter-toggle">
 						Скрыть мои подписки
 						<input
 							type="checkbox"
@@ -403,7 +419,7 @@
 		gap: 8px 12px;
 	}
 
-	.hide-subscribed {
+	.filter-toggle {
 		display: inline-flex;
 		align-items: center;
 		gap: 10px;
@@ -415,7 +431,7 @@
 		cursor: pointer;
 	}
 
-	.hide-subscribed input {
+	.filter-toggle input {
 		display: grid;
 		align-items: center;
 		width: 36px;
@@ -428,7 +444,7 @@
 		cursor: pointer;
 	}
 
-	.hide-subscribed input::before {
+	.filter-toggle input::before {
 		width: 16px;
 		height: 16px;
 		border-radius: 50%;
@@ -436,7 +452,7 @@
 		content: '';
 	}
 
-	.hide-subscribed input:checked {
+	.filter-toggle input:checked {
 		justify-items: end;
 		background: var(--blue-hover);
 	}
@@ -542,7 +558,7 @@
 			grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
 		}
 
-		.hide-subscribed {
+		.filter-toggle {
 			grid-column: 1 / -1;
 			justify-content: space-between;
 			margin: 0;
@@ -556,7 +572,7 @@
 	}
 
 	@media (forced-colors: active) {
-		.hide-subscribed input {
+		.filter-toggle input {
 			appearance: auto;
 		}
 	}

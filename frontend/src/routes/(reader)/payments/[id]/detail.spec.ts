@@ -104,6 +104,15 @@ describe('payment presentation', () => {
 		).toBe('Оплата не прошла.');
 	});
 
+	it.each(['queued', 'pending'] as const)(
+		'explains a shop configuration error on a %s payment',
+		(status) => {
+			expect(
+				paymentDescription({ status, failureCode: 'provider_configuration' }, 'checking', undefined)
+			).toContain('из-за настроек магазина');
+		}
+	);
+
 	it.each([
 		['moderation_unknown_result', 'Результат платежа уточняется'],
 		['moderation_payment_captured', 'Платёж получен, но доступ пока не выдан. Он на проверке'],

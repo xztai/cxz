@@ -392,13 +392,8 @@ export const api = {
 			period ? `/me/analytics?${new URLSearchParams(period)}` : '/me/analytics',
 			{ expectedUserId, fetcher }
 		),
-	authors: (query: CatalogQuery, signal?: AbortSignal) => {
-		const params = new URLSearchParams();
-		for (const [key, value] of Object.entries(query)) {
-			if (value !== undefined) params.set(key, String(value));
-		}
-		return request<Result<'listAuthors', 200>>(`/authors?${params}`, { signal });
-	},
+	authors: (query: CatalogQuery, signal?: AbortSignal) =>
+		request<Result<'listAuthors', 200>>(withQuery('/authors', query), { signal }),
 	author: (nickname: string, signal?: AbortSignal) =>
 		request<Result<'publicAuthor', 200>>(`/authors/${encodeURIComponent(nickname)}`, { signal }),
 	authorPosts: (nickname: string, offset: number, signal?: AbortSignal) =>
