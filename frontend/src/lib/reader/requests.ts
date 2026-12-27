@@ -1,5 +1,5 @@
 import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+import { authHref } from '#lib/auth/navigation.js';
 import { ApiError, errorMessage } from '#lib/api/client.js';
 import type { Session } from '#lib/session.svelte.js';
 
@@ -12,20 +12,7 @@ export function appendUnique<T extends { id: string }>(items: T[], page: T[]) {
 }
 
 export function readerLogin(path: string) {
-	return resolve(`/login?${new URLSearchParams({ next: path })}`);
-}
-
-export function readerReturn(next: string | null): ResolvedPathname | undefined {
-	// Accept only canonical application paths on this origin.
-	if (!next) return;
-	if (
-		!/^\/(?:feed|subscriptions|settings|notifications|payments(?:\/[A-Za-z0-9_-]+)?|authors\/[a-z0-9_-]{3,30}(?:\/subscribe)?|posts\/[1-9]\d{0,18}|admin(?:\/(?:reports|audit)|\/(?:reports|posts|comments|accounts)\/[1-9]\d{0,18})?)(?:\?[^#]*)?$/.test(
-			next
-		)
-	)
-		return;
-	const url = new URL(next, 'https://etheyl.invalid');
-	if (url.pathname + url.search === next) return next as ResolvedPathname;
+	return authHref('/login', path);
 }
 
 export function subscribeHref(nickname: string, tier?: string) {

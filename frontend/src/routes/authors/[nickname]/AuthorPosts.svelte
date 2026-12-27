@@ -12,8 +12,17 @@
 	import AuthorPostCard from './AuthorPostCard.svelte';
 	import AuthorSkeleton from './AuthorSkeleton.svelte';
 
-	let { nickname, tiers, onMissing }: { nickname: string; tiers: Tier[]; onMissing: () => void } =
-		$props();
+	let {
+		nickname,
+		tiers,
+		preview = false,
+		onMissing
+	}: {
+		nickname: string | null;
+		tiers: Tier[];
+		preview?: boolean;
+		onMissing?: () => void;
+	} = $props();
 	let tierNames = $derived(new Map(tiers.map((tier) => [tier.id, tier.name])));
 	let posts = $state.raw<PostSummary[]>([]);
 	let hasMore = $state(true);
@@ -30,7 +39,7 @@
 	});
 
 	async function loadPosts(trigger?: HTMLButtonElement) {
-		if ((trigger && busy) || waiting || !hasMore) return;
+		if (!nickname || (trigger && busy) || waiting || !hasMore) return;
 		busy = true;
 		issue = null;
 		const previousCount = posts.length;
@@ -44,7 +53,7 @@
 			hasMore = result.hasMore && result.posts.length > 0 && nextOffset <= maxOffset;
 		} catch (error) {
 			if (!controller.signal.aborted) {
-				if (error instanceof ApiError && error.status === 404) onMissing();
+				if (error instanceof ApiError && error.status === 404 && onMissing) onMissing();
 				else issue = requestIssue(error);
 			}
 			return;
@@ -69,17 +78,17 @@
 
 <section aria-labelledby="author-posts-heading">
 	<h2 id="author-posts-heading" tabindex="-1">Публикации</h2>
-	<div aria-busy={busy}>
+	<div aria-busy={!!nickname && busy}>
 		{#if posts.length}
 			<ul class="posts">
 				{#each posts as post (post.id)}
-					<AuthorPostCard {post} tierName={tierNames.get(post.minimumTierId ?? '')} />
+					<AuthorPostCard {post} tierName={tierNames.get(post.minimumTierId ?? '')} {preview} />
 				{/each}
 			</ul>
-		{:else if busy}
+		{:else if nickname && busy}
 			<AuthorSkeleton kind="posts" />
 			<span class="sr-only" role="status">Загружаем публикации…</span>
-		{:else if !issue && !hasMore}
+		{:else if !issue && (!nickname || !hasMore)}
 			<p class="empty">Пока нет публикаций</p>
 		{/if}
 	</div>

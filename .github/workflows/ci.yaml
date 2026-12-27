@@ -86,6 +86,7 @@ jobs:
           git diff --exit-code -- src/lib/api/schema.d.ts
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:unit --run
+      - run: pnpm lint
       - run: pnpm check
       - run: pnpm build
   compose-e2e:
@@ -96,6 +97,10 @@ jobs:
       COMPOSE_PROJECT_NAME: etheyl-ci-e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: frontend/.node-version
@@ -108,10 +113,14 @@ jobs:
       - run: make init
         id: init
       - name: Clean Compose startup and migrations
-        run: docker compose up --build --wait --wait-timeout 180
+        run: docker compose up --build --detach --wait --wait-timeout 180
       - name: Runtime database permissions
         run: docker compose exec -T postgres psql -U etheyl -d etheyl < scripts/check-db-roles.sql
+      - run: SEED_ALLOW=1 make seed
       - name: Playwright against Compose
+        env:
+          E2E_ACCOUNT_MAIL_URL: http://localhost:8025
+          E2E_MODERATION_SEED: '1'
         run: E2E_BASE_URL="${APP_ORIGIN:-http://localhost:8080}" pnpm --dir frontend exec playwright test
       - name: Logs on failure
         if: failure() && steps.init.outcome == 'success'

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 
 const csrf = 'a'.repeat(43);
 const user = {
@@ -13,17 +14,15 @@ test.beforeEach(async ({ page }) => {
 	await page.route('**/api/v1/me', (route) => route.fulfill({ json: { user: null } }));
 });
 
-test('credentials cannot be submitted before hydration or with JavaScript disabled', async ({
-	browser,
-	baseURL
-}) => {
+test('login and registration forms require JavaScript', async ({ browser, baseURL }) => {
 	const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
 	const page = await context.newPage();
-	for (const path of ['/', '/login']) {
-		await page.goto(path);
-		await expect(page.getByLabel('Пароль', { exact: true })).toBeDisabled();
-		await expect(page.locator('form')).toHaveAttribute('method', 'POST');
-		await expect(page.locator('form button[type="submit"]')).toBeDisabled();
+	for (const path of ['/register', '/login']) {
+		const response = await page.goto(path);
+		await expect(page.locator('main form')).toHaveCount(0);
+		expect(await response?.text()).toContain(
+			'Для работы с аккаунтом включите JavaScript в браузере.'
+		);
 	}
 	await context.close();
 });
@@ -36,6 +35,43 @@ async function mockCsrf(page: Page) {
 		})
 	);
 }
+
+for (const [path, destination] of [
+	['/login?next=%2F%2Foutside.example', '/feed'],
+	['/register', '/feed'],
+	['/register?next=%2Fabout%3Ffrom%3Dauth%23how-it-works', '/about?from=auth#how-it-works']
+] as const) {
+	test(`an active session skips ${path}`, async ({ page }) => {
+		await mockCsrf(page);
+		const session = Promise.withResolvers<void>();
+		await page.route('**/api/v1/me', async (route) => {
+			await session.promise;
+			await route.fulfill({ json: { user } });
+		});
+		await page.route('**/api/v1/me/profile', (route) =>
+			route.fulfill({ json: { ownerId: user.id, profile: null } })
+		);
+		await page.route('**/api/v1/me/feed', (route) =>
+			route.fulfill({ json: { posts: [], nextCursor: null } })
+		);
+		await page.route('**/api/v1/me/feed/authors', (route) =>
+			route.fulfill({ json: { authors: [] } })
+		);
+		await page.route('**/api/v1/me/notifications/summary', (route) =>
+			route.fulfill({ json: { unreadCount: 0 } })
+		);
+		try {
+			await page.goto(path);
+			await expect(page.getByRole('main').getByRole('status')).toHaveText('Проверяем сеанс…');
+			await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0);
+		} finally {
+			session.resolve();
+		}
+		await expect(page).toHaveURL(destination);
+		await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0);
+	});
+}
+
 async function fillRegistration(page: Page, password = ' original password 🌿 ') {
 	await page.getByLabel('Email', { exact: true }).fill('artist@example.com');
 	await page.getByLabel('Никнейм', { exact: true }).fill('artist');
@@ -62,7 +98,7 @@ test('registration sends exact password with same-origin CSRF cookie and header;
 	await page.route('**/api/v1/auth/resend-verification', (route) =>
 		route.fulfill({ status: 202, json: { message: 'accepted' } })
 	);
-	await page.goto('/');
+	await page.goto('/register');
 	await fillRegistration(page);
 	await page.getByRole('button', { name: 'Показать пароль' }).click();
 	await expect(page.getByLabel('Пароль', { exact: true })).toHaveAttribute('type', 'text');
@@ -79,7 +115,9 @@ test('registration sends exact password with same-origin CSRF cookie and header;
 	await page.clock.fastForward(61_000);
 	await expect(resend).toBeEnabled();
 	await resend.click();
-	await expect(page.getByRole('status')).toContainText('Запрос на повторную отправку принят');
+	await expect(
+		page.locator('.toast-viewport').getByText(/Запрос на повторную отправку принят/)
+	).toBeVisible();
 	await expect(resend).toBeDisabled();
 });
 
@@ -92,7 +130,7 @@ test('invalid fields focus the first error and reject short Unicode passwords be
 		return route.abort();
 	});
 	await mockCsrf(page);
-	await page.goto('/');
+	await page.goto('/register');
 	await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 	await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
 	await fillRegistration(page, '🌿'.repeat(11));
@@ -117,7 +155,7 @@ for (const [code, status, text] of [
 				json: { error: { code, message: 'ignored' } }
 			})
 		);
-		await page.goto('/');
+		await page.goto('/register');
 		await fillRegistration(page);
 		await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 		await expect(page.getByRole('alert')).toContainText(text);
@@ -134,7 +172,7 @@ for (const [code, status, text] of [
 test('network failure allows retry and submitting blocks duplicate requests', async ({ page }) => {
 	await mockCsrf(page);
 	await page.route('**/api/v1/auth/register', (route) => route.abort('failed'));
-	await page.goto('/');
+	await page.goto('/register');
 	await fillRegistration(page);
 	await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 	await expect(page.getByRole('alert')).toContainText('Нет связи с сервером');
@@ -152,8 +190,14 @@ test('network failure allows retry and submitting blocks duplicate requests', as
 	await expect(page.getByRole('heading', { name: 'Проверьте почту' })).toBeVisible();
 });
 
-test('login uses CSRF and opens an authenticated success state', async ({ page }) => {
+test('login uses CSRF and opens the feed with a discovery action', async ({ page }) => {
 	await mockCsrf(page);
+	await page.route('**/api/v1/me/feed', (route) =>
+		route.fulfill({ json: { posts: [], nextCursor: null } })
+	);
+	await page.route('**/api/v1/me/feed/authors', (route) =>
+		route.fulfill({ json: { authors: [] } })
+	);
 	let signedIn = false;
 	await page.route('**/api/v1/me', (route) =>
 		route.fulfill({ json: { user: signedIn ? user : null } })
@@ -168,16 +212,21 @@ test('login uses CSRF and opens an authenticated success state', async ({ page }
 		signedIn = true;
 		await route.fulfill({ json: { user } });
 	});
-	await page.goto('/login');
+	await page.goto('/login?next=%2F%2Foutside.example');
 	await expect(page.getByRole('link', { name: 'Подтвердить email', exact: true })).toHaveCount(0);
 	await page.getByLabel('Email', { exact: true }).fill(user.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('original password');
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();
-	await expect(page.locator('header')).toContainText('@artist');
+	await expect(page).toHaveURL('/feed');
+	await expect(page.getByRole('heading', { name: 'Лента', exact: true })).toBeVisible();
+	await expect(page.getByRole('banner')).toContainText('@artist');
 	await expect(
-		page.locator('header').getByRole('link', { name: 'Войти', exact: true })
+		page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true })
 	).toHaveCount(0);
+	await expect(page.getByRole('main').getByRole('link', { name: 'Найти авторов' })).toHaveAttribute(
+		'href',
+		'/authors'
+	);
 	await expect(page.locator('main form')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Аккаунт @artist' }).click();
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
@@ -204,53 +253,62 @@ test('restores the session on refresh and retries a failed logout without losing
 		signedIn = false;
 		return route.fulfill({ json: { message: 'ok' } });
 	});
-	await page.goto('/login');
-	await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();
+	await page.goto('/');
+	await expect(page).toHaveURL('/feed');
+	await expect(page.getByRole('heading', { name: 'Лента', exact: true })).toBeVisible();
 	await expect(page.locator('main form')).toHaveCount(0);
 	await page.reload();
-	await expect(page.locator('header')).toContainText('@artist');
+	await expect(page.getByRole('banner')).toContainText('@artist');
 	await page.getByRole('button', { name: 'Аккаунт @artist' }).click();
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
 	await expect(page.getByText(/Сервис временно недоступен/)).toBeVisible();
-	await expect(page.locator('header')).toContainText('@artist');
+	await expect(page.getByRole('banner')).toContainText('@artist');
 	await page.getByRole('button', { name: 'Выйти', exact: true }).click();
 	await expect(
-		page.locator('header').getByRole('link', { name: 'Войти', exact: true })
+		page.getByRole('banner').getByRole('link', { name: 'Войти', exact: true })
 	).toBeVisible();
 	await expect(page).toHaveURL('/');
 });
 
 test('a stale session response cannot overwrite a successful login', async ({ page }) => {
 	let signedIn = false;
-	let release = () => {};
-	const hold = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	await page.route('**/api/v1/me', async (route) => {
-		if (signedIn) return route.fulfill({ json: { user } });
-		await hold;
-		await route.fulfill({ json: { user: null } });
-	});
+	const hold = Promise.withResolvers<void>();
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? user : null } })
+	);
 	await mockCsrf(page);
 	await page.route('**/api/v1/auth/login', (route) => {
 		signedIn = true;
 		return route.fulfill({ json: { user } });
 	});
-	const stale = page.waitForRequest('**/api/v1/me');
 	await page.goto('/login');
-	await stale;
 	await page.getByLabel('Email', { exact: true }).fill(user.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('original password');
-	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page.locator('header')).toContainText('@artist');
+	await page.route(
+		'**/api/v1/me',
+		async (route) => {
+			await hold.promise;
+			await route.fulfill({ json: { user: null } });
+		},
+		{ times: 1 }
+	);
+	const stale = page.waitForRequest('**/api/v1/me');
 	const restored = page.waitForResponse(
 		async (response) =>
 			response.url().endsWith('/api/v1/me') && (await response.json()).user === null
 	);
-	release();
+	await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+	try {
+		await stale;
+		await page.getByRole('button', { name: 'Войти', exact: true }).click();
+		await expect(page.getByRole('banner')).toContainText('@artist');
+	} finally {
+		hold.resolve();
+	}
 	await restored;
-	await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();
-	await expect(page.locator('header')).toContainText('@artist');
+	await expect(page).toHaveURL('/feed');
+	await expect(page.getByRole('heading', { name: 'Лента', exact: true })).toBeVisible();
+	await expect(page.getByRole('banner')).toContainText('@artist');
 });
 
 test('verification clears the URL fragment, previews without consuming and requires confirmation', async ({
@@ -262,7 +320,7 @@ test('verification clears the URL fragment, previews without consuming and requi
 		route.fulfill({ json: { user: verified ? user : null } })
 	);
 	await page.route('**/api/v1/authors?**', (route) =>
-		route.fulfill({ json: { authors: [], hasMore: false } })
+		route.fulfill({ json: { authors: [], hasMore: false, total: 0 } })
 	);
 	await page.route('**/api/v1/auth/verify-email/preview', async (route) => {
 		expect(route.request().postDataJSON()).toEqual({ token: csrf });
@@ -273,17 +331,15 @@ test('verification clears the URL fragment, previews without consuming and requi
 		expect(route.request().postDataJSON()).toEqual({ token: csrf });
 		await route.fulfill({ json: { user } });
 	});
-	await page.goto(`/auth/verify#token=${csrf}`);
+	await page.goto(`/auth/verify?next=%2Fauthors#token=${csrf}`);
 	await expect(page.getByText(`Подтвердите, что ${user.email} — ваш адрес.`)).toBeVisible();
 	expect(page.url()).not.toContain('token');
 	expect(verified).toBe(false);
 	await page.getByRole('button', { name: 'Подтвердить email и войти' }).click();
-	await expect(page.getByRole('heading', { name: 'Email подтверждён' })).toBeVisible();
-	await expect(page.locator('header')).toContainText('@artist');
-	await page.getByRole('link', { name: 'Найти авторов', exact: true }).last().click();
-	await expect(page.locator('header')).toContainText('@artist');
+	await expect(page).toHaveURL('/authors');
+	await expect(page.getByRole('banner')).toContainText('@artist');
 	await page.reload();
-	await expect(page.locator('header')).toContainText('@artist');
+	await expect(page.getByRole('banner')).toContainText('@artist');
 });
 
 test('expired verification offers a working resend destination', async ({ page }) => {
@@ -326,7 +382,7 @@ test('unverified login opens the same check-email screen without signing in or s
 	await unverifiedLogin(page);
 	await expect(page.getByRole('heading', { name: 'Проверьте почту' })).toBeVisible();
 	await expect(page.getByText(user.email, { exact: true })).toBeVisible();
-	await expect(page.locator('header')).not.toContainText('@artist');
+	await expect(page.getByRole('banner')).not.toContainText('@artist');
 	await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0);
 	expect(sends).toBe(0);
 	const resend = page.getByRole('button', { name: 'Отправить письмо ещё раз' });
@@ -400,10 +456,10 @@ test('email correction reauthenticates, handles errors and persists the new addr
 		}
 	}
 	await expect(page.getByRole('heading', { name: 'Проверьте почту' })).toBeVisible();
-	await expect(page.getByRole('status')).toContainText('Если письмо не придёт');
+	await expect(page.locator('.toast-viewport').getByText(/Если письмо не придёт/)).toBeVisible();
 	await expect(page.getByText(correctedEmail, { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Отправить письмо ещё раз' })).toBeDisabled();
-	await expect(page.locator('header')).not.toContainText('@artist');
+	await expect(page.getByRole('banner')).not.toContainText('@artist');
 	await page.reload();
 	await expect(page.getByText(correctedEmail, { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Отправить письмо ещё раз' })).toBeDisabled();
@@ -484,9 +540,29 @@ test('discovery searches real API results and opens the public profile', async (
 		avatar: null,
 		cover: null
 	};
+	const preview = '/api/v1/media/42/thumbnail';
+	const card = {
+		...profile,
+		category: 'illustration',
+		subscribed: false,
+		minPriceKopecks: 35000,
+		lastPostAt: '2026-11-28T12:00:00Z',
+		previewThumbnailUrls: [preview]
+	};
+	await page.route(`**${preview}`, (route) =>
+		route.fulfill({ contentType: 'image/png', body: authorImage })
+	);
 	await page.route('**/api/v1/authors?**', (route) => {
-		const query = new URL(route.request().url()).searchParams.get('q');
-		return route.fulfill({ json: { authors: query ? [profile] : [], hasMore: false } });
+		const params = new URL(route.request().url()).searchParams;
+		expect(params.get('limit')).toBe('9');
+		const maxPrice = params.get('maxPriceKopecks');
+		const hasMatch =
+			params.get('q') &&
+			!params.has('category') &&
+			(maxPrice === null || card.minPriceKopecks <= Number(maxPrice));
+		return route.fulfill({
+			json: { authors: hasMatch ? [card] : [], hasMore: false, total: hasMatch ? 1 : 0 }
+		});
 	});
 	await page.route('**/api/v1/authors/studio', (route) =>
 		route.fulfill({ json: { profile, tiers: [] } })
@@ -495,6 +571,36 @@ test('discovery searches real API results and opens the public profile', async (
 	await expect(page.getByRole('heading', { name: 'Здесь появятся авторы' })).toBeVisible();
 	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
 	await page.getByRole('button', { name: 'Найти', exact: true }).click();
+	await expect(page.getByText('1 автор', { exact: true })).toBeVisible();
+	await expect(page.locator(`img[src="${preview}"]`)).toBeVisible();
+	await page.getByRole('button', { name: 'Фото', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Никого не нашлось' })).toBeVisible();
+	await page.getByRole('button', { name: 'Сбросить всё' }).click();
+	await expect(page.getByLabel('Поиск авторов')).toHaveValue('');
+	await expect(page.getByRole('button', { name: 'Все', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
+	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
+	const openPosts = page.getByRole('switch', { name: 'Есть открытые посты' });
+	const publicSearch = page.waitForRequest((request) => {
+		const url = new URL(request.url());
+		return (
+			url.pathname === '/api/v1/authors' &&
+			url.searchParams.get('hasPublicPosts') === 'true' &&
+			!url.searchParams.has('maxPriceKopecks')
+		);
+	});
+	await openPosts.check();
+	await publicSearch;
+	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
+	await expect(page.getByText('от 350 ₽', { exact: true })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Цена подписки' }).selectOption('До 300 ₽');
+	await expect(page.getByRole('heading', { name: 'Никого не нашлось' })).toBeVisible();
+	await page.getByRole('button', { name: 'Сбросить всё' }).click();
+	await expect(openPosts).not.toBeChecked();
+	await page.getByLabel('Поиск авторов').fill('Иллюстрации');
 	await page.getByRole('link', { name: 'Мастерская', exact: false }).click();
 	await expect(page.getByRole('heading', { name: 'Мастерская' })).toBeVisible();
 });
@@ -652,9 +758,7 @@ test('author nickname navigation retries the current profile after an error', as
 	]);
 });
 
-test('mobile and zoom keep registration usable; closing invitation focuses the existing form', async ({
-	page
-}) => {
+test('the landing and separate registration fit mobile and desktop', async ({ page }) => {
 	for (const width of [320, 390, 768, 1440]) {
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto('/');
@@ -665,8 +769,47 @@ test('mobile and zoom keep registration usable; closing invitation focuses the e
 			await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 		).toBe(true);
 	}
-	await page.getByRole('link', { name: 'Создать аккаунт', exact: true }).click();
-	await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
+	await page.getByRole('link', { name: 'Создать аккаунт', exact: true }).first().click();
+	await expect(page).toHaveURL('/register');
+	await expect(page.getByLabel('Email', { exact: true })).toBeEnabled();
+	await expect(page.getByText('Минимум 12 символов', { exact: true })).toBeVisible();
+	await page.goBack();
+	await page.getByRole('contentinfo').getByRole('link', { name: 'Как это работает' }).click();
+	await expect(page).toHaveURL('/about#how-it-works');
 	await page.locator('summary').filter({ hasText: 'Что нужно, чтобы начать?' }).click();
 	await expect(page.getByText('Создайте аккаунт: укажите email', { exact: false })).toBeVisible();
+});
+
+test('guest auth links preserve the author path, query and fragment', async ({ page }) => {
+	await mockCsrf(page);
+	await mockAuthorSections(page);
+	let signedIn = false;
+	const destination = `/authors/${firstAuthor.nickname}?from=direct#posts`;
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ json: { user: signedIn ? user : null } })
+	);
+	await page.route(`**/api/v1/authors/${firstAuthor.nickname}`, (route) =>
+		route.fulfill({ json: { profile: firstAuthor, tiers: [] } })
+	);
+	await page.route('**/api/v1/auth/login', (route) => {
+		signedIn = true;
+		return route.fulfill({ json: { user } });
+	});
+	await page.goto(destination);
+	const header = page.getByRole('banner');
+	await header.getByRole('link', { name: 'Войти', exact: true }).click();
+	await expect(page).toHaveURL(
+		(url) => url.pathname === '/login' && url.searchParams.get('next') === destination
+	);
+	await page.getByRole('main').getByRole('link', { name: 'Зарегистрироваться' }).click();
+	await expect(page).toHaveURL(
+		(url) => url.pathname === '/register' && url.searchParams.get('next') === destination
+	);
+	await page.getByRole('main').getByRole('link', { name: 'Войти', exact: true }).click();
+	await expect(page).toHaveURL((url) => url.pathname === '/login');
+	await page.getByLabel('Email', { exact: true }).fill(user.email);
+	await page.getByLabel('Пароль', { exact: true }).fill('original password');
+	await page.getByRole('main').getByRole('button', { name: 'Войти', exact: true }).click();
+	await expect(page).toHaveURL(destination);
+	await expectAuthorProfile(page, firstAuthor);
 });

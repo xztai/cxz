@@ -325,7 +325,6 @@ func TestIntegrationModerationHiddenContent(t *testing.T) {
 			t.Fatal("rewrote audit", sql)
 		}
 	}
-	// A hidden post can be removed by its owner without losing the report or audit.
 	admin.expect("POST", adminPost+"/hide", actionReason, 200)
 	writer.expect("DELETE", studio, "", 200)
 	raw = admin.expect("GET", "/admin/reports/"+postReport, "", 200)
@@ -357,7 +356,6 @@ func TestIntegrationModerationAccountSessions(t *testing.T) {
 	if err := h.pool.QueryRow(t.Context(), "SELECT count(*) FROM sessions WHERE user_id=$1", mustID(t, id)).Scan(&sessions); err != nil || sessions != 0 {
 		t.Fatal(sessions, err)
 	}
-	// Even a session that somehow survived revocation cannot authenticate.
 	guard := *h
 	setTestSession(t, &guard, mustID(t, id))
 	if raw := guard.expect("GET", "/me", "", 200); raw != `{"user":null}` {
@@ -433,8 +431,6 @@ func TestIntegrationModerationAuthorBlock(t *testing.T) {
 	if raw := reader.expect("GET", "/me/feed", "", 200); !strings.Contains(raw, `"id":"`+f.post.ID+`"`) {
 		t.Fatal(raw)
 	}
-	// Start an already-due renewal while keeping a paid grant to demonstrate
-	// that block and unblock preserve both paid_until and existing grants.
 	f.due(t)
 	if err := f.svc.Schedule(t.Context()); err != nil {
 		t.Fatal(err)
@@ -490,7 +486,6 @@ func TestIntegrationModerationAuthorBlock(t *testing.T) {
 	if err != nil || canceled.Status != "canceled" || canceled.FirstSentAt.Valid {
 		t.Fatal(canceled.Status, canceled.FirstSentAt, err)
 	}
-	// Analytics and studio routes use the revoked session too.
 	writer.expect("GET", "/me/posts", "", 401)
 	writer.expect("GET", "/me/analytics?from=2026-01-01&to=2026-01-02", "", 401)
 	admin.expect("POST", path+"/unblock", actionReason, 200)
@@ -510,7 +505,6 @@ func TestIntegrationModerationAuthorBlock(t *testing.T) {
 	if found, err := f.svc.ProcessOne(t.Context()); found || err != nil || f.provider.count() != 1 {
 		t.Fatal("unblock caused a payment", found, err)
 	}
-	// The test agreement is already due. An explicit checkout can choose fresh consent.
 	reader.expect("POST", "/billing/checkout", checkout, 202)
 }
 
@@ -595,7 +589,6 @@ func TestIntegrationModerationPaymentReview(t *testing.T) {
 				t.Fatal(pending.Status, pending.ModerationHold, err)
 			}
 			if blockTarget == "reader" {
-				// The hold survives unblocking before the provider notification.
 				admin.expect("POST", path+"/unblock", actionReason, 200)
 			}
 			f.provider.succeed(f.payment.ID)
@@ -661,7 +654,6 @@ func TestIntegrationModerationConcurrentActions(t *testing.T) {
 	}
 	a, b = concurrent(accountPath+"/block", modLinked(report), "/admin/reports/"+report+"/dismiss", actionReason)
 	if a == 409 && b == 200 {
-		// The link lost the race. The entire block, including revocation, rolled back.
 		writer.expect("GET", "/me/posts", "", 200)
 		admin.expect("POST", accountPath+"/block", actionReason, 200)
 	} else if a != 200 || b != 409 {
@@ -685,7 +677,6 @@ func TestIntegrationModerationUnknownPaymentIsNeverResent(t *testing.T) {
 	admin := modUser(t, f.h, "admin", true)
 	path := "/admin/accounts/" + modID(t, f.h, "writer")
 	admin.expect("POST", path+"/block", actionReason, 200)
-	// Unblocking before the retry window must not undo the hold.
 	admin.expect("POST", path+"/unblock", actionReason, 200)
 	_, err := f.h.pool.Exec(t.Context(), "UPDATE payments SET available_at=now() WHERE id=$1", f.payment.ID)
 	if err != nil {

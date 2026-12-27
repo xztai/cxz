@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,6 +22,7 @@ type Profile struct {
 	Nickname    string         `json:"nickname"`
 	DisplayName string         `json:"displayName"`
 	Description string         `json:"description"`
+	Category    string         `json:"category,omitempty"`
 	Avatar      *ImageMetadata `json:"avatar"`
 	Cover       *ImageMetadata `json:"cover"`
 }
@@ -58,7 +61,7 @@ func profile(ctx context.Context, q *store.Queries, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	result := Profile{ID: strconv.FormatInt(id, 10), Nickname: p.Nickname, DisplayName: p.DisplayName, Description: p.Description}
+	result := Profile{ID: strconv.FormatInt(id, 10), Nickname: p.Nickname, DisplayName: p.DisplayName, Description: p.Description, Category: p.Category}
 	images, err := q.ProfileImages(ctx, id)
 	if err != nil {
 		return Profile{}, err
@@ -90,9 +93,19 @@ func (s *Server) ownProfile(w http.ResponseWriter, r *http.Request) error {
 }
 
 type profileInput struct {
-	Nickname    string  `json:"nickname"`
-	DisplayName string  `json:"displayName"`
-	Description *string `json:"description"`
+	Nickname    string         `json:"nickname"`
+	DisplayName string         `json:"displayName"`
+	Description *string        `json:"description"`
+	Category    jsontext.Value `json:"category"`
+}
+
+func validAuthorCategory(category string) bool {
+	switch category {
+	case "illustration", "3d", "design", "photo", "music", "writing", "crafts", "blogs":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
@@ -112,6 +125,12 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
 	description := strings.TrimSpace(*in.Description)
 	if !ok || utf8.RuneCountInString(in.DisplayName) < 1 || utf8.RuneCountInString(in.DisplayName) > 80 || utf8.RuneCountInString(description) > 5000 || strings.ContainsRune(in.DisplayName, 0) || strings.ContainsRune(description, 0) {
 		return invalid()
+	}
+	var category string
+	if in.Category.Kind() != 0 && in.Category.Kind() != 'n' {
+		if err := json.Unmarshal(in.Category, &category); err != nil || !validAuthorCategory(category) {
+			return invalid()
+		}
 	}
 	tx, err := s.pool.Begin(r.Context())
 	if err != nil {
@@ -135,41 +154,16 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) error {
 		}
 		return fmt.Errorf("update nickname: %w", err)
 	}
-	if _, err := q.SaveCreatorProfile(r.Context(), store.SaveCreatorProfileParams{UserID: u.ID, DisplayName: in.DisplayName, Description: description}); err != nil {
+	if _, err := q.SaveCreatorProfile(r.Context(), store.SaveCreatorProfileParams{
+		UserID: u.ID, DisplayName: in.DisplayName, Description: description,
+		Category: category, SetCategory: len(in.Category) != 0,
+	}); err != nil {
 		return err
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		return err
 	}
 	return s.ownProfile(w, r)
-}
-func (s *Server) catalog(w http.ResponseWriter, r *http.Request) error {
-	search := strings.TrimSpace(r.URL.Query().Get("q"))
-	offset, err := postOffset(r)
-	if err != nil || utf8.RuneCountInString(search) > 100 || strings.ContainsRune(search, 0) {
-		return invalid()
-	}
-	rows, err := s.q.ListCreators(r.Context(), store.ListCreatorsParams{Limit: 25, Offset: offset, Search: search})
-	if err != nil {
-		return err
-	}
-	profiles := make([]Profile, 0, min(len(rows), 24))
-	for _, row := range rows[:min(len(rows), 24)] {
-		p := Profile{
-			ID:          strconv.FormatInt(row.UserID, 10),
-			Nickname:    row.Nickname,
-			DisplayName: row.DisplayName,
-			Description: row.Description,
-		}
-		if row.AvatarSha256 != "" {
-			p.Avatar = publicImageMetadata(row.Nickname, "avatar", row.AvatarSha256, row.AvatarContentType, row.AvatarSizeBytes, row.AvatarWidth, row.AvatarHeight)
-		}
-		if row.CoverSha256 != "" {
-			p.Cover = publicImageMetadata(row.Nickname, "cover", row.CoverSha256, row.CoverContentType, row.CoverSizeBytes, row.CoverWidth, row.CoverHeight)
-		}
-		profiles = append(profiles, p)
-	}
-	return respond(w, 200, map[string]any{"authors": profiles, "hasMore": len(rows) > 24})
 }
 func publicImageMetadata(nickname, kind, sha256, contentType string, sizeBytes int64, width, height int32) *ImageMetadata {
 	return &ImageMetadata{
@@ -220,8 +214,8 @@ func (s *Server) author(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"profile": p, "tiers": tiers})
 }
 
-// All creator mutations take locks in user -> creator order. Creation, reordering,
-// usage marking and archival must share this order in future publication/payment flows.
+// All creator mutations take locks in user -> creator order. Tier changes
+// share the creator lock with publication and billing.
 func (s *Server) creatorTx(r *http.Request) (pgx.Tx, *store.Queries, int64, error) {
 	u, err := s.requireUser(r)
 	if err != nil {

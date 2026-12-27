@@ -25,8 +25,6 @@ type Image struct {
 	SHA256        string
 }
 
-// Validate fully decodes and re-encodes images, discarding metadata and trailing payloads.
-// Dimensions are bounded before allocation, regardless of the declared MIME or filename.
 func Validate(r io.Reader, declared string) (Image, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
 	if err != nil {

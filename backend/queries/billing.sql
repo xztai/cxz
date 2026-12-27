@@ -47,9 +47,6 @@ SELECT * FROM payments WHERE agreement_id=$1 AND status IN ('queued','pending','
 -- name: PaymentByID :one
 SELECT * FROM payments WHERE id=$1;
 
--- name: PaymentByProvider :one
-SELECT * FROM payments WHERE provider_id=$1;
-
 -- name: PaymentOwner :one
 SELECT a.* FROM payments p JOIN billing_agreements a ON a.id=p.agreement_id WHERE p.id=$1;
 

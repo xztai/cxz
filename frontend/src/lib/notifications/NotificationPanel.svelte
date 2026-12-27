@@ -5,10 +5,12 @@
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import NotificationRow from './NotificationRow.svelte';
 
 	let { owner, close }: { owner: string; close: () => void } = $props();
 	const notifications = getSession().notifications;
+	const toasts = getToasts();
 	const now = new Date();
 	let heading: HTMLHeadingElement;
 	let mounted = true;
@@ -22,7 +24,6 @@
 	let actionIssue = $state.raw<RequestIssue>();
 	let marking = $state(false);
 	let actionWaiting = $state(false);
-	let announcement = $state('');
 	const canMarkAll = $derived(
 		!busy &&
 			!holdingSkeleton &&
@@ -77,10 +78,9 @@
 		if (!canMarkAll || (actionIssue && actionIssue.retryAt > Date.now())) return;
 		marking = true;
 		actionIssue = undefined;
-		announcement = '';
 		try {
 			if ((await notifications.readAllInPanel(owner)) && mounted)
-				announcement = 'Уведомления отмечены прочитанными';
+				toasts.show('success', 'Уведомления отмечены прочитанными');
 		} catch (error) {
 			if (mounted) actionIssue = requestIssue(error);
 		} finally {
@@ -141,7 +141,6 @@
 	{/if}
 </div>
 <a class="footer-link action" href={resolve('/notifications')} onclick={close}>Все уведомления</a>
-<p class="sr-only" aria-live="polite">{announcement}</p>
 
 <style>
 	.heading {

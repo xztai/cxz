@@ -4,11 +4,11 @@ import type { PageLoad } from './$types';
 export const load: PageLoad = async ({ parent, depends, fetch }) => {
 	depends('studio:tiers');
 	const { access } = await parent();
-	if (access.state !== 'ready' || !access.profile) return { tiers: null };
+	if (access.state !== 'ready' || !access.profile) return { tierList: null };
 	try {
-		const { tiers } = await api.ownTiers(access.ownerId, fetch);
-		return { tiers };
+		const tierList = await api.ownTiers(access.ownerId, fetch);
+		return { tierList };
 	} catch {
-		return { tiers: null };
+		return { tierList: null };
 	}
 };

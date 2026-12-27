@@ -1,12 +1,13 @@
 <script lang="ts">
+	import { DEMO_MODE } from '#lib/demo.js';
 	import { onMount, tick } from 'svelte';
-	import { resolve } from '$app/paths';
+	import { authHref } from '#lib/auth/navigation.js';
 	import { goto } from '$app/navigation';
 	import { getSession } from '#lib/session.svelte.js';
 	import { api, ApiError, errorMessage } from '#lib/api/client.js';
 	import { emailError, nicknameError, passwordError } from '#lib/validation.js';
 	import PasswordField from './PasswordField.svelte';
-	import Icon from './Icon.svelte';
+	let { next }: { next?: string } = $props();
 	const session = getSession();
 	let email = $state('');
 	let nickname = $state('');
@@ -36,10 +37,10 @@
 		}
 		busy = true;
 		try {
-			await api.register({ email: email.trim(), nickname, password });
+			await api.register({ email: email.trim(), nickname, password, next });
 			password = '';
-			session.setVerification(email, true);
-			await goto(resolve('/auth/check-email'));
+			session.setVerification(email, true, 60, next);
+			await goto(authHref('/auth/check-email', next));
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.code === 'email_exists') errors.email = message;
@@ -50,7 +51,7 @@
 	}
 </script>
 
-<div id="registration" class="registration">
+<div id="registration">
 	<noscript><p class="feedback">Для регистрации включите JavaScript в браузере.</p></noscript>
 	<form method="POST" onsubmit={submit} novalidate aria-label="Создать аккаунт" aria-busy={busy}>
 		<div class="field">
@@ -61,7 +62,7 @@
 				type="email"
 				bind:value={email}
 				autocomplete="email"
-				placeholder="you@example.com"
+				placeholder={DEMO_MODE ? 'reader@example.test' : 'you@example.com'}
 				required
 				maxlength="254"
 				disabled={busy || !hydrated}
@@ -95,28 +96,14 @@
 		<PasswordField bind:value={password} error={errors.password} disabled={busy || !hydrated} />
 		<p class="feedback error-feedback" role="alert">{message}</p>
 		<button class="button button-primary register-button" type="submit" disabled={busy || !hydrated}
-			>{busy ? 'Создаём аккаунт…' : 'Создать аккаунт'}<Icon name="arrow" /></button
+			>{busy ? 'Создаём аккаунт…' : 'Создать аккаунт'}</button
 		>
-		<p class="registration-note">
-			После регистрации подтвердите email.<br />Страницу автора можно настроить следующим шагом.
-		</p>
 	</form>
 </div>
 
 <style>
-	.registration {
-		max-width: 420px;
-		scroll-margin-top: 28px;
-	}
 	.register-button {
 		width: 100%;
-		justify-content: space-between;
-		padding-inline: 22px;
-	}
-	.registration-note {
-		color: var(--muted);
-		font-size: 12px;
-		line-height: 1.7;
-		margin: 14px 0 0;
+		margin-top: 8px;
 	}
 </style>

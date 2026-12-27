@@ -15,10 +15,20 @@ FROM days LEFT JOIN confirmed c ON c.day=(sqlc.arg(period_from)::timestamptz AT 
 ORDER BY days.n;
 
 -- name: ActiveSubscriptionsByTier :many
-SELECT t.id,t.name,(t.archived_at IS NOT NULL)::boolean AS archived,count(sub.subscriber_id)::bigint AS subscriber_count
+-- Agreements retain the price of their current paid grant. A scheduled tier change
+-- stores its price separately until payment completes.
+WITH active AS (
+ SELECT sub.tier_id,count(*)::bigint AS subscriber_count,sum(a.price_kopecks)::bigint AS monthly_revenue_kopecks
+ FROM subscriptions sub
+ JOIN users u ON u.id=sub.subscriber_id
+ LEFT JOIN billing_agreements a ON a.subscriber_id=sub.subscriber_id AND a.author_id=sub.author_id AND a.tier_id=sub.tier_id
+ WHERE sub.author_id=$1 AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
+ AND account_visible(u.blocked_at,u.email_verified)
+ GROUP BY sub.tier_id
+)
+SELECT sqlc.embed(t),COALESCE(active.subscriber_count,0)::bigint AS subscriber_count,
+ COALESCE(active.monthly_revenue_kopecks,0)::bigint AS monthly_revenue_kopecks
 FROM subscription_tiers t
-LEFT JOIN subscriptions sub ON sub.tier_id=t.id AND sub.author_id=t.author_id AND sub.revoked_at IS NULL
- AND sub.starts_at<=now() AND sub.expires_at>now()
- AND EXISTS(SELECT 1 FROM users u WHERE u.id=sub.subscriber_id AND account_visible(u.blocked_at,u.email_verified))
+LEFT JOIN active ON active.tier_id=t.id
 WHERE t.author_id=$1
-GROUP BY t.id ORDER BY t.position DESC;
+ORDER BY t.price_kopecks DESC,t.id DESC;

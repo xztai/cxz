@@ -101,7 +101,7 @@ func run(logger *slog.Logger) error {
 		outcome, err := payments.Reconcile(ctx, *id)
 		return reportReconciliation(logger, outcome, err)
 	case "storage-init":
-		storage, err := media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)
+		storage, err := media.FromConfig(cfg)
 		if err != nil {
 			return err
 		}
@@ -144,7 +144,7 @@ func run(logger *slog.Logger) error {
 			workers.Go(func() { notifications.RunCleanup(ctx, store.New(pool), logger) })
 			workers.Go(func() { notifications.New(logger).RunJobs(ctx, pool) })
 			if cfg.S3Endpoint != "" {
-				objects, err := media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)
+				objects, err := media.FromConfig(cfg)
 				if err != nil {
 					return err
 				}
@@ -251,7 +251,6 @@ func createAdmin(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 	return err
 }
 
-// Server-side limits complement handler cancellation, including clients that disconnect.
 func openPool(ctx context.Context, url string, command string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {

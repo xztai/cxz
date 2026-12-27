@@ -145,7 +145,6 @@ func TestIntegrationAccountCurrentPasswordQuota(t *testing.T) {
 	badChange := `{"currentPassword":"wrong","newPassword":"replacement password 456"}`
 	badDelete := `{"password":"wrong","nickname":"author"}`
 	modCode(t, h.expect("POST", "/me/password", badChange, 422), "current_password_invalid")
-	// A successful password check in a different endpoint leaves the failure in the window.
 	h.expect("POST", "/me/email", emailChangeBody("good@example.com", accountPassword), 202)
 	modCode(t, h.expect("DELETE", "/me", badDelete, 422), "current_password_invalid")
 	modCode(t, h.expect("POST", "/me/email", emailChangeBody("other@example.com", "wrong"), 422), "current_password_invalid")
@@ -365,7 +364,7 @@ func TestIntegrationAccountDeletion(t *testing.T) {
 	h.server.files = objects
 	h.expect("PUT", "/me/profile", `{"nickname":"author","displayName":"Личное имя","description":"Сведения об авторе"}`, 200)
 	authorTier := testTier(t, h.expect("POST", "/me/tiers", `{"name":"Личный уровень","description":"Сведения автора","priceKopecks":10000}`, 201))
-	h.expect("POST", "/me/tiers", `{"name":"Неиспользованный","description":"","priceKopecks":10000}`, 201)
+	h.expect("POST", "/me/tiers", `{"name":"Неиспользованный","description":"","priceKopecks":20000}`, 201)
 	authorPost := modPost(t, h, "null")
 	var imageData bytes.Buffer
 	if err := png.Encode(&imageData, image.NewNRGBA(image.Rect(0, 0, 12, 6))); err != nil {

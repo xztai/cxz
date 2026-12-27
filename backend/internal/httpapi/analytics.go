@@ -81,7 +81,8 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) error {
 	tiers := make([]tier, 0, len(rows))
 	var active int64
 	for _, t := range rows {
-		tiers = append(tiers, tier{strconv.FormatInt(t.ID, 10), t.Name, t.Archived, t.SubscriberCount})
+		row := t.SubscriptionTier
+		tiers = append(tiers, tier{strconv.FormatInt(row.ID, 10), row.Name, row.ArchivedAt.Valid, t.SubscriberCount})
 		active += t.SubscriberCount
 	}
 	if err = tx.Commit(r.Context()); err != nil {

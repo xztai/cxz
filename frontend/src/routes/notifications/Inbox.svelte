@@ -11,6 +11,7 @@
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
 	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 
 	let {
 		owner,
@@ -18,6 +19,7 @@
 		category
 	}: { owner: string; unread: boolean; category?: NotificationCategory } = $props();
 	const session = getSession();
+	const toasts = getToasts();
 	const store = session.notifications;
 	const list = new PagedList<Notification, string | null>(
 		null,
@@ -116,7 +118,7 @@
 					);
 			if (unread && latest) list.done = true;
 			if (category === undefined) afterCutoff = result.unreadCount > 0;
-			announcement = 'Уведомления отмечены прочитанными';
+			toasts.show('success', 'Уведомления отмечены прочитанными');
 		} catch (error) {
 			if (!mounted) return;
 			actionIssue = requestIssue(error);
@@ -148,7 +150,7 @@
 			.querySelector(`[data-notification-id="${CSS.escape(item.id)}"]`)
 			?.contains(document.activeElement);
 		list.items = list.items.filter(({ id }) => id !== item.id);
-		announcement = 'Уведомление удалено';
+		toasts.show('success', 'Уведомление удалено');
 		if (hadFocus) await focusItem((list.items[position] ?? list.items.at(-1))?.id);
 	}
 

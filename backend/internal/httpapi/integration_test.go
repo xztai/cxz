@@ -130,7 +130,7 @@ func (h *harness) expect(method, path, body string, status int) string {
 	}
 	return data
 }
-func (h *harness) mailToken(purpose string) string {
+func (h *harness) mailText(purpose string) string {
 	h.t.Helper()
 	var body, recipient, tokenHash string
 	subject := "Подтвердите email — etheyl"
@@ -151,8 +151,12 @@ func (h *harness) mailToken(purpose string) string {
 	if strings.Contains(body, "#token=") {
 		h.t.Fatal("plaintext persisted")
 	}
-	body = plain
-	_, rest, ok := strings.Cut(body, "#token=")
+	return plain
+}
+
+func (h *harness) mailToken(purpose string) string {
+	h.t.Helper()
+	_, rest, ok := strings.Cut(h.mailText(purpose), "#token=")
 	if !ok {
 		h.t.Fatal("mail lacks token")
 	}
@@ -298,7 +302,6 @@ func TestIntegrationPasswordResetClearsFailedLoginLimits(t *testing.T) {
 			t.Fatal("rejected reset changed the failed-login limit")
 		}
 	}
-	// Forwarded IPs are ignored unless proxy trust is explicitly enabled.
 	h.ip = "203.0.113.10"
 	h.expect("POST", "/auth/reset-password", `{"token":"`+token+`","password":"replacement password 456"}`, 200)
 	for i, key := range keys {
@@ -340,7 +343,6 @@ func TestIntegrationCSRFExpiryAndLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A new server instance still observes the same shared rate limit.
 	second, err := New(h.pool, h.server.cfg, h.server.log)
 	if err != nil {
 		t.Fatal(err)

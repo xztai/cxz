@@ -2,14 +2,22 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { getSession } from '#lib/session.svelte.js';
-	import { goHome } from '#lib/auth/navigation.js';
+	import { authHref, authNext, currentPath, goHome } from '#lib/auth/navigation.js';
 	import NotificationBell from '#lib/notifications/NotificationBell.svelte';
+	import { readerTabs } from '#lib/reader/navigation.js';
 	import AccountLinks from './AccountLinks.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 	import MobileNavigation from './MobileNavigation.svelte';
 	import { primaryNavigation } from './header-navigation.js';
 
 	const session = getSession();
+	const next = $derived(
+		page.route.id === '/login' ||
+			page.route.id === '/register' ||
+			page.route.id === '/auth/check-email'
+			? authNext(page.url)
+			: currentPath(page.url)
+	);
 	const links = $derived(primaryNavigation(session.user, session.profile, page.route.id));
 
 	function logout() {
@@ -29,21 +37,28 @@
 {#snippet navigation()}
 	<nav class="primary-nav" aria-label="Основная">
 		{#each links as { path, label, current } (path)}
-			<a href={resolve(path)} aria-current={current ? 'page' : undefined}>{label}</a>
+			{@const inReaderSection = path === readerTabs.feed.path && page.route.id !== path}
+			<a
+				href={resolve(path)}
+				aria-current={current ? (inReaderSection ? 'location' : 'page') : undefined}>{label}</a
+			>
 		{/each}
 	</nav>
 {/snippet}
 
 {#snippet guestActions()}
-	<a class="button button-outline header-action login-link" href={resolve('/login')}>Войти</a>
-	<a class="button button-primary header-action register-link" href={resolve('/#registration')}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- authHref resolves the destination. -->
+	<a class="button button-outline header-action login-link" href={authHref('/login', next)}>Войти</a
+	>
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- authHref resolves the destination. -->
+	<a class="button button-primary header-action register-link" href={authHref('/register', next)}
 		>Регистрация</a
 	>
 {/snippet}
 
 <a class="skip-link" href="#main" onclick={skipToMain}>Перейти к содержимому</a>
 <header class="site-header">
-	<div class="shell header-inner">
+	<div class={['shell', 'header-inner', { 'catalog-header': page.route.id === '/authors' }]}>
 		<a class="wordmark" href={resolve('/')} aria-label="etheyl — главная"
 			>etheyl<span aria-hidden="true">.</span></a
 		>
@@ -103,6 +118,10 @@
 		display: flex;
 		align-items: center;
 		gap: clamp(12px, 4vw, 48px);
+	}
+
+	.catalog-header {
+		max-inline-size: 1136px;
 	}
 
 	.wordmark {

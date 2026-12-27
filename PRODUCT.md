@@ -34,21 +34,14 @@ income promises, fees, or creator outcomes.
 
 The confirmed target region is Russia.
 
-Repository evidence, rather than a confirmed launch specification:
-
-- The README describes one account that can act as both creator and subscriber.
-- The API contract includes creator profiles and discovery, subscription tiers,
-  posts, media, checkout, payment history, and subscription management.
-- The frontend is a SvelteKit/TypeScript web project and is currently being
-  rebuilt from a minimal scaffold. Historical README workflows are not proof
-  that corresponding screens are available in the current frontend.
+One account can publish as a creator and subscribe as a reader. The web client
+uses SvelteKit and TypeScript. The API covers profiles, discovery, posts, media,
+tiers, checkout and subscription management.
 
 ## Capabilities and Constraints
 
-Confirmed launch scope: payments, subscriptions, feed, comments, creator
-analytics, and moderation. This is intended scope, not a claim that these
-features are already implemented. README descriptions conflict on implementation
-status; verify behavior before making availability claims.
+Confirmed launch scope includes payments, subscriptions, the feed, comments,
+creator analytics and moderation.
 
 The product owner specified no additional product or accessibility requirements.
 
@@ -75,10 +68,8 @@ commitments have been confirmed for the rebuilt frontend.
 
 - `docs/openapi.yaml`: API contract, including auth, profiles, tiers, posts,
   media, billing, and subscriptions; not evidence of launch readiness.
-- `README.md`: historical product and operational context; contains conflicting
-  scope statements and references to removed frontend features and documents.
+- `README.md` covers setup, operation and verification.
 - `frontend/package.json`: current frontend stack and development commands.
-- `docs/operations.md`: operational documentation.
 
 Testimonials, customer counts, revenue figures, and other marketing proof have
 not been supplied or confirmed. Do not fabricate them.

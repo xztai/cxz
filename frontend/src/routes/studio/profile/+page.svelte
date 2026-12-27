@@ -4,15 +4,21 @@
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import {
+		api,
 		ApiError,
 		errorMessage,
+		type AuthorCategory,
 		type Profile,
 		type ProfileImageKind,
-		type ProfileInput
+		type ProfileInput,
+		type Tier
 	} from '#lib/api/client.js';
-	import AuthorProfileHeader from '#lib/components/AuthorProfileHeader.svelte';
+	import { authorCategoryOptions } from '#lib/authors/categories.js';
 	import Icon from '#lib/components/Icon.svelte';
+	import { getToasts } from '#lib/toast/store.svelte.js';
+	import { requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession, studioEditorIsActive } from '#lib/session.svelte.js';
+	import AuthorProfileView from '../../authors/[nickname]/AuthorProfileView.svelte';
 	import ProfileImageCrop from './ProfileImageCrop.svelte';
 	import type { PageProps } from './$types';
 
@@ -36,6 +42,7 @@
 
 	let { data }: PageProps = $props();
 	const session = getSession();
+	const toasts = getToasts();
 	const ownerId = untrack(() => (data.access.state === 'ready' ? data.access.ownerId : ''));
 	const isActive = studioEditorIsActive(ownerId);
 	let profile = $state.raw<Profile | null>(
@@ -43,6 +50,7 @@
 	);
 	let displayName = $state(untrack(() => profile?.displayName ?? ''));
 	let description = $state(untrack(() => profile?.description ?? ''));
+	let category = $state<AuthorCategory | ''>(untrack(() => profile?.category ?? ''));
 	let nicknameDraft = $state<string>();
 	const nickname = $derived(nicknameDraft ?? profile?.nickname ?? session.user?.nickname ?? '');
 	const profilePath = $derived(
@@ -51,30 +59,50 @@
 			: ''
 	);
 
-	const editHref = resolve('/studio/profile');
 	const previewHref = resolve('/studio/profile?preview');
 	const previewing = $derived(page.state.profilePreview || page.url.searchParams.has('preview'));
 	const preview = $derived({
+		id: ownerId,
 		displayName: displayName.trim() || 'Имя автора',
 		nickname: nickname.trim().toLowerCase(),
 		description: description.trim(),
+		category: category || undefined,
 		cover: profile?.cover ?? null,
 		avatar: profile?.avatar ?? null
 	});
+	let previewTiers = $state.raw<Tier[]>();
+	let previewIssue = $state.raw<RequestIssue | null>(null);
+	let previewRetryCount = $state(0);
 	let returnFocus = false;
 
+	$effect(loadPreviewTiers);
+
 	let saving = $state(false);
-	let saved = $state(false);
-	let saveError = $state('');
 	let fieldErrors = $state<Partial<Record<keyof ProfileInput, string>>>({});
 	const inputs: Partial<Record<ProfileImageKind, HTMLInputElement>> = {};
 	const uploadButtons: Partial<Record<ProfileImageKind, HTMLButtonElement>> = {};
 	let choice = $state.raw<{ kind: ProfileImageKind; file: File } | null>(null);
 	let changingImage = $state(false);
-	let imageStatus = $state<Record<ProfileImageKind, { error: boolean; message: string }>>({
-		cover: { error: false, message: '' },
-		avatar: { error: false, message: '' }
-	});
+
+	function loadPreviewTiers() {
+		const publishedNickname = profile?.nickname;
+		if (!previewing || !publishedNickname) return;
+		void previewRetryCount;
+		const controller = new AbortController();
+		previewTiers = undefined;
+		previewIssue = null;
+		void loadTiers(publishedNickname, controller.signal);
+		return () => controller.abort();
+	}
+
+	async function loadTiers(publishedNickname: string, signal: AbortSignal) {
+		try {
+			const { tiers } = await api.author(publishedNickname, signal);
+			if (!signal.aborted) previewTiers = tiers;
+		} catch (error) {
+			if (!signal.aborted) previewIssue = requestIssue(error);
+		}
+	}
 
 	function focusPreview(heading: HTMLElement) {
 		heading.focus({ preventScroll: true });
@@ -99,8 +127,10 @@
 	}
 
 	function closePreview(event: MouseEvent) {
+		// Fragment links can add history entries inside the preview.
 		if (
 			!page.state.profilePreview ||
+			page.url.hash ||
 			event.button !== 0 ||
 			event.metaKey ||
 			event.ctrlKey ||
@@ -114,8 +144,6 @@
 
 	function edited(field: keyof ProfileInput) {
 		delete fieldErrors[field];
-		saved = false;
-		saveError = '';
 	}
 
 	async function focusField(form: HTMLFormElement, name: keyof ProfileInput) {
@@ -131,7 +159,8 @@
 		const input = {
 			nickname: nickname.trim(),
 			displayName: displayName.trim(),
-			description: description.trim()
+			description: description.trim(),
+			category: category || null
 		};
 		const errors: typeof fieldErrors = {};
 		if (!validNickname(input.nickname))
@@ -141,8 +170,6 @@
 		if (Array.from(input.description).length > 5000)
 			errors.description = 'Сократите описание до 5000 символов.';
 		fieldErrors = errors;
-		saved = false;
-		saveError = '';
 		const firstError = (Object.keys(errors) as (keyof ProfileInput)[])[0];
 		if (firstError) {
 			await focusField(form, firstError);
@@ -157,14 +184,15 @@
 			nicknameDraft = profile.nickname;
 			displayName = profile.displayName;
 			description = profile.description;
-			saved = true;
+			category = profile.category ?? '';
+			toasts.show('success', 'Профиль сохранён.');
 			void invalidate('studio:profile');
 		} catch (error) {
 			if (!isActive()) return;
 			if (error instanceof ApiError && error.code === 'nickname_exists') {
 				fieldErrors.nickname = 'Этот ник уже занят. Попробуйте другой.';
 			} else {
-				saveError = errorMessage(error);
+				toasts.show('error', errorMessage(error));
 			}
 		} finally {
 			saving = false;
@@ -178,11 +206,10 @@
 		input.value = '';
 		if (!file || !profile || saving || changingImage) return;
 		if (!imageTypes.includes(file.type)) {
-			imageStatus[kind] = { error: true, message: 'Выберите изображение JPEG, PNG или WebP.' };
+			toasts.show('error', 'Выберите изображение JPEG, PNG или WebP.');
 		} else if (file.size > maxImageBytes) {
-			imageStatus[kind] = { error: true, message: 'Выберите файл размером до 5 МБ.' };
+			toasts.show('error', 'Выберите файл размером до 5 МБ.');
 		} else {
-			imageStatus[kind] = { error: false, message: '' };
 			choice = { kind, file };
 		}
 	}
@@ -201,21 +228,17 @@
 	async function changeImage(kind: ProfileImageKind, image?: Blob) {
 		if (!profile || changingImage || saving || !isActive()) return;
 		changingImage = true;
-		imageStatus[kind] = { error: false, message: image ? 'Загружаем…' : 'Удаляем…' };
 		try {
 			const updated = await session.changeProfileImage(ownerId, kind, image);
 			if (!isActive()) return;
 			profile = updated;
-			imageStatus[kind] = {
-				error: false,
-				message: image ? imageCopy[kind].saved : imageCopy[kind].removed
-			};
+			toasts.show('success', image ? imageCopy[kind].saved : imageCopy[kind].removed);
 			void invalidate('studio:profile');
 		} catch (error) {
 			if (!isActive()) return;
 			const message = imageError(error);
-			imageStatus[kind] = { error: true, message };
 			if (image) throw new Error(message, { cause: error });
+			toasts.show('error', message);
 		} finally {
 			changingImage = false;
 		}
@@ -242,11 +265,16 @@
 >
 
 {#if previewing}
-	<div class="preview-toolbar">
-		<h2 tabindex="-1" {@attach focusPreview}>Предпросмотр профиля</h2>
-		<a class="studio-link" href={editHref} onclick={closePreview}>Вернуться к редактированию</a>
-	</div>
-	<AuthorProfileHeader profile={preview} />
+	<AuthorProfileView
+		mode="preview"
+		profile={preview}
+		tiers={profile ? previewTiers : []}
+		publishedNickname={profile?.nickname ?? null}
+		issue={profile ? previewIssue : null}
+		onRetry={() => previewRetryCount++}
+		{focusPreview}
+		{closePreview}
+	/>
 {:else}
 	<div class="editor-heading">
 		<h1 class="studio-heading">{profile ? 'Профиль автора' : 'Создать профиль'}</h1>
@@ -311,9 +339,6 @@
 						>
 					</div>
 				</div>
-				<p class={['media-status', { 'error-feedback': imageStatus[kind].error }]} role="status">
-					{imageStatus[kind].message}
-				</p>
 			</section>
 		{/each}
 		{#if !profile}<p class="first-save-hint">
@@ -370,6 +395,15 @@
 						</p>{/if}
 				</div>
 				<div class="field">
+					<label for="category">Категория</label>
+					<select id="category" name="category" bind:value={category}>
+						<option value="">Без категории</option>
+						{#each authorCategoryOptions as [value, label] (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</div>
+				<div class="field">
 					<label for="description">Описание</label>
 					<textarea
 						id="description"
@@ -391,10 +425,8 @@
 					<button type="submit" class="button button-primary" disabled={saving || changingImage}
 						>{saving ? 'Сохраняем…' : 'Сохранить'}</button
 					>
-					<p class="save-status" role="status">{saved ? 'Сохранено' : ''}</p>
 				</div>
 			</fieldset>
-			{#if saveError}<p class="feedback error-feedback" role="alert">{saveError}</p>{/if}
 		</form>
 	</div>
 {/if}
@@ -429,19 +461,6 @@
 	a.studio-link:hover {
 		color: var(--blue);
 	}
-	.preview-toolbar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 10px 24px;
-		margin-block-end: 30px;
-	}
-	.preview-toolbar h2 {
-		margin: 0;
-		font-size: 16px;
-		font-weight: 800;
-	}
 	.media-section h2 {
 		margin: 0 0 10px;
 		font-size: 15px;
@@ -475,16 +494,9 @@
 	}
 	.media-hint,
 	.first-save-hint,
-	.publication-hint,
-	.media-status,
-	.save-status {
+	.publication-hint {
 		font-size: 13px;
 		line-height: 1.55;
-	}
-	.media-hint,
-	.first-save-hint,
-	.publication-hint,
-	.save-status {
 		color: var(--muted);
 	}
 	.media-actions,
@@ -511,17 +523,13 @@
 		border-color: #bdc3d3;
 		background: var(--white);
 	}
-	.media-status:not(:empty) {
-		margin-block-start: 8px;
-	}
 	.avatar-section {
 		display: grid;
 		grid-template-columns: 88px minmax(0, 1fr);
 		column-gap: 16px;
 		margin-block-start: 22px;
 	}
-	.avatar-section h2,
-	.avatar-section .media-status {
+	.avatar-section h2 {
 		grid-column: 1 / -1;
 	}
 	.avatar-section .media-controls {

@@ -56,7 +56,6 @@ func (s *Service) RunJobs(ctx context.Context, pool *pgxpool.Pool) {
 	}
 }
 
-// ProcessJobBatch claims one job for the duration of a single bounded batch.
 func (s *Service) ProcessJobBatch(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()

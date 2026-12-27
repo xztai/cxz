@@ -1,4 +1,5 @@
 import type { Profile, User } from '#lib/api/client.js';
+import { isReaderTab, readerTabs } from '#lib/reader/navigation.js';
 
 export function primaryNavigation(
 	user: User | null,
@@ -16,13 +17,13 @@ export function primaryNavigation(
 
 	if (!user) {
 		return [
-			{ path: '/#how-it-works', label: 'Как это работает', current: false },
+			{ path: '/about#how-it-works', label: 'Как это работает', current: route === '/about' },
 			discovery
 		] as const;
 	}
 
 	return [
-		{ path: '/(reader)/feed', label: 'Лента', current: route === '/(reader)/feed' },
+		{ ...readerTabs.feed, current: isReaderTab(route) },
 		discovery,
 		{
 			path: '/studio',

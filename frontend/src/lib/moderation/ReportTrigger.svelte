@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { currentPath } from '#lib/auth/navigation.js';
 	import { ApiError, type ReportTarget } from '#lib/api/client.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { handleUnauthorized, readerLogin } from '#lib/reader/requests.js';
@@ -12,16 +13,18 @@
 		target,
 		own = false,
 		menu = false,
+		preview = false,
 		onMissing
 	}: {
 		target: ReportTarget;
 		own?: boolean;
 		menu?: boolean;
+		preview?: boolean;
 		onMissing: () => void;
 	} = $props();
 	const session = getSession();
 	const notice = getNotice();
-	let login = $derived(readerLogin(page.url.pathname + page.url.search));
+	let login = $derived(readerLogin(currentPath(page.url)));
 	let ownerId = $state<string>();
 
 	function handleError(error: unknown) {
@@ -39,20 +42,23 @@
 </script>
 
 {#snippet action()}
-	{#if session.user}
+	{#if preview || session.user}
 		<button
 			type="button"
 			class="report-trigger"
-			onclick={() => {
-				ownerId = session.user?.id;
-			}}>Пожаловаться</button
+			aria-disabled={preview || undefined}
+			onclick={preview
+				? undefined
+				: () => {
+						ownerId = session.user?.id;
+					}}>Пожаловаться</button
 		>
 	{:else}
 		<a class="report-trigger" href={login}>Войти, чтобы пожаловаться</a>
 	{/if}
 {/snippet}
 
-{#if session.ready && !own}
+{#if preview || (session.ready && !own)}
 	{#if menu}
 		<details class="report-menu">
 			<summary aria-label={`Действия: ${reportTitles[target.type].toLowerCase()}`}>⋯</summary>
@@ -61,7 +67,7 @@
 	{:else}
 		{@render action()}
 	{/if}
-	{#if session.user && session.user.id === ownerId}
+	{#if !preview && session.user && session.user.id === ownerId}
 		<ReportDialog
 			{target}
 			onClose={() => (ownerId = undefined)}

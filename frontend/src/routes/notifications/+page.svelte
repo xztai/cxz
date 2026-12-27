@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { authHref, currentPath } from '#lib/auth/navigation.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import type { NotificationCategory } from '#lib/api/client.js';
 	import {
@@ -27,7 +28,7 @@
 	}
 
 	function redirectGuest() {
-		void goto(resolve('/login?next=/notifications'), { replace: true });
+		void goto(authHref('/login', currentPath(page.url)), { replace: true });
 	}
 </script>
 

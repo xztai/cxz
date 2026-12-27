@@ -25,7 +25,6 @@ const tier: Tier = {
 	id: '2',
 	name: 'Оранжерея',
 	priceKopecks: 15050,
-	position: 1,
 	used: false,
 	archived: false,
 	description: lines

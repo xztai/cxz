@@ -1,7 +1,7 @@
 name: etheyl
 
 x-backend: &backend
-  image: etheyl-backend:stage1
+  image: ${COMPOSE_PROJECT_NAME:-etheyl}-backend:local
   build:
     context: .
     dockerfile: backend/Dockerfile
@@ -48,17 +48,15 @@ services:
       timeout: 5s
       retries: 10
   frontend:
-    image: etheyl-frontend:stage1
+    image: ${COMPOSE_PROJECT_NAME:-etheyl}-frontend:local
     build:
       context: .
       dockerfile: frontend/Dockerfile
     environment:
-      API_INTERNAL_URL: http://api:8081
+      ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
     networks: [app]
     init: true
     restart: unless-stopped
-    depends_on:
-      api: {condition: service_healthy}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -66,7 +64,6 @@ services:
       retries: 10
   api:
     <<: *backend
-    command: [api]
     depends_on:
       db-grants: {condition: service_completed_successfully}
       storage-init: {condition: service_completed_successfully}

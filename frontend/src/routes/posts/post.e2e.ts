@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 import type { Comment, Post, PostFile, Profile, User } from '#lib/api/client.js';
 
 const profile: Profile = {
@@ -115,10 +116,7 @@ test('guest can read a public post and can return to the discussion after login'
 	await page.getByLabel('Email', { exact: true }).fill(reader.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('example-password');
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page.getByRole('link', { name: 'Вернуться к посту' })).toHaveAttribute(
-		'href',
-		`${path}#comments`
-	);
+	await expect(page).toHaveURL(`${path}#comments`);
 });
 
 test('reader can view media, toggle a like, page comments and delete only their own', async ({

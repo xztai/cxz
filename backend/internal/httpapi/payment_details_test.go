@@ -221,7 +221,6 @@ func TestIntegrationPaymentHistoryQueryCount(t *testing.T) {
 		for _, p := range page.Payments {
 			assertPaymentParty(t, p.PaymentParty, f.payment.PaymentParty)
 		}
-		// The confirmation URL remains exclusive to the checkout and detail responses.
 		fields := modJSON[struct {
 			Payments []map[string]jsontext.Value `json:"payments"`
 		}](t, raw)

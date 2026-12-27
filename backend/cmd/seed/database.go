@@ -146,7 +146,7 @@ type invariant struct {
 }
 
 var invariants = []invariant{
-	{"использование уровней отмечено триггерами, позиции уникальны", `
+	{"использование уровней отмечено триггерами, цены активных уровней уникальны", `
 		, refs AS (
 		  SELECT minimum_tier_id AS id FROM posts WHERE author_id IN (SELECT id FROM owned)
 		  UNION SELECT tier_id FROM subscriptions WHERE author_id IN (SELECT id FROM owned)
@@ -157,7 +157,7 @@ var invariants = []invariant{
 		SELECT NOT EXISTS(SELECT 1 FROM subscription_tiers t LEFT JOIN refs r ON r.id=t.id
 		    WHERE t.author_id IN (SELECT id FROM owned) AND (t.used_at IS NOT NULL)<>(r.id IS NOT NULL))
 		AND NOT EXISTS(SELECT 1 FROM subscription_tiers WHERE author_id IN (SELECT id FROM owned)
-		    GROUP BY author_id,position HAVING count(*)>1)
+		    AND archived_at IS NULL GROUP BY author_id,price_kopecks HAVING count(*)>1)
 		AND NOT EXISTS(SELECT 1 FROM subscription_tiers WHERE author_id IN (SELECT id FROM owned)
 		    AND archived_at IS NULL GROUP BY author_id HAVING count(*)>50)
 	`},
@@ -206,18 +206,18 @@ var invariants = []invariant{
 		        JOIN subscription_tiers grant_tier ON grant_tier.id=paid.tier_id
 		        JOIN subscription_tiers need ON need.id=p.minimum_tier_id
 		        WHERE a.subscriber_id=c.user_id AND a.author_id=p.author_id AND paid.status='succeeded'
-		        AND grant_tier.position>=need.position AND paid.period_start<=c.created_at AND paid.period_end>c.created_at))))
+		        AND grant_tier.price_kopecks>=need.price_kopecks AND paid.period_start<=c.created_at AND paid.period_end>c.created_at))))
 		AND (SELECT count(*)>=3 FROM post_comments c JOIN posts p ON p.id=c.post_id
 		    WHERE c.user_id=(SELECT id FROM users WHERE nickname='seed-pavel-gromov')
 		    AND NOT post_readable(p,c.user_id))
 	`},
-	{"архивные уровни сохраняют доступ, соседние активные уровни различаются по used", `
+	{"архивные уровни сохраняют доступ, у Марка есть неиспользованный уровень дешевле используемого", `
 		SELECT (SELECT count(*)=2 FROM subscription_tiers t JOIN users u ON u.id=t.author_id
 		    WHERE u.nickname='seed-mark-volkov' AND t.archived_at IS NOT NULL AND t.used_at IS NOT NULL)
 		AND EXISTS(SELECT 1 FROM subscription_tiers t JOIN users u ON u.id=t.author_id
-		    JOIN subscription_tiers free ON free.author_id=t.author_id AND free.position=t.position+1
+		    JOIN subscription_tiers free ON free.author_id=t.author_id AND free.price_kopecks<t.price_kopecks
 		    WHERE u.nickname='seed-mark-volkov' AND t.archived_at IS NULL AND free.archived_at IS NULL
-		    AND t.used_at IS NOT NULL AND free.used_at IS NULL AND t.price_kopecks>free.price_kopecks)
+		    AND t.used_at IS NOT NULL AND free.used_at IS NULL)
 		AND EXISTS(SELECT 1 FROM subscriptions s JOIN subscription_tiers t ON t.id=s.tier_id
 		    JOIN billing_agreements a ON a.subscriber_id=s.subscriber_id AND a.author_id=s.author_id
 		    WHERE s.subscriber_id IN (SELECT id FROM owned) AND t.archived_at IS NOT NULL

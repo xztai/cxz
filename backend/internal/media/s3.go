@@ -2,10 +2,12 @@ package media
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 
+	"etheyl.local/backend/internal/config"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
@@ -18,14 +20,28 @@ type Storage interface {
 type S3 struct {
 	client *minio.Client
 	bucket string
+	region string
 }
 
 func New(endpoint, access, secret, bucket string, secure bool) (*S3, error) {
-	client, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(access, secret, ""), Secure: secure, Region: "us-east-1"})
+	return FromConfig(config.Config{S3Endpoint: endpoint, S3AccessKey: access, S3SecretKey: secret, S3Bucket: bucket, S3Secure: secure})
+}
+
+// Managed buckets can require a virtual-host URL and a specific signing region.
+func FromConfig(cfg config.Config) (*S3, error) {
+	opts := &minio.Options{
+		Creds:  credentials.NewStaticV4(cfg.S3AccessKey, cfg.S3SecretKey, ""),
+		Secure: cfg.S3Secure,
+		Region: cmp.Or(cfg.S3Region, "us-east-1"),
+	}
+	if cfg.S3VirtualHost {
+		opts.BucketLookup = minio.BucketLookupDNS
+	}
+	client, err := minio.New(cfg.S3Endpoint, opts)
 	if err != nil {
 		return nil, fmt.Errorf("S3 client: %w", err)
 	}
-	return &S3{client: client, bucket: bucket}, nil
+	return &S3{client: client, bucket: cfg.S3Bucket, region: opts.Region}, nil
 }
 
 // Initialize is run by the deployment job before API startup. An empty policy
@@ -36,7 +52,7 @@ func (s *S3) Initialize(ctx context.Context) error {
 		return fmt.Errorf("check bucket: %w", err)
 	}
 	if !exists {
-		if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+		if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: s.region}); err != nil {
 			return fmt.Errorf("create bucket: %w", err)
 		}
 	}

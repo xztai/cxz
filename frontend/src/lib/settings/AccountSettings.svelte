@@ -5,28 +5,28 @@
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { tick } from 'svelte';
 	import SettingsEmailDialog from './SettingsEmailDialog.svelte';
 
 	let { user }: { user: User } = $props();
 	const session = getSession();
+	const toasts = getToasts();
 	const name = $derived(session.profile?.displayName || '@' + user.nickname);
 	let dialogEmail = $state<string>();
 	let emailIssue = $state<RequestIssue>();
 	let cancelIssue = $state<RequestIssue>();
 	let cancelling = $state(false);
 	let waiting = $state(false);
-	let notice = $state('');
 	let editEmail: HTMLButtonElement;
 
 	function openEmail(email: string) {
-		notice = '';
 		if (!emailIssue?.retryAt || emailIssue.retryAt <= Date.now()) emailIssue = undefined;
 		dialogEmail = email;
 	}
 
 	function sent(email: string) {
-		notice = `Мы отправили письмо на ${email}. Адрес изменится после подтверждения`;
+		toasts.show('success', `Мы отправили письмо на ${email}. Адрес изменится после подтверждения`);
 		cancelIssue = undefined;
 		void session.refresh();
 	}
@@ -36,10 +36,9 @@
 		const owner = user.id;
 		cancelling = true;
 		cancelIssue = undefined;
-		notice = '';
 		try {
 			await api.cancelEmailChange();
-			notice = 'Смена email отменена.';
+			if (session.user?.id === owner) toasts.show('success', 'Смена email отменена.');
 		} catch (error) {
 			if (handleUnauthorized(error, session, owner)) return;
 			if (!(error instanceof ApiError && error.status === 404)) {
@@ -97,7 +96,6 @@
 		</div>
 	{/if}
 	{#if cancelIssue}<ReaderIssue issue={cancelIssue} bind:waiting polite />{/if}
-	<div class="settings-status" aria-live="polite">{notice}</div>
 
 	<div class="settings-row">
 		<div>

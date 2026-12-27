@@ -31,17 +31,20 @@ type PostFile struct {
 	ThumbnailURL *string `json:"thumbnailUrl"`
 }
 
+func postThumbnailURL(id string) string {
+	return "/api/v1/media/" + id + "/thumbnail"
+}
+
 func fileDTO(m store.PostMedium) PostFile {
 	id := strconv.FormatInt(m.ID, 10)
 	result := PostFile{ID: id, Kind: m.Kind, Filename: m.Filename, ContentType: m.ContentType, SizeBytes: m.SizeBytes, URL: "/api/v1/media/" + id + "/original"}
 	if m.ThumbnailKey != "" {
-		result.ThumbnailURL = new("/api/v1/media/" + id + "/thumbnail")
+		result.ThumbnailURL = new(postThumbnailURL(id))
 	}
 	return result
 }
 
 func (s *Server) uploadPostMedia(w http.ResponseWriter, r *http.Request) error {
-	// Authorize before reading up to 100 MiB or allocating a temporary file.
 	u, err := s.requireUser(r)
 	if err != nil {
 		return err
@@ -174,7 +177,6 @@ func (s *Server) servePostMedia(w http.ResponseWriter, r *http.Request) error {
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	// Only a verified admin session bypasses post visibility for attached media.
 	m, err := s.q.ReadablePostMedia(r.Context(), store.ReadablePostMediaParams{ID: id, ViewerID: u.ID, IsAdmin: u.IsAdmin})
 	if err != nil {
 		return moderationNotFound(err)
@@ -216,7 +218,6 @@ func (s *Server) servePostMedia(w http.ResponseWriter, r *http.Request) error {
 			r.Header.Set("Range", "bytes="+spec)
 		}
 	}
-	// Evaluate conditionals only after authorization.
 	stream := &mediaResponse{ResponseWriter: w}
 	http.ServeContent(stream, r, m.Filename, time.Time{}, reader)
 	if stream.failure != 0 {

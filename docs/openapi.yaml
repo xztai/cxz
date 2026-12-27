@@ -347,6 +347,7 @@ paths:
       tags: [Account]
       summary: Request a verified email change
       description: |
+        When DEMO_MODE is enabled, the new address must end in @example.test or the response is 422 validation.
         Replaces the previous pending change with a 24-hour request. The response and pending email are the same
         whether the normalized address is available or already registered. A confirmation is queued only for an
         available new address and the current address gets a security notice, subject to the mail limits.
@@ -535,6 +536,7 @@ paths:
       description: Requests verification for a new account. An already registered email receives the same 202 response
         without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname,
         returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes.
+        When DEMO_MODE is enabled, only @example.test addresses are accepted (422 validation).
       security:
         - csrfCookie: []
           csrf: []
@@ -809,7 +811,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Email'
+              $ref: '#/components/schemas/ResendVerification'
       responses:
         '202':
           $ref: '#/components/responses/Message'
@@ -831,7 +833,7 @@ paths:
       description: Uses the current email and password to authenticate an unverified, unblocked account. Applies the new
         address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves
         the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login
-        limits.
+        limits. When DEMO_MODE is enabled, the new address must end in @example.test (422 validation).
       security:
         - csrfCookie: []
           csrf: []
@@ -854,6 +856,8 @@ paths:
                   $ref: '#/components/schemas/EmailAddressInput'
                 password:
                   $ref: '#/components/schemas/CurrentPassword'
+                next:
+                  $ref: '#/components/schemas/VerificationReturn'
       responses:
         '202':
           $ref: '#/components/responses/Message'
@@ -1194,7 +1198,20 @@ paths:
       operationId: listAuthors
       tags: [Authors]
       summary: Search the author catalog
-      description: Blocked authors are excluded from the catalog and search results.
+      description: |-
+        Lists verified, unblocked authors with public profiles. Search is literal and case-insensitive
+        across nickname (including an optional @), display name, and description.
+
+        Recommendations add 3 points each for an avatar and cover, 2 for a nonblank description,
+        and 5, 3, or 1 for the latest visible post within 7, 30, or 90 days respectively.
+        Popularity adds up to 6 points using 2 × ln(1 + active subscribers). The subscriber count
+        includes active grants to verified, unblocked accounts. Sorting breaks ties by latest
+        visible post (authors without posts come last), profile creation time, then author ID,
+        all descending.
+      security:
+        - {}
+        - session: []
+        - localSession: []
       parameters:
         - name: q
           in: query
@@ -1205,21 +1222,61 @@ paths:
               pattern: \u0000
             description: Literal case-insensitive search text. At most 100 Unicode code points after trimming.
         - $ref: '#/components/parameters/Offset'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 24
+            default: 24
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/AuthorCategory'
+        - name: maxPriceKopecks
+          in: query
+          description: Inclusive upper bound for the cheapest unarchived tier priced at 100 kopecks or more. Authors without such a tier are excluded when set.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000000
+        - name: hasPublicPosts
+          in: query
+          description: Only include authors with at least one published post readable by an anonymous viewer, with or without media.
+          schema:
+            type: boolean
+            default: false
+        - name: hideSubscribed
+          in: query
+          description: Exclude authors for whom the caller has an active subscription grant. Ignored for anonymous requests.
+          schema:
+            type: boolean
+            default: false
+        - name: sort
+          in: query
+          description: Sort by recommendation score, latest visible post, or active subscriber count.
+          schema:
+            type: string
+            enum: [recommended, recent, popular]
+            default: recommended
       responses:
         '200':
-          description: Up to 24 public authors; literal case-insensitive search across nickname, name and description
+          description: A page of matched authors and the total match count before pagination.
           content:
             application/json:
               schema:
                 type: object
-                required: [authors, hasMore]
+                required: [authors, hasMore, total]
                 properties:
                   authors:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Profile'
+                      $ref: '#/components/schemas/CatalogAuthor'
                   hasMore:
                     type: boolean
+                  total:
+                    type: integer
+                    minimum: 0
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
@@ -1239,7 +1296,7 @@ paths:
         - $ref: '#/components/parameters/AuthorNickname'
       responses:
         '200':
-          description: Public profile and active tiers ordered highest first; no email or storage keys
+          description: Public profile and active tiers ordered by descending price and ID.
           content:
             application/json:
               schema:
@@ -1299,6 +1356,7 @@ paths:
       operationId: ownTiers
       tags: [Tiers]
       summary: List the current author’s tiers
+      description: Returns active and archived tiers in descending price and ID order with private subscription statistics.
       security:
         - session: []
         - localSession: []
@@ -1318,7 +1376,7 @@ paths:
       tags: [Tiers]
       summary: Create a subscription tier
       description: |-
-        New tier is always placed above all existing tiers, including archived tiers. Maximum 50 active tiers.
+        The price must be unique among the author’s active tiers. Maximum 50 active tiers.
 
         Below 100 kopecks, a tier functions as a catalog and hierarchy entry. It cannot be purchased through checkout.
       security:
@@ -1345,7 +1403,7 @@ paths:
         '403':
           $ref: '#/components/responses/CreatorForbidden'
         '409':
-          $ref: '#/components/responses/ProfileRequired'
+          $ref: '#/components/responses/TierConflict'
         '412':
           $ref: '#/components/responses/AccountChanged'
         '415':
@@ -1378,7 +1436,8 @@ paths:
     put:
       operationId: updateTier
       tags: [Tiers]
-      summary: Update a subscription tier
+      summary: Update an active subscription tier
+      description: A price change updates the access hierarchy. Already paid subscription prices stay fixed.
       security:
         - session: []
           csrfCookie: []
@@ -1405,7 +1464,7 @@ paths:
         '404':
           $ref: '#/components/responses/ModerationNotFound'
         '409':
-          $ref: '#/components/responses/ProfileRequired'
+          $ref: '#/components/responses/TierConflict'
         '412':
           $ref: '#/components/responses/AccountChanged'
         '415':
@@ -1420,7 +1479,7 @@ paths:
       operationId: deleteTier
       tags: [Tiers]
       summary: Remove a subscription tier
-      description: Unused tiers are deleted; used tiers are archived and retain their position and access hierarchy.
+      description: Unused tiers are deleted. Used tiers are archived and retain their price for access checks.
       security:
         - session: []
           csrfCookie: []
@@ -1481,13 +1540,12 @@ paths:
           $ref: '#/components/responses/RateLimited'
         default:
           $ref: '#/components/responses/Error'
-  /me/tiers/order:
-    put:
-      operationId: reorderTiers
+  /me/tiers/{id}/unarchive:
+    post:
+      operationId: unarchiveTier
       tags: [Tiers]
-      summary: Reorder active subscription tiers
-      description: |
-        Send every active tier ID exactly once, highest first. The server assigns the existing active positions in descending order. Used tiers keep their positions, and archived positions are reserved.
+      summary: Restore an archived subscription tier
+      description: Restores the tier to the public list and makes it eligible for new subscriptions. Returns the tier if already active.
       security:
         - session: []
           csrfCookie: []
@@ -1497,32 +1555,23 @@ paths:
           csrf: []
       parameters:
         - $ref: '#/components/parameters/ExpectedUserId'
+        - $ref: '#/components/parameters/TierID'
         - $ref: '#/components/parameters/Origin'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [ids]
-              properties:
-                ids:
-                  type: array
-                  maxItems: 50
-                  items:
-                    $ref: '#/components/schemas/EntityID'
-                  uniqueItems: true
       responses:
         '200':
-          $ref: '#/components/responses/Tiers'
+          $ref: '#/components/responses/Tier'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/CreatorForbidden'
+        '404':
+          $ref: '#/components/responses/ModerationNotFound'
         '409':
-          description: tier_order_locked if a used tier would change position, or profile_required if the creator profile
-            is missing.
+          $ref: '#/components/responses/TierConflict'
+        '412':
+          $ref: '#/components/responses/AccountChanged'
+        '422':
+          description: The author already has 50 active tiers.
           content:
             application/json:
               schema:
@@ -1533,18 +1582,12 @@ paths:
                         properties:
                           code:
                             type: string
-                            enum: [tier_order_locked, profile_required]
+                            const: tier_limit
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
             Vary:
               $ref: '#/components/headers/VaryCookie'
-        '412':
-          $ref: '#/components/responses/AccountChanged'
-        '415':
-          $ref: '#/components/responses/BadContentType'
-        '422':
-          $ref: '#/components/responses/InvalidRequest'
         '429':
           $ref: '#/components/responses/RateLimited'
         default:
@@ -1982,10 +2025,10 @@ paths:
       operationId: getPost
       tags: [Posts]
       summary: Get a post
-      description: Drafts are visible to their author. Published posts can require an active subscription of the minimum
-        tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly
-        hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate
-        operations.
+      description: Drafts are visible to their author. A paid post is readable by its author and readers with a current paid
+        grant to a tier of the same author whose current price is at least the minimum tier's price. Archived tiers use their
+        saved prices. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked
+        authors return 404 not_found. Author studio and administrator detail are separate operations.
       security:
         - session: []
         - localSession: []
@@ -2758,8 +2801,8 @@ paths:
       tags: [Social]
       summary: List posts from subscribed authors
       description: Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by
-        publication timestamp and ID descending. Pass nextCursor as cursor to continue. Each page uses current visibility
-        and access. Drafts, hidden posts and posts by blocked authors are excluded.
+        publication timestamp and ID descending. Each page uses current visibility and access. Drafts, hidden posts
+        and posts by blocked or deleted authors are excluded.
       security:
         - session: []
         - localSession: []
@@ -2768,6 +2811,20 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/FeedCursor'
+          description: Omit or leave empty to start from the newest post. Pass nextCursor with the same author and
+            accessibleOnly filters to continue. Start a new page sequence when either filter changes.
+        - name: author
+          in: query
+          schema:
+            $ref: '#/components/schemas/Nickname'
+          description: Case-insensitive author nickname. A valid nickname outside the caller’s eligible authors returns
+            an empty page.
+        - name: accessibleOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: True limits results to posts the caller can read, including access granted through archived tiers.
       responses:
         '200':
           description: Feed page and opaque position for the next page.
@@ -2796,6 +2853,38 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/InvalidRequest'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/feed/authors:
+    get:
+      operationId: feedAuthors
+      tags: [Social]
+      summary: List authors available to the feed filter
+      description: Lists all visible authors with an active paid grant for the caller, ordered by display name and
+        nickname. Blocked and deleted authors are excluded.
+      security:
+        - session: []
+        - localSession: []
+      responses:
+        '200':
+          description: Authors eligible for the caller’s feed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authors]
+                properties:
+                  authors:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FeedAuthor'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         default:
           $ref: '#/components/responses/Error'
   /me/analytics:
@@ -4299,7 +4388,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/PostSummary'
         - type: object
-          required: [authorName, canRead]
+          required: [authorName, canRead, previewThumbnailUrl, mediaSummary]
           properties:
             authorName:
               type: string
@@ -4309,6 +4398,39 @@ components:
               type: [string, 'null']
               description: Current name of the minimum tier, including archived tiers. Null on a public post. Older responses
                 may omit this field.
+            previewThumbnailUrl:
+              type: [string, 'null']
+              description: Thumbnail URL of the first ready image attachment with a thumbnail. Null if canRead is false
+                or no such image exists.
+            mediaSummary:
+              type: object
+              description: Counts of ready files attached to the post, including posts the caller cannot read.
+              required: [images, audio, video, attachments]
+              properties:
+                images:
+                  type: integer
+                  minimum: 0
+                audio:
+                  type: integer
+                  minimum: 0
+                video:
+                  type: integer
+                  minimum: 0
+                attachments:
+                  type: integer
+                  minimum: 0
+    FeedAuthor:
+      type: object
+      required: [nickname, displayName, avatar]
+      properties:
+        nickname:
+          $ref: '#/components/schemas/Nickname'
+        displayName:
+          type: string
+        avatar:
+          oneOf:
+            - $ref: '#/components/schemas/ImageMetadata'
+            - type: 'null'
     AnalyticsDay:
       type: object
       required: [date, paymentCount, amountKopecks]
@@ -4449,7 +4571,8 @@ components:
             failureCode:
               type: string
               description: Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable
-                while verification is retried. Terminal failure or review codes include payment_canceled, provider_rejected,
+                or provider_configuration (shop credentials or permissions). Both keep the original attempt and renewal consent.
+                Terminal failure or review codes include payment_canceled, provider_rejected,
                 renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked,
                 author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured.
     Subscription:
@@ -4621,6 +4744,9 @@ components:
           description: Same-origin API route, with authorization on every request.
         thumbnailUrl:
           type: [string, 'null']
+    AuthorCategory:
+      type: string
+      enum: [illustration, 3d, design, photo, music, writing, crafts, blogs]
     ProfileInput:
       type: object
       additionalProperties: false
@@ -4640,6 +4766,11 @@ components:
           not:
             pattern: \u0000
           description: 0–5000 Unicode code points after trimming whitespace. NUL is rejected.
+        category:
+          description: Omit to preserve the current category or send null to clear it.
+          oneOf:
+            - $ref: '#/components/schemas/AuthorCategory'
+            - type: 'null'
     Profile:
       type: object
       required: [id, nickname, displayName, description, avatar, cover]
@@ -4652,6 +4783,9 @@ components:
           type: string
         description:
           type: string
+        category:
+          description: Omitted when the author has not selected a category.
+          $ref: '#/components/schemas/AuthorCategory'
         avatar:
           oneOf:
             - $ref: '#/components/schemas/ImageMetadata'
@@ -4660,6 +4794,33 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ImageMetadata'
             - type: 'null'
+    CatalogAuthor:
+      allOf:
+        - $ref: '#/components/schemas/Profile'
+        - type: object
+          required: [minPriceKopecks, subscribed, lastPostAt, previewThumbnailUrls]
+          properties:
+            minPriceKopecks:
+              type: [integer, 'null']
+              minimum: 100
+              description: Price of the cheapest unarchived tier eligible for checkout (at least 100 kopecks), or null if the author has none.
+            subscribed:
+              type: boolean
+              description: True when the caller has an active grant from this author. False for anonymous requests.
+            lastPostAt:
+              type: [string, 'null']
+              format: date-time
+              description: Publication time of the latest visible post, including posts with restricted access.
+            previewThumbnailUrls:
+              type: array
+              maxItems: 3
+              items:
+                type: string
+              description: |-
+                When there is no profile cover, returns the first ready image thumbnail from
+                each of up to three latest publicly readable posts with thumbnails, newest first.
+                URLs are same-origin and use the existing post media authorization. Empty when
+                a cover exists or there are no eligible thumbnails.
     ImageMetadata:
       type: object
       required: [url, contentType, sizeBytes, width, height]
@@ -4701,7 +4862,7 @@ components:
           $ref: '#/components/schemas/TierPrice'
     Tier:
       type: object
-      required: [id, name, description, priceKopecks, position, used, archived]
+      required: [id, name, description, priceKopecks, used, archived]
       properties:
         id:
           $ref: '#/components/schemas/EntityID'
@@ -4711,14 +4872,27 @@ components:
           type: string
         priceKopecks:
           $ref: '#/components/schemas/TierPrice'
-        position:
-          type: integer
         used:
           type: boolean
-          description: Whether the tier’s position is locked by use. Shared with the author studio response.
+          description: Whether the tier has been used and must be retained for history when removed.
         archived:
           type: boolean
           description: Always false in the public author response.
+    OwnTier:
+      allOf:
+        - $ref: '#/components/schemas/Tier'
+        - type: object
+          required: [activeSubscribers, monthlyRevenueKopecks]
+          properties:
+            activeSubscribers:
+              type: integer
+              minimum: 0
+              description: Current paid grants on this tier, including canceled renewals. Blocked subscribers are excluded.
+            monthlyRevenueKopecks:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Sum of the frozen subscription prices for those grants.
     User:
       type: object
       required: [id, email, nickname, emailVerified, isAdmin]
@@ -4800,6 +4974,18 @@ components:
       properties:
         email:
           $ref: '#/components/schemas/EmailAddressInput'
+    VerificationReturn:
+      type: string
+      description: Optional local destination to include in the verification link. Unsafe or noncanonical paths are ignored.
+    ResendVerification:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          $ref: '#/components/schemas/EmailAddressInput'
+        next:
+          $ref: '#/components/schemas/VerificationReturn'
     Password:
       type: string
       minLength: 12
@@ -4832,6 +5018,8 @@ components:
           $ref: '#/components/schemas/EmailAddressInput'
         password:
           $ref: '#/components/schemas/Password'
+        next:
+          $ref: '#/components/schemas/VerificationReturn'
     Message:
       type: object
       required: [message]
@@ -5948,17 +6136,22 @@ components:
         Vary:
           $ref: '#/components/headers/VaryCookie'
     Tiers:
-      description: Own tiers including archive, highest first
+      description: Private tier statistics including archived tiers, ordered by descending price and ID.
       content:
         application/json:
           schema:
             type: object
-            required: [tiers]
+            required: [tiers, totalMonthlyRevenueKopecks]
             properties:
               tiers:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Tier'
+                  $ref: '#/components/schemas/OwnTier'
+              totalMonthlyRevenueKopecks:
+                type: integer
+                format: int64
+                minimum: 0
+                description: Sum of frozen prices across current paid grants on all the author’s tiers, including archived tiers.
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'
@@ -6265,6 +6458,24 @@ components:
                       code:
                         type: string
                         const: profile_required
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Vary:
+          $ref: '#/components/headers/VaryCookie'
+    TierConflict:
+      description: The creator profile is missing or another active tier for this author already has the requested price.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  error:
+                    properties:
+                      code:
+                        type: string
+                        enum: [profile_required, tier_price_exists]
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'

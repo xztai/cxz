@@ -4,14 +4,21 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatPostDate } from '#lib/studio/format.js';
 
-	let { post, tierName }: { post: PostSummary; tierName?: string } = $props();
+	let {
+		post,
+		tierName,
+		preview = false
+	}: { post: PostSummary; tierName?: string; preview?: boolean } = $props();
 	const titleId = $props.id();
 	const metaId = titleId + '-meta';
 </script>
 
 <li>
 	<a
-		href={resolve('/posts/[id]', { id: post.id })}
+		href={preview ? undefined : resolve('/posts/[id]', { id: post.id })}
+		role={preview ? 'link' : undefined}
+		tabindex={preview ? 0 : undefined}
+		aria-disabled={preview || undefined}
 		aria-labelledby={titleId}
 		aria-describedby={metaId}
 	>

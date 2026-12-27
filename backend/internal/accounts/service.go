@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/url"
+	"strings"
 	"time"
 
 	"etheyl.local/backend/internal/auth"
@@ -107,8 +109,19 @@ func rollback(tx pgx.Tx) {
 	defer cancel()
 	_ = tx.Rollback(ctx)
 }
-func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, password, ip string) error {
-	email, valid := auth.NormalizeEmail(emailInput)
+
+// The hosted demo delivers only to a private development inbox. Keep real
+// addresses out of both new accounts and pending address changes.
+func (s *Service) newAddress(value string) (string, bool) {
+	email, valid := auth.NormalizeEmail(value)
+	if !valid || s.cfg.DemoMode && !strings.HasSuffix(email, "@example.test") {
+		return "", false
+	}
+	return email, true
+}
+
+func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, password, ip, next string) error {
+	email, valid := s.newAddress(emailInput)
 	nickname, validNickname := auth.NormalizeNickname(nicknameInput)
 	if !validNickname {
 		return problem("invalid_nickname", "Никнейм должен содержать от 3 до 30 символов: латинские буквы, цифры, _ и -. Без точек и пробелов.")
@@ -152,7 +165,7 @@ func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, passw
 		}
 		return err
 	}
-	if err := s.queueAction(ctx, q, u, "verify"); err != nil {
+	if err := s.queueAction(ctx, q, u, "verify", next); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -206,7 +219,6 @@ func (s *Service) checkLoginLimit(ctx context.Context, email, ip string) error {
 	if hits >= 10 {
 		return problem("rate_limit", "Слишком много попыток. Попробуйте через 15 минут.")
 	}
-	// Account risk adds a bounded delay, never a global account lockout.
 	risk, err := s.q.FailedLoginHits(ctx, auth.Digest("risk:"+email))
 	if err != nil {
 		return err
@@ -252,9 +264,9 @@ func (s *Service) authenticate(ctx context.Context, tx pgx.Tx, email, password, 
 	return u, nil
 }
 
-func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmailInput, password, ip string) error {
+func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmailInput, password, ip, next string) error {
 	email, valid := auth.NormalizeEmail(emailInput)
-	newEmail, validNew := auth.NormalizeEmail(newEmailInput)
+	newEmail, validNew := s.newAddress(newEmailInput)
 	if !valid || !validNew || email == newEmail || password == "" || len(password) > 256 {
 		return invalid()
 	}
@@ -285,7 +297,7 @@ func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmai
 		return err
 	}
 	// Replacing the token invalidates every link sent to the previous address.
-	if err := s.queueAction(ctx, q, u, "verify"); err != nil {
+	if err := s.queueAction(ctx, q, u, "verify", next); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -307,7 +319,7 @@ func (s *Service) createSession(ctx context.Context, q *store.Queries, oldSessio
 	}
 	return token, nil
 }
-func (s *Service) EmailAction(ctx context.Context, emailInput, purpose, ip string) error {
+func (s *Service) EmailAction(ctx context.Context, emailInput, purpose, ip, next string) error {
 	email, valid := auth.NormalizeEmail(emailInput)
 	if !valid {
 		return invalid()
@@ -337,7 +349,7 @@ func (s *Service) EmailAction(ctx context.Context, emailInput, purpose, ip strin
 	if u.BlockedAt.Valid || (purpose == "verify" && u.EmailVerified) || (purpose == "reset" && !u.EmailVerified) {
 		return nil
 	}
-	if err := s.queueAction(ctx, q, u, purpose); err != nil {
+	if err := s.queueAction(ctx, q, u, purpose, next); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -345,7 +357,7 @@ func (s *Service) EmailAction(ctx context.Context, emailInput, purpose, ip strin
 	}
 	return nil
 }
-func (s *Service) queueAction(ctx context.Context, q *store.Queries, u store.User, purpose string) error {
+func (s *Service) queueAction(ctx context.Context, q *store.Queries, u store.User, purpose, next string) error {
 	token, err := auth.Token()
 	if err != nil {
 		return err
@@ -357,6 +369,8 @@ func (s *Service) queueAction(ctx context.Context, q *store.Queries, u store.Use
 		lifetime = time.Hour
 		path = "/auth/reset"
 		subject = "Восстановление пароля — etheyl"
+	} else if validVerificationReturn(next) {
+		path += "?" + url.Values{"next": {next}}.Encode()
 	}
 	expires := timestamp(time.Now().Add(lifetime))
 	if err := q.PutActionToken(ctx, store.PutActionTokenParams{TokenHash: auth.Digest(token), UserID: u.ID, Purpose: purpose, ExpiresAt: expires}); err != nil {
@@ -365,6 +379,23 @@ func (s *Service) queueAction(ctx context.Context, q *store.Queries, u store.Use
 	body := s.actionMailBody(subject, path, token, lifetime)
 	encrypted := s.box.Seal(body, mailqueue.Metadata(u.Email, subject, auth.Digest(token)))
 	return q.QueueMail(ctx, store.QueueMailParams{Recipient: u.Email, Subject: subject, Body: encrypted, TokenHash: auth.Digest(token), ExpiresAt: expires})
+}
+
+func validVerificationReturn(next string) bool {
+	if len(next) > 2048 || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") ||
+		strings.ContainsAny(next, "\\\r\n\t") {
+		return false
+	}
+	target, err := url.Parse(next)
+	if err != nil || target.Host != "" || target.IsAbs() || target.Path != target.EscapedPath() {
+		return false
+	}
+	for segment := range strings.SplitSeq(target.Path, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Service) Consume(ctx context.Context, token, purpose, password, oldSession, ip, userAgent string) (Session, error) {

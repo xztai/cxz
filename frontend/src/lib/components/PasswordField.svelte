@@ -7,8 +7,7 @@
 		error = '',
 		autocomplete = 'new-password',
 		disabled = false,
-		hint = true,
-		description
+		hint = true
 	}: {
 		value?: string;
 		label?: string;
@@ -17,10 +16,9 @@
 		autocomplete?: 'new-password' | 'current-password';
 		disabled?: boolean;
 		hint?: boolean;
-		description?: string;
 	} = $props();
 	const id = $props.id();
-	const help = $derived(description ?? (hint ? 'Не менее 12 символов. Максимум 256 байт.' : ''));
+	const help = $derived(hint ? 'Минимум 12 символов' : '');
 	let visible = $state(false);
 </script>
 

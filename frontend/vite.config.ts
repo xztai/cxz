@@ -6,25 +6,14 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig(({ mode }) => {
-	const apiProxyTarget =
-		loadEnv(mode, process.cwd(), 'API_').API_PROXY_TARGET ?? 'http://127.0.0.1:8081';
+	const proxy = {
+		'/api': {
+			target: loadEnv(mode, process.cwd(), 'API_').API_PROXY_TARGET ?? 'http://127.0.0.1:8081'
+		}
+	};
 	return {
-		server: {
-			proxy: {
-				'/api': {
-					target: apiProxyTarget,
-					changeOrigin: false
-				}
-			}
-		},
-		preview: {
-			proxy: {
-				'/api': {
-					target: apiProxyTarget,
-					changeOrigin: false
-				}
-			}
-		},
+		server: { proxy },
+		preview: { proxy },
 		plugins: [
 			tailwindcss(),
 			sveltekit({

@@ -1,18 +1,22 @@
 <script lang="ts">
-	import { readerReturn } from '#lib/reader/requests.js';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { authNext } from '#lib/auth/navigation.js';
+	import GuestPage from '#lib/auth/GuestPage.svelte';
 	import AuthPanel from '#lib/components/AuthPanel.svelte';
-	let author = $derived(page.url.searchParams.get('author'));
-	let returnAuthor = $derived(author && /^[a-z0-9_-]{3,30}$/.test(author) ? author : undefined);
-	let post = $derived(page.url.searchParams.get('post'));
-	let returnPost = $derived(post && /^[1-9]\d{0,18}$/.test(post) ? post : undefined);
+
+	const author = $derived(page.url.searchParams.get('author') ?? '');
+	const post = $derived(page.url.searchParams.get('post') ?? '');
+	const next = $derived(
+		authNext(page.url) ??
+			(/^[1-9]\d{0,18}$/.test(post)
+				? resolve('/posts/[id]#comments', { id: post })
+				: /^[A-Za-z0-9_-]{3,30}$/.test(author)
+					? resolve('/authors/[nickname]', { nickname: author })
+					: undefined)
+	);
 </script>
 
-<main id="main" class="shell simple-page">
-	<AuthPanel
-		mode="login"
-		{returnAuthor}
-		{returnPost}
-		returnReader={readerReturn(page.url.searchParams.get('next'))}
-	/>
-</main>
+<GuestPage title="С возвращением" {next}>
+	<AuthPanel mode="login" {next} />
+</GuestPage>

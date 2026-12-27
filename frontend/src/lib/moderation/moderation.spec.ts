@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, errorMessage } from '#lib/api/client.js';
 import { stoppedLabel, unavailableCheckout } from '#lib/reader/billing.js';
-import { readerReturn } from '#lib/reader/requests.js';
+import { safeReturnPath } from '#lib/auth/navigation.js';
 import {
 	accountAction,
 	actionRequest,
@@ -96,11 +96,11 @@ describe('moderation labels and validation', () => {
 	});
 
 	it('accepts internal return paths for reports and the admin area', () => {
-		expect(readerReturn('/admin/reports/12?status=open')).toBe('/admin/reports/12?status=open');
-		expect(readerReturn('/posts/5')).toBe('/posts/5');
-		expect(readerReturn('/authors/quiet-garden')).toBe('/authors/quiet-garden');
-		expect(readerReturn('/admin/%2e%2e')).toBeUndefined();
-		expect(readerReturn('/admin/reports/11/../12')).toBeUndefined();
+		expect(safeReturnPath('/admin/reports/12?status=open')).toBe('/admin/reports/12?status=open');
+		expect(safeReturnPath('/posts/5')).toBe('/posts/5');
+		expect(safeReturnPath('/authors/quiet-garden')).toBe('/authors/quiet-garden');
+		expect(safeReturnPath('/admin/%2e%2e')).toBeUndefined();
+		expect(safeReturnPath('/admin/reports/11/../12')).toBeUndefined();
 	});
 });
 

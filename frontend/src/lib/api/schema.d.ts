@@ -161,7 +161,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Request a verified email change
-		 * @description Replaces the previous pending change with a 24-hour request. The response and pending email are the same
+		 * @description When DEMO_MODE is enabled, the new address must end in @example.test or the response is 422 validation.
+		 *     Replaces the previous pending change with a 24-hour request. The response and pending email are the same
 		 *     whether the normalized address is available or already registered. A confirmation is queued only for an
 		 *     available new address and the current address gets a security notice, subject to the mail limits.
 		 *     Confirmation and request notices each have a quota of three per recipient per 15 minutes. At most three
@@ -244,7 +245,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Register an account
-		 * @description Requests verification for a new account. An already registered email receives the same 202 response without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname, returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes.
+		 * @description Requests verification for a new account. An already registered email receives the same 202 response without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname, returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes. When DEMO_MODE is enabled, only @example.test addresses are accepted (422 validation).
 		 */
 		post: operations['register'];
 		delete?: never;
@@ -363,7 +364,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Correct an unverified email address
-		 * @description Uses the current email and password to authenticate an unverified, unblocked account. Applies the new address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login limits.
+		 * @description Uses the current email and password to authenticate an unverified, unblocked account. Applies the new address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login limits. When DEMO_MODE is enabled, the new address must end in @example.test (422 validation).
 		 */
 		post: operations['changeUnverifiedEmail'];
 		delete?: never;
@@ -467,7 +468,15 @@ export interface paths {
 		};
 		/**
 		 * Search the author catalog
-		 * @description Blocked authors are excluded from the catalog and search results.
+		 * @description Lists verified, unblocked authors with public profiles. Search is literal and case-insensitive
+		 *     across nickname (including an optional @), display name, and description.
+		 *
+		 *     Recommendations add 3 points each for an avatar and cover, 2 for a nonblank description,
+		 *     and 5, 3, or 1 for the latest visible post within 7, 30, or 90 days respectively.
+		 *     Popularity adds up to 6 points using 2 × ln(1 + active subscribers). The subscriber count
+		 *     includes active grants to verified, unblocked accounts. Sorting breaks ties by latest
+		 *     visible post (authors without posts come last), profile creation time, then author ID,
+		 *     all descending.
 		 */
 		get: operations['listAuthors'];
 		put?: never;
@@ -525,12 +534,15 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** List the current author’s tiers */
+		/**
+		 * List the current author’s tiers
+		 * @description Returns active and archived tiers in descending price and ID order with private subscription statistics.
+		 */
 		get: operations['ownTiers'];
 		put?: never;
 		/**
 		 * Create a subscription tier
-		 * @description New tier is always placed above all existing tiers, including archived tiers. Maximum 50 active tiers.
+		 * @description The price must be unique among the author’s active tiers. Maximum 50 active tiers.
 		 *
 		 *     Below 100 kopecks, a tier functions as a catalog and hierarchy entry. It cannot be purchased through checkout.
 		 */
@@ -551,12 +563,15 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
-		/** Update a subscription tier */
+		/**
+		 * Update an active subscription tier
+		 * @description A price change updates the access hierarchy. Already paid subscription prices stay fixed.
+		 */
 		put: operations['updateTier'];
 		post?: never;
 		/**
 		 * Remove a subscription tier
-		 * @description Unused tiers are deleted; used tiers are archived and retain their position and access hierarchy.
+		 * @description Unused tiers are deleted. Used tiers are archived and retain their price for access checks.
 		 */
 		delete: operations['deleteTier'];
 		options?: never;
@@ -581,7 +596,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/me/tiers/order': {
+	'/me/tiers/{id}/unarchive': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -589,12 +604,12 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
+		put?: never;
 		/**
-		 * Reorder active subscription tiers
-		 * @description Send every active tier ID exactly once, highest first. The server assigns the existing active positions in descending order. Used tiers keep their positions, and archived positions are reserved.
+		 * Restore an archived subscription tier
+		 * @description Restores the tier to the public list and makes it eligible for new subscriptions. Returns the tier if already active.
 		 */
-		put: operations['reorderTiers'];
-		post?: never;
+		post: operations['unarchiveTier'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -775,7 +790,7 @@ export interface paths {
 		};
 		/**
 		 * Get a post
-		 * @description Drafts are visible to their author. Published posts can require an active subscription of the minimum tier or higher. Archived tiers retain grants. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations.
+		 * @description Drafts are visible to their author. A paid post is readable by its author and readers with a current paid grant to a tier of the same author whose current price is at least the minimum tier's price. Archived tiers use their saved prices. A paywalled response omits bodyMarkdown, bodyHtml and media. Explicitly hidden posts and posts by blocked authors return 404 not_found. Author studio and administrator detail are separate operations.
 		 */
 		get: operations['getPost'];
 		put?: never;
@@ -1104,9 +1119,29 @@ export interface paths {
 		};
 		/**
 		 * List posts from subscribed authors
-		 * @description Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by publication timestamp and ID descending. Pass nextCursor as cursor to continue. Each page uses current visibility and access. Drafts, hidden posts and posts by blocked authors are excluded.
+		 * @description Lists up to 24 published summaries from authors with an active paid grant for the caller. Ordered by publication timestamp and ID descending. Each page uses current visibility and access. Drafts, hidden posts and posts by blocked or deleted authors are excluded.
 		 */
 		get: operations['feed'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/me/feed/authors': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * List authors available to the feed filter
+		 * @description Lists all visible authors with an active paid grant for the caller, ordered by display name and nickname. Blocked and deleted authors are excluded.
+		 */
+		get: operations['feedAuthors'];
 		put?: never;
 		post?: never;
 		delete?: never;
@@ -1787,6 +1822,20 @@ export interface components {
 			canRead: boolean;
 			/** @description Current name of the minimum tier, including archived tiers. Null on a public post. Older responses may omit this field. */
 			minimumTierName?: string | null;
+			/** @description Thumbnail URL of the first ready image attachment with a thumbnail. Null if canRead is false or no such image exists. */
+			previewThumbnailUrl: string | null;
+			/** @description Counts of ready files attached to the post, including posts the caller cannot read. */
+			mediaSummary: {
+				images: number;
+				audio: number;
+				video: number;
+				attachments: number;
+			};
+		};
+		FeedAuthor: {
+			nickname: components['schemas']['Nickname'];
+			displayName: string;
+			avatar: components['schemas']['ImageMetadata'] | null;
 		};
 		AnalyticsDay: {
 			/** Format: date */
@@ -1868,7 +1917,7 @@ export interface components {
 			 * @description Null unless this payment granted a paid period.
 			 */
 			periodEnd: string | null;
-			/** @description Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable while verification is retried. Terminal failure or review codes include payment_canceled, provider_rejected, renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked, author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured. */
+			/** @description Empty when no failure is recorded. A queued or pending attempt can have provider_unavailable or provider_configuration (shop credentials or permissions). Both keep the original attempt and renewal consent. Terminal failure or review codes include payment_canceled, provider_rejected, renewal_stopped, provider_mismatch, unknown_result, unexpected_status, author_blocked, account_blocked, author_deleted, account_deleted, moderation_unknown_result and moderation_payment_captured. */
 			failureCode: string;
 		};
 		Subscription: {
@@ -1950,20 +1999,45 @@ export interface components {
 			url: string;
 			thumbnailUrl: string | null;
 		};
+		/** @enum {string} */
+		AuthorCategory:
+			'illustration' | '3d' | 'design' | 'photo' | 'music' | 'writing' | 'crafts' | 'blogs';
 		ProfileInput: {
 			nickname: components['schemas']['Nickname'];
 			/** @description 1–80 Unicode code points after trimming whitespace. NUL is rejected. */
 			displayName: string;
 			/** @description 0–5000 Unicode code points after trimming whitespace. NUL is rejected. */
 			description: string;
+			/** @description Omit to preserve the current category or send null to clear it. */
+			category?: components['schemas']['AuthorCategory'] | null;
 		};
 		Profile: {
 			id: components['schemas']['EntityID'];
 			nickname: string;
 			displayName: string;
 			description: string;
+			/** @description Omitted when the author has not selected a category. */
+			category?: components['schemas']['AuthorCategory'];
 			avatar: components['schemas']['ImageMetadata'] | null;
 			cover: components['schemas']['ImageMetadata'] | null;
+		};
+		CatalogAuthor: components['schemas']['Profile'] & {
+			/** @description Price of the cheapest unarchived tier eligible for checkout (at least 100 kopecks), or null if the author has none. */
+			minPriceKopecks: number | null;
+			/** @description True when the caller has an active grant from this author. False for anonymous requests. */
+			subscribed: boolean;
+			/**
+			 * Format: date-time
+			 * @description Publication time of the latest visible post, including posts with restricted access.
+			 */
+			lastPostAt: string | null;
+			/**
+			 * @description When there is no profile cover, returns the first ready image thumbnail from
+			 *     each of up to three latest publicly readable posts with thumbnails, newest first.
+			 *     URLs are same-origin and use the existing post media authorization. Empty when
+			 *     a cover exists or there are no eligible thumbnails.
+			 */
+			previewThumbnailUrls: string[];
 		};
 		ImageMetadata: {
 			url: string;
@@ -1985,11 +2059,19 @@ export interface components {
 			name: string;
 			description: string;
 			priceKopecks: components['schemas']['TierPrice'];
-			position: number;
-			/** @description Whether the tier’s position is locked by use. Shared with the author studio response. */
+			/** @description Whether the tier has been used and must be retained for history when removed. */
 			used: boolean;
 			/** @description Always false in the public author response. */
 			archived: boolean;
+		};
+		OwnTier: components['schemas']['Tier'] & {
+			/** @description Current paid grants on this tier, including canceled renewals. Blocked subscribers are excluded. */
+			activeSubscribers: number;
+			/**
+			 * Format: int64
+			 * @description Sum of the frozen subscription prices for those grants.
+			 */
+			monthlyRevenueKopecks: number;
 		};
 		User: {
 			id: components['schemas']['EntityID'];
@@ -2036,6 +2118,12 @@ export interface components {
 		Email: {
 			email: components['schemas']['EmailAddressInput'];
 		};
+		/** @description Optional local destination to include in the verification link. Unsafe or noncanonical paths are ignored. */
+		VerificationReturn: string;
+		ResendVerification: {
+			email: components['schemas']['EmailAddressInput'];
+			next?: components['schemas']['VerificationReturn'];
+		};
 		/** @description At least 12 Unicode characters, at most 256 UTF-8 bytes; no trimming or normalization. */
 		Password: string;
 		/** @description Unique case-insensitive profile URL identifier. ASCII letters, digits, underscore and hyphen only; dots/spaces/Unicode rejected. Stored and returned in lowercase. The nickname deleted is reserved for new registrations and profile renames. Existing owners can keep it. */
@@ -2047,6 +2135,7 @@ export interface components {
 			nickname: components['schemas']['Nickname'];
 			email: components['schemas']['EmailAddressInput'];
 			password: components['schemas']['Password'];
+			next?: components['schemas']['VerificationReturn'];
 		};
 		Message: {
 			message: string;
@@ -2850,7 +2939,7 @@ export interface components {
 				};
 			};
 		};
-		/** @description Own tiers including archive, highest first */
+		/** @description Private tier statistics including archived tiers, ordered by descending price and ID. */
 		Tiers: {
 			headers: {
 				'Cache-Control': components['headers']['NoStore'];
@@ -2859,7 +2948,12 @@ export interface components {
 			};
 			content: {
 				'application/json': {
-					tiers: components['schemas']['Tier'][];
+					tiers: components['schemas']['OwnTier'][];
+					/**
+					 * Format: int64
+					 * @description Sum of frozen prices across current paid grants on all the author’s tiers, including archived tiers.
+					 */
+					totalMonthlyRevenueKopecks: number;
 				};
 			};
 		};
@@ -3119,6 +3213,22 @@ export interface components {
 					error?: {
 						/** @constant */
 						code?: 'profile_required';
+					};
+				};
+			};
+		};
+		/** @description The creator profile is missing or another active tier for this author already has the requested price. */
+		TierConflict: {
+			headers: {
+				'Cache-Control': components['headers']['NoStore'];
+				Vary: components['headers']['VaryCookie'];
+				[name: string]: unknown;
+			};
+			content: {
+				'application/json': components['schemas']['Error'] & {
+					error?: {
+						/** @enum {string} */
+						code?: 'profile_required' | 'tier_price_exists';
 					};
 				};
 			};
@@ -3888,7 +3998,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['Email'];
+				'application/json': components['schemas']['ResendVerification'];
 			};
 		};
 		responses: {
@@ -3916,6 +4026,7 @@ export interface operations {
 					email: components['schemas']['EmailAddressInput'];
 					newEmail: components['schemas']['EmailAddressInput'];
 					password: components['schemas']['CurrentPassword'];
+					next?: components['schemas']['VerificationReturn'];
 				};
 			};
 		};
@@ -4183,6 +4294,16 @@ export interface operations {
 				q?: string;
 				/** @description Zero-based offset into the ordered list. Pages contain up to 24 items. Insertions and deletions before the offset can shift later pages. */
 				offset?: components['parameters']['Offset'];
+				limit?: number;
+				category?: components['schemas']['AuthorCategory'];
+				/** @description Inclusive upper bound for the cheapest unarchived tier priced at 100 kopecks or more. Authors without such a tier are excluded when set. */
+				maxPriceKopecks?: number;
+				/** @description Only include authors with at least one published post readable by an anonymous viewer, with or without media. */
+				hasPublicPosts?: boolean;
+				/** @description Exclude authors for whom the caller has an active subscription grant. Ignored for anonymous requests. */
+				hideSubscribed?: boolean;
+				/** @description Sort by recommendation score, latest visible post, or active subscriber count. */
+				sort?: 'recommended' | 'recent' | 'popular';
 			};
 			header?: never;
 			path?: never;
@@ -4190,7 +4311,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Up to 24 public authors; literal case-insensitive search across nickname, name and description */
+			/** @description A page of matched authors and the total match count before pagination. */
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
@@ -4199,8 +4320,9 @@ export interface operations {
 				};
 				content: {
 					'application/json': {
-						authors: components['schemas']['Profile'][];
+						authors: components['schemas']['CatalogAuthor'][];
 						hasMore: boolean;
+						total: number;
 					};
 				};
 			};
@@ -4220,7 +4342,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Public profile and active tiers ordered highest first; no email or storage keys */
+			/** @description Public profile and active tiers ordered by descending price and ID. */
 			200: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
@@ -4307,7 +4429,7 @@ export interface operations {
 			201: components['responses']['Tier'];
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
-			409: components['responses']['ProfileRequired'];
+			409: components['responses']['TierConflict'];
 			412: components['responses']['AccountChanged'];
 			415: components['responses']['BadContentType'];
 			/** @description Invalid fields or the author already has 50 active tiers. */
@@ -4354,7 +4476,7 @@ export interface operations {
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
 			404: components['responses']['ModerationNotFound'];
-			409: components['responses']['ProfileRequired'];
+			409: components['responses']['TierConflict'];
 			412: components['responses']['AccountChanged'];
 			415: components['responses']['BadContentType'];
 			422: components['responses']['InvalidRequest'];
@@ -4414,7 +4536,7 @@ export interface operations {
 			default: components['responses']['Error'];
 		};
 	};
-	reorderTiers: {
+	unarchiveTier: {
 		parameters: {
 			query?: never;
 			header: {
@@ -4423,22 +4545,21 @@ export interface operations {
 				/** @description Exactly one value matching the configured application origin, including scheme and port. */
 				Origin: components['parameters']['Origin'];
 			};
-			path?: never;
+			path: {
+				id: components['parameters']['TierID'];
+			};
 			cookie?: never;
 		};
-		requestBody: {
-			content: {
-				'application/json': {
-					ids: components['schemas']['EntityID'][];
-				};
-			};
-		};
+		requestBody?: never;
 		responses: {
-			200: components['responses']['Tiers'];
+			200: components['responses']['Tier'];
 			401: components['responses']['Unauthorized'];
 			403: components['responses']['CreatorForbidden'];
-			/** @description tier_order_locked if a used tier would change position, or profile_required if the creator profile is missing. */
-			409: {
+			404: components['responses']['ModerationNotFound'];
+			409: components['responses']['TierConflict'];
+			412: components['responses']['AccountChanged'];
+			/** @description The author already has 50 active tiers. */
+			422: {
 				headers: {
 					'Cache-Control': components['headers']['NoStore'];
 					Vary: components['headers']['VaryCookie'];
@@ -4447,15 +4568,12 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['Error'] & {
 						error?: {
-							/** @enum {string} */
-							code?: 'tier_order_locked' | 'profile_required';
+							/** @constant */
+							code?: 'tier_limit';
 						};
 					};
 				};
 			};
-			412: components['responses']['AccountChanged'];
-			415: components['responses']['BadContentType'];
-			422: components['responses']['InvalidRequest'];
 			429: components['responses']['RateLimited'];
 			default: components['responses']['Error'];
 		};
@@ -5404,7 +5522,12 @@ export interface operations {
 	feed: {
 		parameters: {
 			query?: {
+				/** @description Omit or leave empty to start from the newest post. Pass nextCursor with the same author and accessibleOnly filters to continue. Start a new page sequence when either filter changes. */
 				cursor?: components['schemas']['FeedCursor'];
+				/** @description Case-insensitive author nickname. A valid nickname outside the caller’s eligible authors returns an empty page. */
+				author?: components['schemas']['Nickname'];
+				/** @description True limits results to posts the caller can read, including access granted through archived tiers. */
+				accessibleOnly?: boolean;
 			};
 			header?: never;
 			path?: never;
@@ -5429,6 +5552,32 @@ export interface operations {
 			};
 			401: components['responses']['Unauthorized'];
 			422: components['responses']['InvalidRequest'];
+			default: components['responses']['Error'];
+		};
+	};
+	feedAuthors: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Authors eligible for the caller’s feed. */
+			200: {
+				headers: {
+					'Cache-Control': components['headers']['NoStore'];
+					Vary: components['headers']['VaryCookie'];
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': {
+						authors: components['schemas']['FeedAuthor'][];
+					};
+				};
+			};
+			401: components['responses']['Unauthorized'];
 			default: components['responses']['Error'];
 		};
 	};

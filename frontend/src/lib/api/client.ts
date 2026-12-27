@@ -4,8 +4,12 @@ export type User = components['schemas']['User'];
 export type AccountSession = components['schemas']['Session'];
 export type Profile = components['schemas']['Profile'];
 export type ProfileInput = components['schemas']['ProfileInput'];
+export type AuthorCategory = components['schemas']['AuthorCategory'];
+export type CatalogAuthor = components['schemas']['CatalogAuthor'];
+export type CatalogQuery = NonNullable<operations['listAuthors']['parameters']['query']>;
 export type ProfileImageKind = operations['uploadProfileImage']['parameters']['path']['kind'];
 export type Tier = components['schemas']['Tier'];
+export type OwnTier = components['schemas']['OwnTier'];
 export type TierInput = components['schemas']['TierInput'];
 export type Post = components['schemas']['Post'];
 export type PostInput = components['schemas']['PostInput'];
@@ -19,21 +23,23 @@ export type Subscription = components['schemas']['Subscription'];
 export type Payment = components['schemas']['Payment'];
 export type PaymentHistory = components['schemas']['PaymentHistory'];
 export type FeedPost = components['schemas']['FeedPost'];
+export type FeedAuthor = components['schemas']['FeedAuthor'];
+export type FeedQuery = NonNullable<operations['feed']['parameters']['query']>;
 export type Notification = components['schemas']['Notification'];
 export type NotificationCategory = components['schemas']['NotificationCategory'];
 export type NotificationPreference = components['schemas']['NotificationPreference'];
-export type NotificationQuery = NonNullable<operations['listNotifications']['parameters']['query']>;
-export type ReadAllNotificationsInput = components['schemas']['ReadAllNotificationsInput'];
-export type UpdateNotificationPreferencesInput =
+type NotificationQuery = NonNullable<operations['listNotifications']['parameters']['query']>;
+type ReadAllNotificationsInput = components['schemas']['ReadAllNotificationsInput'];
+type UpdateNotificationPreferencesInput =
 	components['schemas']['UpdateNotificationPreferencesInput'];
 export type OwnPostStatus = Required<
 	NonNullable<operations['ownPosts']['parameters']['query']>
 >['status'];
 export type Analytics = components['schemas']['Analytics'];
-export type RegisterInput = components['schemas']['Register'];
+type RegisterInput = components['schemas']['Register'];
 export type ReportInput = components['schemas']['ReportInput'];
-export type ModerationActionInput = components['schemas']['ModerationActionInput'];
-export type CloseReportInput = components['schemas']['CloseReportInput'];
+type ModerationActionInput = components['schemas']['ModerationActionInput'];
+type CloseReportInput = components['schemas']['CloseReportInput'];
 export type AdminReportsQuery = NonNullable<operations['adminReports']['parameters']['query']>;
 export type AdminAuditQuery = NonNullable<
 	operations['adminModerationAudit']['parameters']['query']
@@ -63,8 +69,6 @@ type Result<K extends keyof operations, S extends number> = operations[K] extend
 }
 	? T
 	: never;
-
-export type TierOrderConflictCode = Result<'reorderTiers', 409>['error']['code'];
 
 export class ApiError extends Error {
 	constructor(
@@ -159,11 +163,8 @@ async function request<T>(
 	if (expectedUserId != null) headers.set('X-Expected-User-ID', expectedUserId);
 	const rawBody = body instanceof Blob ? body : undefined;
 	if (method !== 'GET') {
-		// Bootstrap and concurrent uploads can issue the first CSRF cookie for the tab.
-		const csrf =
-			onUploadProgress || pendingCsrf.has(fetcher)
-				? await sharedCsrf(fetcher)
-				: await request<Result<'csrf', 200>>('/auth/csrf', { fetcher, signal });
+		// Bootstrap and mutations can run concurrently before the browser has a CSRF cookie.
+		const csrf = await sharedCsrf(fetcher);
 		signal?.throwIfAborted();
 		headers.set('X-CSRF-Token', csrf.token);
 		if (body !== undefined) {
@@ -253,8 +254,8 @@ export const api = {
 		request<Result<'register', 202>>('/auth/register', { body: input }),
 	login: (input: { email: string; password: string }) =>
 		request<Result<'login', 200>>('/auth/login', { body: input }),
-	resend: (email: string) =>
-		request<Result<'resendVerification', 202>>('/auth/resend-verification', { body: { email } }),
+	resend: (body: components['schemas']['ResendVerification']) =>
+		request<Result<'resendVerification', 202>>('/auth/resend-verification', { body }),
 	changeUnverifiedEmail: (
 		input: operations['changeUnverifiedEmail']['requestBody']['content']['application/json']
 	) =>
@@ -301,19 +302,15 @@ export const api = {
 			expectedUserId,
 			method: 'POST'
 		}),
+	unarchiveTier: (expectedUserId: string, id: string) =>
+		request<Result<'unarchiveTier', 200>>(`/me/tiers/${encodeURIComponent(id)}/unarchive`, {
+			expectedUserId,
+			method: 'POST'
+		}),
 	deleteTier: (expectedUserId: string, id: string) =>
 		request<Result<'deleteTier', 200>>(`/me/tiers/${encodeURIComponent(id)}`, {
 			expectedUserId,
 			method: 'DELETE'
-		}),
-	reorderTiers: (
-		expectedUserId: string,
-		body: operations['reorderTiers']['requestBody']['content']['application/json']
-	) =>
-		request<Result<'reorderTiers', 200>>('/me/tiers/order', {
-			expectedUserId,
-			body,
-			method: 'PUT'
 		}),
 	ownPosts: (
 		expectedUserId: string,
@@ -395,11 +392,8 @@ export const api = {
 			period ? `/me/analytics?${new URLSearchParams(period)}` : '/me/analytics',
 			{ expectedUserId, fetcher }
 		),
-	authors: (q: string, offset: number, signal?: AbortSignal) =>
-		request<Result<'listAuthors', 200>>(
-			`/authors?${new URLSearchParams({ q, offset: String(offset) })}`,
-			{ signal }
-		),
+	authors: (query: CatalogQuery, signal?: AbortSignal) =>
+		request<Result<'listAuthors', 200>>(withQuery('/authors', query), { signal }),
 	author: (nickname: string, signal?: AbortSignal) =>
 		request<Result<'publicAuthor', 200>>(`/authors/${encodeURIComponent(nickname)}`, { signal }),
 	authorPosts: (nickname: string, offset: number, signal?: AbortSignal) =>
@@ -484,11 +478,10 @@ export const api = {
 			>
 		>(`/admin/${adminTargetPaths[type]}/${encodeURIComponent(id)}/${action}`, { body, signal });
 	},
-	feed: (cursor: string | null, signal: AbortSignal) =>
-		request<Result<'feed', 200>>(
-			cursor === null ? '/me/feed' : `/me/feed?${new URLSearchParams({ cursor })}`,
-			{ signal }
-		),
+	feed: (query: FeedQuery, signal: AbortSignal) =>
+		request<Result<'feed', 200>>(withQuery('/me/feed', query), { signal }),
+	feedAuthors: (signal: AbortSignal) =>
+		request<Result<'feedAuthors', 200>>('/me/feed/authors', { signal }),
 	notifications: (query: NotificationQuery, signal: AbortSignal) =>
 		request<Result<'listNotifications', 200>>(withQuery('/me/notifications', query), { signal }),
 	notificationSummary: (signal: AbortSignal) =>
@@ -574,8 +567,8 @@ export function errorMessage(error: unknown): string {
 		admin_cannot_delete: 'Администратор не может удалить аккаунт самостоятельно.',
 		validation: 'Проверьте заполненные поля и попробуйте снова.',
 		invalid_nickname: 'Никнейм: от 3 до 30 латинских букв, цифр, знаков _ или -.',
-		tier_limit: 'Можно создать не более 50 активных уровней.',
-		tier_order_locked: 'Позицию используемого уровня менять нельзя.',
+		tier_limit: 'Допускается не более 50 активных уровней.',
+		tier_price_exists: 'Уже есть активный уровень с такой ценой.',
 		payments_disabled: 'Оплата пока недоступна.',
 		price_changed: 'Цена изменилась. Обновите страницу, чтобы увидеть новую сумму.',
 		tier_unavailable: 'Уровень больше недоступен. Обновите страницу.',

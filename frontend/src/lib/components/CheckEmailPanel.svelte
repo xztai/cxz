@@ -1,13 +1,17 @@
 <script lang="ts">
+	import { DEMO_MODE } from '#lib/demo.js';
 	import { onMount, tick } from 'svelte';
-	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { authHref, authNext } from '#lib/auth/navigation.js';
 	import { api, ApiError, errorMessage } from '#lib/api/client.js';
 	import { getSession } from '#lib/session.svelte.js';
-	import { emailError } from '#lib/validation.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
+	import { currentPasswordError, emailError } from '#lib/validation.js';
 	import Icon from './Icon.svelte';
 	import PasswordField from './PasswordField.svelte';
 
 	const session = getSession();
+	const toasts = getToasts();
 	let hydrated = $state(false);
 	let now = $state(0);
 	let busy = $state(false);
@@ -16,8 +20,8 @@
 	let password = $state('');
 	let errors = $state({ email: '', password: '' });
 	let message = $state('');
-	let notice = $state('');
 	let pending = $derived(session.verification);
+	const next = $derived(authNext(page.url) ?? pending?.next);
 	let remaining = $derived(Math.max(0, Math.ceil(((pending?.resendAt ?? 0) - now) / 1000)));
 	let title = $derived(editing ? 'Изменить email' : 'Проверьте почту');
 
@@ -34,7 +38,6 @@
 		password = '';
 		errors = { email: '', password: '' };
 		message = '';
-		notice = '';
 		editing = true;
 	}
 
@@ -48,12 +51,16 @@
 		if (busy || !pending || Date.now() < pending.resendAt) return;
 		busy = true;
 		message = '';
-		notice = '';
 		try {
-			await api.resend(pending.email);
-			session.setVerification(pending.email, true);
+			await api.resend({ email: pending.email, next });
+			session.setVerification(pending.email, true, 60, next);
 			now = Date.now();
-			notice = 'Запрос на повторную отправку принят. Проверьте также папку «Спам».';
+			toasts.show(
+				'info',
+				DEMO_MODE
+					? 'Запрос принят. Письмо поступит в учебный ящик.'
+					: 'Запрос на повторную отправку принят. Проверьте также папку «Спам».'
+			);
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.status === 429) {
@@ -73,7 +80,7 @@
 			email:
 				emailError(newEmail) ||
 				(newEmail.trim().toLowerCase() === pending.email ? 'Укажите другой email.' : ''),
-			password: password ? '' : 'Введите текущий пароль.'
+			password: currentPasswordError(password)
 		};
 		message = '';
 		if (Object.values(errors).some(Boolean)) {
@@ -86,13 +93,17 @@
 			await api.changeUnverifiedEmail({
 				email: pending.email,
 				newEmail: newEmail.trim(),
-				password
+				password,
+				next
 			});
 			password = '';
-			session.setVerification(newEmail, true);
+			session.setVerification(newEmail, true, 60, next);
 			now = Date.now();
 			editing = false;
-			notice = 'Запрос принят. Если письмо не придёт, попробуйте войти с прежним адресом.';
+			toasts.show(
+				'info',
+				'Запрос принят. Если письмо не придёт, попробуйте войти с прежним адресом.'
+			);
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.code === 'email_exists') errors.email = message;
@@ -165,11 +176,15 @@
 			</form>
 		{:else}
 			<p class="intro">
-				{#if pending.sent}Проверьте почту по адресу <strong>{pending.email}</strong>.
+				{#if pending.sent}{DEMO_MODE ? 'Адрес в учебном ящике' : 'Проверьте почту по адресу'}
+					<strong>{pending.email}</strong>.
 				{:else}Адрес <strong>{pending.email}</strong> ещё не подтверждён.{/if}
 				Перейдите по ссылке из письма, чтобы подтвердить email и войти в аккаунт.
 			</p>
-			<p class="help">Не нашли письмо? Проверьте папку «Спам» или отправьте его ещё раз.</p>
+			<p class="help">
+				{#if DEMO_MODE}Ссылку можно открыть в закрытом ящике Mailpit у владельца стенда.{:else}Не
+					нашли письмо? Проверьте папку «Спам» или отправьте его ещё раз.{/if}
+			</p>
 			<button
 				class="button button-primary"
 				type="button"
@@ -180,20 +195,19 @@
 			{#if remaining > 0}
 				<p class="timer" id="resend-timer">Повторная отправка через {remaining} сек.</p>
 			{/if}
-			<p class="feedback" role="status">{notice}</p>
 			<p class="feedback error-feedback" role="alert">{message}</p>
 			<div class="links">
 				<button class="text-button" type="button" disabled={busy} onclick={startEditing}>
 					Изменить email
 				</button>
-				<a href={resolve('/login')}>Перейти ко входу</a>
+				<a href={authHref('/login', next)}>Перейти ко входу</a>
 			</div>
 		{/if}
 	{:else if hydrated}
 		<p class="intro">
 			Войдите с email и паролем аккаунта, чтобы запросить новое письмо подтверждения.
 		</p>
-		<a class="button button-primary" href={resolve('/login')}>Перейти ко входу</a>
+		<a class="button button-primary" href={authHref('/login', next)}>Перейти ко входу</a>
 	{:else}
 		<p class="intro">Открываем информацию о подтверждении…</p>
 	{/if}

@@ -148,26 +148,46 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 }
 
 const listFeed = `-- name: ListFeed :many
-SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,t.name AS minimum_tier_name,p.published_at,u.nickname,cp.display_name,
- post_readable(p,$1::bigint)::boolean AS can_read
-FROM posts p JOIN users u ON u.id=p.author_id JOIN creator_profiles cp ON cp.user_id=p.author_id
-JOIN subscriptions sub ON sub.author_id=p.author_id AND sub.subscriber_id=$1
+WITH page AS (
+ SELECT p.id,p.author_id,p.title,p.teaser,p.minimum_tier_id,p.published_at,u.nickname,cp.display_name,
+  post_readable(p,$1::bigint)::boolean AS can_read
+ FROM posts p JOIN users u ON u.id=p.author_id JOIN creator_profiles cp ON cp.user_id=p.author_id
+ JOIN subscriptions sub ON sub.author_id=p.author_id AND sub.subscriber_id=$1
+ WHERE p.published_at IS NOT NULL AND u.deleted_at IS NULL AND content_visible(p.hidden_at,p.author_id)
+  AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
+  AND ($2::text='' OR u.nickname=$2)
+  AND (NOT $3::boolean OR post_readable(p,$1::bigint))
+  AND ($4::bigint=0 OR (p.published_at,p.id)<($5::timestamptz,$4))
+ ORDER BY p.published_at DESC,p.id DESC LIMIT 25
+), media AS (
+ SELECT m.post_id,
+  count(*) FILTER (WHERE m.kind='image') AS images,
+  count(*) FILTER (WHERE m.kind='audio') AS audio,
+  count(*) FILTER (WHERE m.kind='video') AS video,
+  count(*) FILTER (WHERE m.kind='attachment') AS attachments,
+  min(m.id) FILTER (WHERE p.can_read AND m.kind='image' AND m.thumbnail_key<>'') AS preview_media_id
+ FROM page p JOIN post_media m ON m.post_id=p.id AND m.state='ready'
+ GROUP BY m.post_id
+)
+SELECT p.id,p.title,p.teaser,p.minimum_tier_id,t.name AS minimum_tier_name,p.published_at,p.nickname,p.display_name,p.can_read,
+ COALESCE(m.images,0::bigint) AS images,COALESCE(m.audio,0::bigint) AS audio,
+ COALESCE(m.video,0::bigint) AS video,COALESCE(m.attachments,0::bigint) AS attachments,
+ COALESCE(m.preview_media_id,0)::bigint AS preview_media_id
+FROM page p LEFT JOIN media m ON m.post_id=p.id
 LEFT JOIN subscription_tiers t ON t.id=p.minimum_tier_id AND t.author_id=p.author_id
-WHERE p.published_at IS NOT NULL AND content_visible(p.hidden_at,p.author_id)
- AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
- AND ($2::bigint=0 OR (p.published_at,p.id)<($3::timestamptz,$2))
-ORDER BY p.published_at DESC,p.id DESC LIMIT 25
+ORDER BY p.published_at DESC,p.id DESC
 `
 
 type ListFeedParams struct {
-	ViewerID   int64
-	BeforeID   int64
-	BeforeTime pgtype.Timestamptz
+	ViewerID       int64
+	AuthorNickname string
+	AccessibleOnly bool
+	BeforeID       int64
+	BeforeTime     pgtype.Timestamptz
 }
 
 type ListFeedRow struct {
 	ID              int64
-	AuthorID        int64
 	Title           string
 	Teaser          string
 	MinimumTierID   pgtype.Int8
@@ -176,10 +196,21 @@ type ListFeedRow struct {
 	Nickname        string
 	DisplayName     string
 	CanRead         bool
+	Images          int64
+	Audio           int64
+	Video           int64
+	Attachments     int64
+	PreviewMediaID  int64
 }
 
 func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedRow, error) {
-	rows, err := q.db.Query(ctx, listFeed, arg.ViewerID, arg.BeforeID, arg.BeforeTime)
+	rows, err := q.db.Query(ctx, listFeed,
+		arg.ViewerID,
+		arg.AuthorNickname,
+		arg.AccessibleOnly,
+		arg.BeforeID,
+		arg.BeforeTime,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +220,6 @@ func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedR
 		var i ListFeedRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.AuthorID,
 			&i.Title,
 			&i.Teaser,
 			&i.MinimumTierID,
@@ -198,6 +228,63 @@ func (q *Queries) ListFeed(ctx context.Context, arg ListFeedParams) ([]ListFeedR
 			&i.Nickname,
 			&i.DisplayName,
 			&i.CanRead,
+			&i.Images,
+			&i.Audio,
+			&i.Video,
+			&i.Attachments,
+			&i.PreviewMediaID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeedAuthors = `-- name: ListFeedAuthors :many
+SELECT u.nickname,cp.display_name,
+ COALESCE(avatar.sha256,''::text) AS avatar_sha256,
+ COALESCE(avatar.content_type,''::text) AS avatar_content_type,
+ COALESCE(avatar.size_bytes,0::bigint) AS avatar_size_bytes,
+ COALESCE(avatar.width,0::integer) AS avatar_width,
+ COALESCE(avatar.height,0::integer) AS avatar_height
+FROM subscriptions sub JOIN users u ON u.id=sub.author_id JOIN creator_profiles cp ON cp.user_id=sub.author_id
+LEFT JOIN profile_images avatar ON avatar.user_id=cp.user_id AND avatar.kind='avatar'
+WHERE sub.subscriber_id=$1 AND u.deleted_at IS NULL AND account_visible(u.blocked_at,u.email_verified)
+ AND sub.revoked_at IS NULL AND sub.starts_at<=now() AND sub.expires_at>now()
+ORDER BY cp.display_name,u.nickname
+`
+
+type ListFeedAuthorsRow struct {
+	Nickname          string
+	DisplayName       string
+	AvatarSha256      string
+	AvatarContentType string
+	AvatarSizeBytes   int64
+	AvatarWidth       int32
+	AvatarHeight      int32
+}
+
+func (q *Queries) ListFeedAuthors(ctx context.Context, subscriberID int64) ([]ListFeedAuthorsRow, error) {
+	rows, err := q.db.Query(ctx, listFeedAuthors, subscriberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeedAuthorsRow{}
+	for rows.Next() {
+		var i ListFeedAuthorsRow
+		if err := rows.Scan(
+			&i.Nickname,
+			&i.DisplayName,
+			&i.AvatarSha256,
+			&i.AvatarContentType,
+			&i.AvatarSizeBytes,
+			&i.AvatarWidth,
+			&i.AvatarHeight,
 		); err != nil {
 			return nil, err
 		}

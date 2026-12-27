@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: python3 scripts/install-security-tools.py /tmp/security-tools
+      - run: python3 scripts/install-security-tools.py /tmp/security-tools gitleaks
       - name: Scan full Git history and current source
         run: |
           /tmp/security-tools/gitleaks git . --redact --log-opts='--all'
@@ -68,14 +68,15 @@ jobs:
           - name: frontend
             dockerfile: frontend/Dockerfile
           - name: rustfs
+            dockerfile: infra/rustfs.Dockerfile
     env:
       SCAN_IMAGE: etheyl-security:${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 scripts/install-security-tools.py /tmp/security-tools
+      - run: python3 scripts/install-security-tools.py /tmp/security-tools grype
       - name: Build final image
         env:
-          DOCKERFILE: ${{ matrix.dockerfile || 'infra/rustfs.Dockerfile' }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
         run: docker build --file "$DOCKERFILE" --tag "$SCAN_IMAGE" .
       - name: Scan image and retain package inventory
         run: |

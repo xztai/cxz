@@ -22,7 +22,6 @@ export function groupMedia(files: PostFile[]) {
 	const images: PostFile[] = [];
 	const recordings: PostFile[] = [];
 	const attachments: PostFile[] = [];
-	// Keep the server order within each group, including interleaved audio and video.
 	for (const file of files) {
 		if (file.kind === 'image') images.push(file);
 		else if (file.kind === 'attachment') attachments.push(file);
@@ -44,7 +43,7 @@ export function mediaFilename(name: string) {
 	return characters.slice(0, maxFilenameLength).join('');
 }
 
-export function fileExtension(filename: string) {
+function fileExtension(filename: string) {
 	const dot = filename.lastIndexOf('.');
 	return dot > 0 ? filename.slice(dot + 1).toLowerCase() : '';
 }

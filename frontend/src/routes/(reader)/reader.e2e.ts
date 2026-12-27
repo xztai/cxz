@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 import type {
 	FeedPost,
 	Payment,
@@ -30,8 +31,7 @@ const tier: Tier = {
 	priceKopecks: 15050,
 	description: 'Заметки о растениях',
 	used: true,
-	archived: false,
-	position: 1
+	archived: false
 };
 const publishedAt = '2026-11-21T08:00:00Z';
 const paidUntil = '2026-12-20T09:00:00Z';
@@ -75,6 +75,9 @@ const paymentPath = `/payments/${payment.id}`;
 
 async function mockSession(page: Page, user: User | null = viewer) {
 	await page.route('**/api/v1/me', (route) => route.fulfill({ json: { user } }));
+	await page.route('**/api/v1/me/feed/authors', (route) =>
+		route.fulfill({ json: { authors: [] } })
+	);
 	await page.route('**/api/v1/auth/csrf', (route) =>
 		route.fulfill({ json: { token: 'test-csrf' } })
 	);
@@ -89,6 +92,8 @@ function post(id: string, title: string, minimumTierId: string | null): FeedPost
 		title,
 		teaser: `Анонс: ${title}`,
 		canRead: minimumTierId === null,
+		previewThumbnailUrl: null,
+		mediaSummary: { images: 0, audio: 0, video: 0, attachments: 0 },
 		minimumTierId
 	};
 }
@@ -138,7 +143,10 @@ for (const observer of ['available', 'unavailable']) {
 			});
 		});
 		await page.goto('/feed');
-		await expect(page.getByText('Нужен уровень Оранжерея')).toBeVisible();
+		await expect(page.getByText('Оранжерея', { exact: true })).toBeVisible();
+		await expect(page.getByRole('link', { name: locked.title })).toHaveAccessibleDescription(
+			'Нужен уровень Оранжерея'
+		);
 		await expect(page.getByText('Закрытый уровень')).toBeVisible();
 		await expect(page.getByText('Анонс: Закрытый дневник')).toBeVisible();
 		if (observer === 'unavailable')
@@ -218,6 +226,155 @@ test('Back restores the loaded feed and its scroll position after opening a post
 	).not.toContain(target.title);
 });
 
+test('filters reset the cursor and Back restores the filtered feed on mobile', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.addInitScript(() => {
+		const observe = IntersectionObserver.prototype.observe;
+		IntersectionObserver.prototype.observe = function (target) {
+			if (!target.matches('button.more')) observe.call(this, target);
+		};
+	});
+	await mockSession(page);
+	const authors = [
+		{ nickname: profile.nickname, displayName: profile.displayName, avatar: null },
+		...['lake', 'field', 'forest', 'coast'].map((nickname) => ({
+			nickname,
+			displayName: `Мастерская ${nickname}`,
+			avatar: null
+		}))
+	];
+	await page.route('**/api/v1/me/feed/authors', (route) => route.fulfill({ json: { authors } }));
+	const previewUrl = '/api/v1/media/10/thumbnail';
+	const locked = {
+		...post('1', 'Закрытая запись', tier.id),
+		minimumTierName: tier.name,
+		mediaSummary: { images: 4, audio: 0, video: 1, attachments: 2 }
+	};
+	const open = {
+		...post('2', 'Доступная запись', null),
+		previewThumbnailUrl: previewUrl
+	};
+	const next = post('3', 'Следующая доступная запись', null);
+	const queries: Array<Record<string, string>> = [];
+	await page.route(/\/api\/v1\/me\/feed(?:\?|$)/, (route) => {
+		const query = Object.fromEntries(new URL(route.request().url()).searchParams);
+		queries.push(query);
+		let result: { posts: FeedPost[]; nextCursor: string | null } = {
+			posts: [locked, open],
+			nextCursor: 'unfiltered'
+		};
+		if (query.author === 'coast') result = { posts: [], nextCursor: null };
+		else if (query.accessibleOnly === 'true') {
+			result = query.cursor
+				? { posts: [next], nextCursor: null }
+				: { posts: [open], nextCursor: 'next+filtered' };
+		}
+		return route.fulfill({ json: result });
+	});
+	await page.route(`**${previewUrl}`, (route) =>
+		route.fulfill({
+			contentType: 'image/png',
+			body: Buffer.from(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRVEAAAAASUVORK5CYII=',
+				'base64'
+			)
+		})
+	);
+	await page.route(`**/api/v1${authorPath}`, (route) =>
+		route.fulfill({ json: { profile, tiers: [tier] } })
+	);
+	await page.route(`**/api/v1/posts/${next.id}`, (route) =>
+		route.fulfill({
+			json: { post: { ...next, minimumTierName: null, bodyHtml: '<p>Текст</p>', media: [] } }
+		})
+	);
+
+	await page.goto('/feed');
+	const filters = page.getByRole('group', { name: 'Фильтры ленты', exact: true });
+	const allAuthors = filters.getByRole('button', {
+		name: 'Все авторы',
+		exact: true,
+		expanded: false
+	});
+	const authorsList = filters.getByRole('list', { name: 'Авторы', exact: true });
+	const search = filters.getByRole('searchbox', { name: 'Найти автора' });
+	await allAuthors.press('Enter');
+	await expect(search).toBeFocused();
+	await expect(authorsList.getByRole('button', { name: 'Все авторы' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await search.fill('несуществующий автор');
+	await expect(filters.getByText('Авторы не найдены')).toBeVisible();
+	await search.press('Escape');
+	await expect(authorsList).toBeHidden();
+	await expect(allAuthors).toBeFocused();
+	const lockedCard = page.getByRole('article').filter({ hasText: locked.title });
+	await expect(lockedCard).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+	await expect(lockedCard.getByRole('list', { name: 'Вложения' }).getByRole('listitem')).toHaveText(
+		['4 фото', '1 видео', '2 файла']
+	);
+	await expect(lockedCard.locator('.preview')).toHaveCount(0);
+	const preview = page.locator(`img[src="${previewUrl}"]`);
+	await expect(preview).toHaveAttribute('loading', 'lazy');
+	await preview.scrollIntoViewIfNeeded();
+	await expect
+		.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
+		.toBe(1);
+	await lockedCard.getByRole('link', { name: 'Повысить уровень' }).click();
+	await expect(page).toHaveURL(`${authorPath}#author-tiers-heading`);
+	await expect(
+		page.getByRole('heading', { name: 'Уровни подписки', exact: true })
+	).toBeInViewport();
+	await page.goBack();
+
+	const garden = filters.getByRole('button', {
+		name: profile.displayName,
+		exact: true,
+		expanded: false
+	});
+	const accessible = page.getByRole('switch', { name: 'Только доступные' });
+	await allAuthors.press('Enter');
+	await search.fill('СаД');
+	const gardenOption = authorsList.getByRole('button', { name: profile.displayName, exact: true });
+	await expect(authorsList.getByRole('button')).toHaveCount(1);
+	await search.press('ArrowDown');
+	await expect(gardenOption).toBeFocused();
+	await gardenOption.press('Enter');
+	await expect(page).toHaveURL('/feed?author=garden');
+	await expect(garden).toBeFocused();
+	await accessible.click();
+	await expect(page).toHaveURL('/feed?author=garden&accessible=1');
+	await expect(lockedCard).toHaveCount(0);
+	await page.getByRole('button', { name: 'Показать ещё' }).click();
+	await page.getByRole('link', { name: next.title, exact: true }).click();
+	await expect(page.getByRole('heading', { name: next.title, level: 1 })).toBeVisible();
+	await page.goBack();
+	await expect(page).toHaveURL('/feed?author=garden&accessible=1');
+	await expect(garden).toBeVisible();
+	await expect(accessible).toBeChecked();
+	await expect(page.getByRole('link', { name: next.title, exact: true })).toBeVisible();
+	expect(queries).toEqual([
+		{},
+		{ author: 'garden' },
+		{ author: 'garden', accessibleOnly: 'true' },
+		{ author: 'garden', accessibleOnly: 'true', cursor: 'next+filtered' }
+	]);
+
+	await filters.getByRole('button', { name: 'Сбросить фильтр по автору' }).click();
+	await expect(page).toHaveURL('/feed?accessible=1');
+	await expect(accessible).toBeChecked();
+	await allAuthors.click();
+	await search.fill('@COAST');
+	await authorsList.getByRole('button', { name: 'Мастерская coast' }).click();
+	await expect(page.getByRole('heading', { name: 'Постов пока нет' })).toBeVisible();
+	await expect(page.getByText('Попробуйте изменить фильтры')).toBeVisible();
+	await page.getByRole('button', { name: 'Сбросить фильтры' }).click();
+	await expect(page).toHaveURL('/feed');
+	await expect(lockedCard).toBeVisible();
+	expect(queries.slice(-2)).toEqual([{ author: 'coast', accessibleOnly: 'true' }, {}]);
+});
+
 test('subscription cancellation reloads the list and clears the saved feed', async ({ page }) => {
 	await mockSession(page);
 	let canceled = false;
@@ -280,7 +437,7 @@ test('changing tiers loads the new price and waits for a second confirmation', a
 	await mockSession(page);
 	let attempts = 0;
 	let scheduled = false;
-	const nextTier = { ...tier, id: '8', name: 'Питомник', position: 2 };
+	const nextTier = { ...tier, id: '8', name: 'Питомник' };
 	await page.route('**/api/v1/me/subscriptions?offset=0', (route) =>
 		route.fulfill({
 			json: {
@@ -299,7 +456,7 @@ test('changing tiers loads the new price and waits for a second confirmation', a
 	);
 	await page.route(`**/api/v1${authorPath}`, (route) =>
 		route.fulfill({
-			json: { profile, tiers: [tier, { ...nextTier, priceKopecks: attempts ? 19099 : 17950 }] }
+			json: { profile, tiers: [{ ...nextTier, priceKopecks: attempts ? 19099 : 17950 }, tier] }
 		})
 	);
 	await page.route('**/api/v1/me/subscriptions/3/tier', (route) => {
@@ -380,7 +537,7 @@ test('subscription pagination honors Retry-After, preserves the order and focuse
 	expect(authorRequests).toBe(1);
 });
 
-test('reader navigation follows the heading and history omits the test store banner', async ({
+test('reader tabs share the surface and keep the section active in the header', async ({
 	page
 }) => {
 	await mockSession(page);
@@ -391,43 +548,84 @@ test('reader navigation follows the heading and history omits the test store ban
 		route.fulfill({ json: { subscriptions: [], hasMore: false, paymentsEnabled: true } })
 	);
 	await page.route('**/api/v1/me/payments?offset=0', (route) =>
-		route.fulfill({ json: { payments: [], hasMore: false } })
+		route.fulfill({
+			json: { payments: [{ ...payment, tierName: tier.name }], hasMore: false }
+		})
 	);
 	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
 		route.fulfill({ json: { payment: { ...payment, status: 'succeeded' } } })
 	);
 	const header = page.locator('main header');
 	const nav = header.getByRole('navigation', { name: 'Раздел читателя' });
+	const primaryFeed = page.locator('.desktop-navigation a[href="/feed"]');
 	for (const width of [360, 768, 1280]) {
 		await page.setViewportSize({ width, height: 800 });
-		for (const [path, title, active] of [
-			['/feed', 'Лента', 'Лента'],
-			['/subscriptions', 'Мои подписки', 'Мои подписки'],
-			['/payments', 'Платежи', 'Платежи'],
-			[paymentPath, 'Статус платежа', 'Платежи']
+		await page.goto('/feed');
+		const surface = page.locator('.reader-surface');
+		const original = await surface.evaluateHandle((element) => element);
+		for (const [path, active] of [
+			['/feed', 'Лента'],
+			['/subscriptions', 'Мои подписки'],
+			['/payments', 'Платежи']
 		]) {
-			await page.goto(path);
-			const heading = header.getByRole('heading', { level: 1, name: title });
-			await expect(heading).toBeVisible();
+			if (path !== '/feed') await nav.getByRole('link', { name: active, exact: true }).click();
+			await expect(page).toHaveURL(path);
+			await expect(header.getByRole('heading', { level: 1, name: active })).toHaveClass(/sr-only/);
 			await expect(nav.getByRole('link', { name: active, exact: true })).toHaveAttribute(
 				'aria-current',
 				'page'
 			);
-			const headingBox = (await heading.boundingBox())!;
-			const navBox = (await nav.boundingBox())!;
-			if (width === 360) expect(navBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
-			else expect(navBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+			await expect(primaryFeed).toHaveAttribute(
+				'aria-current',
+				path === '/feed' ? 'page' : 'location'
+			);
+			await expect(surface).toHaveCSS('background-color', 'rgb(247, 248, 252)');
+			expect(await surface.evaluate((element, previous) => element === previous, original)).toBe(
+				true
+			);
 			await expect(page.getByText('Тестовый магазин: списания не настоящие')).toHaveCount(0);
 		}
+		const card = page.locator('.history-card');
+		await expect(card.getByRole('table', { name: 'История платежей' })).toBeVisible();
+		await expect(card).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+		await expect(card).toHaveCSS('border-top-width', '1px');
+		await page.getByRole('link', { name: /Платёж от/ }).click();
+		await expect(page).toHaveURL(paymentPath);
+		await expect(header.getByRole('heading', { level: 1, name: 'Статус платежа' })).toBeVisible();
+		await expect(nav.getByRole('link', { name: 'Платежи', exact: true })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
 	}
+});
+
+test('a queued checkout stays on the payment page when the dialog unmounts', async ({ page }) => {
+	await mockSession(page);
+	await page.route(`**/api/v1${authorPath}`, (route) =>
+		route.fulfill({ json: { profile, tiers: [tier] } })
+	);
+	await page.route('**/api/v1/billing/checkout', (route) =>
+		route.fulfill({ status: 202, json: { payment } })
+	);
+	const confirmationUrl = 'https://yoomoney.ru/checkout';
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
+		route.fulfill({ json: { payment: { ...payment, status: 'pending', confirmationUrl } } })
+	);
+	await page.goto(checkoutPath);
+	await page.getByRole('button', { name: 'Перейти к оплате' }).click();
+	await expect(page.getByRole('link', { name: 'Продолжить оплату' })).toHaveAttribute(
+		'href',
+		confirmationUrl
+	);
+	await expect(page).toHaveURL(paymentPath);
 });
 
 test('checkout handles a disabled selection and an existing invoice without redirecting', async ({
 	page
 }) => {
 	await mockSession(page);
-	const free = { ...tier, id: '9', name: 'Бесплатные заметки', priceKopecks: 0, position: 2 };
-	const alternate = { ...tier, id: '8', name: 'Саженцы' };
+	const free = { ...tier, id: '9', name: 'Бесплатные заметки', priceKopecks: 0 };
+	const alternate = { ...tier, id: '8', name: 'Саженцы', priceKopecks: 10000 };
 	await page.route(`**/api/v1${authorPath}`, (route) =>
 		route.fulfill({ json: { profile, tiers: [tier, alternate, free] } })
 	);
@@ -598,7 +796,9 @@ test('direct payment and reload use its avatar and tier, then retry selects its 
 	let authorRequests = 0;
 	await page.route(`**/api/v1${authorPath}`, (route) => {
 		authorRequests++;
-		return route.fulfill({ json: { profile, tiers: [{ ...tier, id: '8', position: 2 }, tier] } });
+		return route.fulfill({
+			json: { profile, tiers: [{ ...tier, id: '8', priceKopecks: 20000 }, tier] }
+		});
 	});
 
 	const retry = page.getByRole('link', { name: 'Повторить оплату' });
@@ -682,7 +882,9 @@ test('a successful payment invalidates the saved access labels in the feed', asy
 	);
 
 	await page.goto('/feed');
-	await expect(page.getByText('Нужен уровень Оранжерея', { exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: locked.title })).toHaveAccessibleDescription(
+		'Нужен уровень Оранжерея'
+	);
 	await page
 		.getByRole('navigation', { name: 'Раздел читателя' })
 		.getByRole('link', { name: 'Платежи' })
@@ -743,7 +945,6 @@ test('payment history honors Retry-After, deduplicates offsets and opens a row o
 		.getByRole('cell', { name: '150,50 ₽', exact: true });
 	await cell.scrollIntoViewIfNeeded();
 	const box = (await cell.boundingBox())!;
-	// The amount cell hits the stretched payment link.
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 	await expect(page).toHaveURL(paymentPath);
 	await expect(page.getByRole('heading', { name: 'Платёж на проверке' })).toBeVisible();

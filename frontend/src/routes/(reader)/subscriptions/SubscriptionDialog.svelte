@@ -6,7 +6,7 @@
 	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
 	import ReaderSkeleton from '#lib/reader/ReaderSkeleton.svelte';
 	import TierPicker from '#lib/reader/TierPicker.svelte';
-	import { billingError, priceError, selectableTier, sortTiers } from '#lib/reader/billing.js';
+	import { billingError, priceError, selectableTier } from '#lib/reader/billing.js';
 	import { formatSubscriptionPrice } from '#lib/reader/format.js';
 	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { cancelLabel, subscriptionDate } from '#lib/reader/subscription.js';
@@ -58,7 +58,7 @@
 		try {
 			const result = await loadAuthor(subscription.nickname, changedId !== undefined);
 			if (controller.signal.aborted) return;
-			tiers = sortTiers(result.tiers);
+			tiers = result.tiers;
 			needsTiers = false;
 			priceToRefresh = undefined;
 			rejected = undefined;

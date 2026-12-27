@@ -1,12 +1,16 @@
 <script lang="ts">
 	import './layout.css';
 	import { afterNavigate, goto, invalidate } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { studioAccountFailure } from '#lib/api/client.js';
-	import { isActionLinkRoute, isEmailChangeRoute } from '#lib/auth/navigation.js';
+	import {
+		authHref,
+		currentPath,
+		isActionLinkRoute,
+		isEmailChangeRoute
+	} from '#lib/auth/navigation.js';
 	import Header from '#lib/components/Header.svelte';
-	import ModerationNotice from '#lib/moderation/ModerationNotice.svelte';
+	import ToastProvider from '#lib/toast/ToastProvider.svelte';
 	import '@fontsource-variable/manrope';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
@@ -32,7 +36,7 @@
 				route?.startsWith('/admin/')
 			)
 				return;
-			void goto(resolve('/login'), { replace: true });
+			void goto(authHref('/login', currentPath(page.url)), { replace: true });
 		}
 	);
 	setSession(session);
@@ -73,7 +77,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<ModerationNotice>
+<ToastProvider>
 	{#if !page.error && !isEmailChangeRoute(page.route.id)}<Header />{/if}
 	{@render children()}
-</ModerationNotice>
+</ToastProvider>

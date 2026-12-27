@@ -270,7 +270,6 @@ func (s *Service) scheduleOne(ctx context.Context, id int64) error {
 	if a.NextTierID.Valid {
 		tier, price = a.NextTierID.Int64, a.NextPriceKopecks.Int64
 	}
-	// Both the current and scheduled tiers must remain available.
 	if _, err = q.BillingTier(ctx, a.TierID); err != nil {
 		return err
 	}
@@ -383,6 +382,12 @@ func (s *Service) process(ctx context.Context, p store.Payment) error {
 		remote, err = s.provider.Get(ctx, p.ProviderID)
 	}
 	if err != nil {
+		if errors.Is(err, ErrShopAccess) {
+			if retryErr := s.q.RetryPayment(ctx, store.RetryPaymentParams{ID: p.ID, FailureCode: "provider_configuration"}); retryErr != nil {
+				return retryErr
+			}
+			return ErrShopAccess
+		}
 		return s.q.RetryPayment(ctx, store.RetryPaymentParams{ID: p.ID, FailureCode: "provider_unavailable"})
 	}
 	_, err = s.apply(ctx, p, remote)
@@ -398,7 +403,6 @@ func (s *Service) Webhook(ctx context.Context, id string) error {
 	return err
 }
 
-// ReconciliationOutcome describes the result of a verified provider lookup.
 type ReconciliationOutcome string
 
 const (
@@ -411,7 +415,6 @@ const (
 	ReconciliationAlreadyCanceled  ReconciliationOutcome = "already_canceled"
 )
 
-// Reconcile verifies an existing provider payment and applies it to its local attempt.
 func (s *Service) Reconcile(ctx context.Context, id string) (ReconciliationOutcome, error) {
 	if !s.Enabled() {
 		return "", ErrProvider

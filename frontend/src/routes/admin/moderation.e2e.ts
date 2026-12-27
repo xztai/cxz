@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, test as liveTest, type Page } from '@playwright/test';
 import type { User } from '#lib/api/client.js';
 
 const reader: User = {
@@ -102,12 +103,15 @@ async function signIn(page: Page, nickname: string) {
 
 async function seededAccount(page: Page, nickname: string) {
 	await signIn(page, nickname);
-	await expect(page.getByRole('heading', { name: 'Вы вошли в аккаунт' })).toBeVisible();
+	await expect(page).toHaveURL('/feed');
 }
 
-test('seeded moderation on the real API', async ({ browser, baseURL }) => {
-	test.skip(process.env.E2E_MODERATION_SEED !== '1', 'Requires an isolated, seeded moderation API');
-	test.setTimeout(60_000);
+liveTest('seeded moderation on the real API', async ({ browser, baseURL }) => {
+	liveTest.skip(
+		process.env.E2E_MODERATION_SEED !== '1',
+		'Requires an isolated, seeded moderation API'
+	);
+	liveTest.setTimeout(60_000);
 	const contexts = await Promise.all(
 		Array.from({ length: 4 }, () => browser.newContext({ baseURL }))
 	);
@@ -127,10 +131,14 @@ test('seeded moderation on the real API', async ({ browser, baseURL }) => {
 		const queue = admin.getByRole('table', { name: 'Очередь жалоб' });
 		await expect(queue.getByText('@seed-anna-shum')).toBeVisible();
 
-		// The seeded fixtures cover all three statuses and real audit records.
 		await admin.getByRole('combobox', { name: 'Статус', exact: true }).selectOption('dismissed');
 		await admin.getByRole('button', { name: 'Применить' }).click();
-		await expect(queue.getByRole('link', { name: /^Комментарий · жалоба/ })).toBeVisible();
+		await expect(
+			queue
+				.getByRole('row')
+				.filter({ hasText: '@seed-reader' })
+				.getByRole('link', { name: /^Комментарий · жалоба/ })
+		).toBeVisible();
 		await admin.getByRole('combobox', { name: 'Статус', exact: true }).selectOption('resolved');
 		await admin.getByRole('button', { name: 'Применить' }).click();
 		const hiddenFixture = queue.getByRole('row').filter({ hasText: 'Записи о летнем саде' });
@@ -208,10 +216,10 @@ test('seeded moderation on the real API', async ({ browser, baseURL }) => {
 		await author.getByLabel('Заголовок', { exact: true }).fill(title);
 		await author.getByLabel('Текст поста', { exact: true }).fill('Текст временной публикации.');
 		await author.getByRole('button', { name: 'Опубликовать', exact: true }).click();
-		await expect(author).toHaveURL(/\/studio\/posts\/[1-9]\d*\/edit$/);
-		const editorPath = new URL(author.url()).pathname;
-		const postId = editorPath.split('/').at(-2)!;
-		const path = `/posts/${postId}`;
+		await expect(author).toHaveURL(/\/posts\/[1-9]\d*$/);
+		const path = new URL(author.url()).pathname;
+		const postId = path.split('/').at(-1)!;
+		const editorPath = `/studio/posts/${postId}/edit`;
 		try {
 			await expect(author.getByText('Пост опубликован.', { exact: true })).toBeVisible();
 			await readerPage.goto(path);

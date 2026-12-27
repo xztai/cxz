@@ -150,7 +150,6 @@
 						{@html post.bodyHtml}
 					</div>
 				{/if}
-				<!-- The server supplies attached media separately from the Markdown body. -->
 				{#if !mediaAccessLost && post.media?.length}
 					<PostMedia files={post.media} onAccessLost={() => void reloadAfterMediaDenial()} />
 				{/if}

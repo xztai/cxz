@@ -230,6 +230,10 @@
 		border-bottom: 1px solid var(--line);
 	}
 
+	tbody:last-child tr:last-child td {
+		border-bottom: 0;
+	}
+
 	.payment-link {
 		font-weight: 800;
 		text-decoration: none;
@@ -393,11 +397,6 @@
 
 		tbody {
 			display: grid;
-			gap: 8px;
-		}
-
-		tbody + tbody {
-			margin-top: 16px;
 		}
 
 		.month {
@@ -406,8 +405,7 @@
 
 		.month th {
 			display: block;
-			padding: 4px 0;
-			background: transparent;
+			padding: 8px 12px;
 		}
 
 		.payment,
@@ -421,8 +419,11 @@
 			gap: 8px 12px;
 			align-items: start;
 			padding: 12px;
-			border: 1px solid var(--line);
-			border-radius: 12px;
+			border-bottom: 1px solid var(--line);
+		}
+
+		tbody:last-child tr:last-child {
+			border-bottom: 0;
 		}
 
 		.payment td,
@@ -450,10 +451,6 @@
 		.chevron {
 			inset-block-start: 14px;
 			transform: rotate(-90deg);
-		}
-
-		.payment-link::after {
-			border-radius: 12px;
 		}
 	}
 </style>

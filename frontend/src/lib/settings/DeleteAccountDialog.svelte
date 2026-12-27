@@ -6,7 +6,8 @@
 	import { handleUnauthorized, requestIssue, type RequestIssue } from '#lib/reader/requests.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { onDestroy } from 'svelte';
-	import { currentPasswordError, deletionWarnings } from './details.js';
+	import { deletionWarnings } from './details.js';
+	import { currentPasswordError } from '#lib/validation.js';
 
 	let {
 		user,

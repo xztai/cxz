@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 import type { Notification, Payment, User } from '#lib/api/client.js';
 import { notification, noticePayment, updatedAt } from '../../lib/notifications/fixtures.ts';
 
@@ -43,13 +44,15 @@ test('guests return to notifications after login without private data requests',
 	});
 
 	await page.goto('/notifications?unread=1');
-	await expect(page).toHaveURL(/\/login\?next=\/notifications$/);
+	await expect(page).toHaveURL(
+		(url) => url.pathname === '/login' && url.searchParams.get('next') === '/notifications?unread=1'
+	);
 	expect(privateRequests).toBe(0);
 	await page.getByLabel('Email').fill(viewer.email);
 	await page.getByLabel('Пароль', { exact: true }).fill('example password');
 	await page.getByRole('button', { name: 'Войти', exact: true }).click();
-	await expect(page).toHaveURL(/\/notifications$/);
-	await expect(page.getByText('Уведомлений пока нет')).toBeVisible();
+	await expect(page).toHaveURL('/notifications?unread=1');
+	await expect(page.getByText('Непрочитанных нет')).toBeVisible();
 });
 
 test('opens the mobile inbox and keeps tab and category filters in the URL', async ({ page }) => {
@@ -65,7 +68,7 @@ test('opens the mobile inbox and keeps tab and category filters in the URL', asy
 			json: { notifications: matches ? [notification()] : [], nextCursor: null }
 		});
 	});
-	await page.goto('/');
+	await page.goto('/feed');
 	await page.getByRole('link', { name: /^Уведомления/ }).click();
 	await expect(page).toHaveURL(/\/notifications$/);
 	await expect(page.getByRole('heading', { name: 'Уведомления', exact: true })).toBeVisible();

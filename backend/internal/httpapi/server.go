@@ -75,7 +75,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*Server, e
 	s := &Server{billing: payments, pool: pool, q: store.New(pool), cfg: cfg, log: logger, accounts: service, notices: notifications.New(logger)}
 	if cfg.S3Endpoint != "" {
 		var storage *media.S3
-		storage, err = media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)
+		storage, err = media.FromConfig(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -90,6 +90,7 @@ func (s *Server) Handler() http.Handler {
 	s.accountRoutes(mux)
 	s.notificationRoutes(mux)
 	mux.HandleFunc("GET /api/v1/me/feed", s.endpoint(s.feed))
+	mux.HandleFunc("GET /api/v1/me/feed/authors", s.endpoint(s.feedAuthors))
 	mux.HandleFunc("GET /api/v1/me/analytics", s.endpoint(s.analytics))
 	mux.HandleFunc("GET /api/v1/posts/{id}/discussion", s.endpoint(s.discussion))
 	mux.HandleFunc("PUT /api/v1/posts/{id}/like", s.endpoint(s.likePost))
@@ -124,9 +125,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/authors/{nickname}/images/{kind}", s.endpoint(s.publicImage))
 	mux.HandleFunc("GET /api/v1/me/tiers", s.endpoint(s.ownTiers))
 	mux.HandleFunc("POST /api/v1/me/tiers", s.endpoint(s.createTier))
-	mux.HandleFunc("PUT /api/v1/me/tiers/order", s.endpoint(s.reorderTiers))
 	mux.HandleFunc("PUT /api/v1/me/tiers/{id}", s.endpoint(s.updateTier))
 	mux.HandleFunc("POST /api/v1/me/tiers/{id}/archive", s.endpoint(s.archiveTier))
+	mux.HandleFunc("POST /api/v1/me/tiers/{id}/unarchive", s.endpoint(s.unarchiveTier))
 	mux.HandleFunc("DELETE /api/v1/me/tiers/{id}", s.endpoint(s.deleteTier))
 	mux.HandleFunc("GET /api/v1/health", s.endpoint(s.health))
 	mux.HandleFunc("GET /api/v1/auth/csrf", s.endpoint(s.csrf))
@@ -404,6 +405,7 @@ type registerRequest struct {
 	Email    string `json:"email"`
 	Nickname string `json:"nickname"`
 	Password string `json:"password"`
+	Next     string `json:"next"`
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
@@ -411,7 +413,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.accounts.Register(r.Context(), in.Email, in.Nickname, in.Password, s.clientIP(r)); err != nil {
+	if err := s.accounts.Register(r.Context(), in.Email, in.Nickname, in.Password, s.clientIP(r), in.Next); err != nil {
 		return err
 	}
 	return accepted(w)
@@ -463,13 +465,24 @@ type emailRequest struct {
 }
 
 func (s *Server) resend(w http.ResponseWriter, r *http.Request) error {
-	return s.emailAction(w, r, "verify")
+	in, err := decode[struct {
+		Email string `json:"email"`
+		Next  string `json:"next"`
+	}](r)
+	if err != nil {
+		return err
+	}
+	if err := s.accounts.EmailAction(r.Context(), in.Email, "verify", s.clientIP(r), in.Next); err != nil {
+		return err
+	}
+	return accepted(w)
 }
 
 type changeUnverifiedEmailRequest struct {
 	Email    string `json:"email"`
 	NewEmail string `json:"newEmail"`
 	Password string `json:"password"`
+	Next     string `json:"next"`
 }
 
 func (s *Server) changeUnverifiedEmail(w http.ResponseWriter, r *http.Request) error {
@@ -477,21 +490,18 @@ func (s *Server) changeUnverifiedEmail(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
-	if err := s.accounts.ChangeUnverifiedEmail(r.Context(), in.Email, in.NewEmail, in.Password, s.clientIP(r)); err != nil {
+	if err := s.accounts.ChangeUnverifiedEmail(r.Context(), in.Email, in.NewEmail, in.Password, s.clientIP(r), in.Next); err != nil {
 		return err
 	}
 	return accepted(w)
 }
 
 func (s *Server) forgot(w http.ResponseWriter, r *http.Request) error {
-	return s.emailAction(w, r, "reset")
-}
-func (s *Server) emailAction(w http.ResponseWriter, r *http.Request, purpose string) error {
 	in, err := decode[emailRequest](r)
 	if err != nil {
 		return err
 	}
-	if err := s.accounts.EmailAction(r.Context(), in.Email, purpose, s.clientIP(r)); err != nil {
+	if err := s.accounts.EmailAction(r.Context(), in.Email, "reset", s.clientIP(r), ""); err != nil {
 		return err
 	}
 	return accepted(w)

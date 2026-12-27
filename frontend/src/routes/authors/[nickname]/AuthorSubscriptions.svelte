@@ -1,22 +1,38 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { subscribeHref } from '#lib/reader/requests.js';
+	import ReaderIssue from '#lib/reader/ReaderIssue.svelte';
+	import { subscribeHref, type RequestIssue } from '#lib/reader/requests.js';
 	import { api, ApiError, type Profile, type Subscription, type Tier } from '#lib/api/client.js';
 	import { getSession } from '#lib/session.svelte.js';
+	import AuthorSkeleton from './AuthorSkeleton.svelte';
 	import AuthorTierCard from './AuthorTierCard.svelte';
 	import SubscribeDialog from './SubscribeDialog.svelte';
 
-	let { profile, tiers, isOwner }: { profile: Profile; tiers: Tier[]; isOwner: boolean } = $props();
+	let {
+		profile,
+		tiers,
+		isOwner,
+		preview = false,
+		issue,
+		onRetry
+	}: {
+		profile: Profile;
+		tiers?: Tier[];
+		isOwner: boolean;
+		preview?: boolean;
+		issue?: RequestIssue | null;
+		onRetry?: () => void;
+	} = $props();
 	const session = getSession();
 	let viewerId = $derived(session.user?.id);
 	let selected = $state.raw<Tier | null>(null);
 	let checking = $state(false);
 	let current = $state.raw<Subscription | null>(null);
-	let currentIsArchived = $derived(current && !tiers.some((tier) => tier.id === current?.tierId));
+	let currentIsArchived = $derived(current && !tiers?.some((tier) => tier.id === current?.tierId));
 
 	function checkSubscription() {
 		const nickname = profile.nickname.toLowerCase();
-		const canCheck = !!viewerId && !isOwner;
+		const canCheck = !preview && !!viewerId && !isOwner;
 		selected = null;
 		current = null;
 		checking = canCheck;
@@ -56,10 +72,12 @@
 
 <section aria-labelledby="author-tiers-heading" {@attach checkSubscription}>
 	<h2 id="author-tiers-heading" tabindex="-1">Уровни подписки</h2>
-	{#if tiers.length}
-		<p class="section-note">Более высокий уровень открывает и материалы нижних</p>
+	{#if tiers?.length}
+		<p class="section-note">
+			В подписку входят материалы выбранного уровня и уровней с меньшей ценой
+		</p>
 	{/if}
-	{#if current && tiers.some((tier) => tier.id !== current?.tierId)}
+	{#if current && tiers?.some((tier) => tier.id !== current?.tierId)}
 		<p id="active-subscription-note" class="subscription-note">
 			Подписка уже оплачена. Уровень можно сменить в управлении подпиской.
 		</p>
@@ -72,7 +90,12 @@
 			</a>
 		</div>
 	{/if}
-	{#if !tiers.length}
+	{#if issue}
+		<ReaderIssue {issue} retry={onRetry} />
+	{:else if !tiers}
+		<div aria-busy="true"><AuthorSkeleton kind="tiers" /></div>
+		<span class="sr-only" role="status">Загружаем уровни подписки…</span>
+	{:else if !tiers.length}
 		<p class="empty">Автор пока не открыл подписку</p>
 	{:else}
 		<ul class={['tiers', { 'four-tiers': tiers.length === 4 }]}>
@@ -82,17 +105,17 @@
 					{isOwner}
 					isCurrent={tier.id === current?.tierId}
 					hasSubscription={!!current}
-					subscribeLink={session.ready && !session.user
+					subscribeLink={!preview && session.ready && !session.user
 						? subscribeHref(profile.nickname, tier.id)
 						: undefined}
-					onSubscribe={() => (selected = tier)}
+					onSubscribe={preview ? undefined : () => (selected = tier)}
 				/>
 			{/each}
 		</ul>
 	{/if}
 </section>
 
-{#if selected && !isOwner}
+{#if selected && tiers && !isOwner && !preview}
 	<SubscribeDialog
 		nickname={profile.nickname}
 		initialAuthor={{ profile, tiers }}

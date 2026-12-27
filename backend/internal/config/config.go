@@ -31,6 +31,9 @@ type Config struct {
 	S3SecretKey    string
 	S3Bucket       string
 	S3Secure       bool
+	S3VirtualHost  bool
+	S3Region       string
+	DemoMode       bool
 }
 
 func Load() (Config, error) {
@@ -41,6 +44,9 @@ func Load() (Config, error) {
 		S3Endpoint:     os.Getenv("S3_ENDPOINT"),
 		S3AccessKey:    os.Getenv("S3_ACCESS_KEY"),
 		S3SecretKey:    os.Getenv("S3_SECRET_KEY"),
+		S3Region:       cmp.Or(os.Getenv("S3_REGION"), "us-east-1"),
+		S3VirtualHost:  os.Getenv("S3_VIRTUAL_HOST") == "true",
+		DemoMode:       os.Getenv("DEMO_MODE") == "true",
 		S3Bucket:       cmp.Or(os.Getenv("S3_BUCKET"), "etheyl-media"),
 		S3Secure:       os.Getenv("S3_SECURE") != "false",
 		OutboxKeys:     os.Getenv("OUTBOX_KEYS"),
@@ -66,7 +72,7 @@ func Load() (Config, error) {
 			return c, invalid("YOOKASSA_SHOP_ID must be numeric")
 		}
 	}
-	for name, target := range map[string]*bool{"COOKIE_SECURE": &c.SecureCookies, "TRUST_PROXY": &c.TrustProxy, "SMTP_INSECURE": &c.SMTPInsecure, "S3_SECURE": &c.S3Secure} {
+	for name, target := range map[string]*bool{"COOKIE_SECURE": &c.SecureCookies, "TRUST_PROXY": &c.TrustProxy, "SMTP_INSECURE": &c.SMTPInsecure, "S3_SECURE": &c.S3Secure, "S3_VIRTUAL_HOST": &c.S3VirtualHost, "DEMO_MODE": &c.DemoMode} {
 		if value := os.Getenv(name); value != "" {
 			if value != "true" && value != "false" {
 				return c, invalid(name + " must be true or false")

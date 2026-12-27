@@ -32,7 +32,7 @@ export const targetTypes = {
 	account: 'Аккаунт'
 } satisfies Record<Schema['ModerationTargetType'], string>;
 
-export const targetStates = {
+const targetStates = {
 	visible: 'Видим',
 	hidden: 'Скрыт',
 	blocked: 'Аккаунт заблокирован',

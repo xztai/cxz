@@ -27,17 +27,10 @@ export function emailChangeError(value: string, current: string) {
 	const email = value.trim().toLowerCase();
 	if (new TextEncoder().encode(email).length > 254)
 		return 'Email должен занимать не более 254 байт.';
-	if (emailError(email) || /[<>()",:;]/u.test(email) || email.includes('..'))
-		return 'Укажите корректный email.';
+	const invalidEmail = emailError(email);
+	if (invalidEmail) return invalidEmail;
+	if (/[<>()",:;]/u.test(email) || email.includes('..')) return 'Укажите корректный email.';
 	return email === current.toLowerCase() ? 'Укажите адрес, который отличается от текущего.' : '';
-}
-
-export function currentPasswordError(value: string) {
-	if (!value) return 'Введите пароль.';
-	if (!value.isWellFormed()) return 'Пароль содержит некорректный символ.';
-	return new TextEncoder().encode(value).length > 256
-		? 'Пароль слишком длинный: максимум 256 байт в UTF-8.'
-		: '';
 }
 
 const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });

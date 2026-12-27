@@ -25,6 +25,8 @@ func TestLoad(t *testing.T) {
 		{"origin user", map[string]string{"APP_ORIGIN": "https://user@example.com"}, false},
 		{"bad bool", map[string]string{"TRUST_PROXY": "yes"}, false},
 		{"bad cookie bool", map[string]string{"COOKIE_SECURE": "0"}, false},
+		{"bad demo bool", map[string]string{"DEMO_MODE": "demo"}, false},
+		{"bad virtual host bool", map[string]string{"S3_VIRTUAL_HOST": "yes"}, false},
 		{"bad tls bool", map[string]string{"SMTP_INSECURE": "1"}, false},
 		{"bad port", map[string]string{"SMTP_PORT": "65536"}, false},
 		{"bad addr", map[string]string{"HTTP_ADDR": "8081"}, false},
@@ -35,7 +37,7 @@ func TestLoad(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, key := range []string{"DATABASE_URL", "APP_ORIGIN", "COOKIE_SECURE", "TRUST_PROXY", "SMTP_INSECURE", "SMTP_PORT", "HTTP_ADDR", "REQUEST_TIMEOUT", "SMTP_HOST", "SMTP_FROM", "OUTBOX_KEYS", "YOOKASSA_SHOP_ID", "YOOKASSA_API_KEY"} {
+			for _, key := range []string{"DEMO_MODE", "S3_VIRTUAL_HOST", "DATABASE_URL", "APP_ORIGIN", "COOKIE_SECURE", "TRUST_PROXY", "SMTP_INSECURE", "SMTP_PORT", "HTTP_ADDR", "REQUEST_TIMEOUT", "SMTP_HOST", "SMTP_FROM", "OUTBOX_KEYS", "YOOKASSA_SHOP_ID", "YOOKASSA_API_KEY"} {
 				t.Setenv(key, "")
 			}
 			t.Setenv("DATABASE_URL", "postgres://test:password@localhost/test")

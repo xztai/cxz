@@ -14,7 +14,9 @@ import (
 type feedResponse struct {
 	Posts []struct {
 		PostListItem
-		CanRead bool `json:"canRead"`
+		CanRead             bool              `json:"canRead"`
+		PreviewThumbnailURL *string           `json:"previewThumbnailUrl"`
+		MediaSummary        *feedMediaSummary `json:"mediaSummary"`
 	} `json:"posts"`
 	Next *string `json:"nextCursor"`
 }

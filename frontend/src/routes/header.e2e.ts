@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { test } from '../../tests/mocked-session.js';
+import { expect, type Page } from '@playwright/test';
 import type { Profile, User } from '#lib/api/client.js';
 
 const user: User = {
@@ -77,17 +78,14 @@ test('mobile drawer wraps focus, releases scroll, closes on navigation and resto
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile: null } })
 	);
-	await page.goto('/');
+	await page.goto('/feed');
 	const header = page.getByRole('banner');
 	const trigger = header.getByRole('button', { name: 'Открыть навигацию' });
 	const drawer = page.getByRole('dialog', { name: 'Навигация' });
 	await trigger.click();
 	const close = drawer.getByRole('button', { name: 'Закрыть навигацию' });
 	await expect(close).toBeFocused();
-	await expect(drawer.getByRole('link', { name: 'Найти авторов' })).toHaveAttribute(
-		'aria-current',
-		'page'
-	);
+	await expect(drawer.getByRole('link', { name: 'Лента' })).toHaveAttribute('aria-current', 'page');
 	await expect(drawer.getByRole('link', { name: 'Стать автором' })).toBeVisible();
 	await expect(drawer.getByRole('link', { name: 'Мой профиль' })).toHaveCount(0);
 	await expect(drawer.getByRole('link', { name: 'Админка' })).toBeVisible();
@@ -136,9 +134,12 @@ test('uses initials for a broken image and closes the account disclosure on navi
 	await page.route('**/api/v1/me/profile', (route) =>
 		route.fulfill({ json: { ownerId: user.id, profile } })
 	);
+	await page.route('**/api/v1/authors?**', (route) =>
+		route.fulfill({ json: { authors: [], total: 0, hasMore: false } })
+	);
 	await page.route('**/missing-avatar.png', (route) => route.fulfill({ status: 404 }));
 	const failed = page.waitForResponse('**/missing-avatar.png');
-	await page.goto('/');
+	await page.goto('/authors');
 	await failed;
 	const header = page.getByRole('banner');
 	const trigger = header.getByRole('button', { name: 'Аккаунт @seed-admin' });
@@ -155,7 +156,9 @@ test('uses initials for a broken image and closes the account disclosure on navi
 	await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('mobile guest links reach the landing anchor and restore burger focus', async ({ page }) => {
+test('mobile guest links reach the information page anchor and restore burger focus', async ({
+	page
+}) => {
 	await page.setViewportSize({ width: 360, height: 760 });
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await mockCsrf(page);
@@ -167,10 +170,10 @@ test('mobile guest links reach the landing anchor and restore burger focus', asy
 	await expect(drawer.getByRole('link', { name: 'Войти' })).toBeVisible();
 	await expect(drawer.getByRole('link', { name: 'Регистрация' })).toHaveAttribute(
 		'href',
-		'/#registration'
+		'/register'
 	);
 	await drawer.getByRole('link', { name: 'Как это работает' }).click();
-	await expect(page).toHaveURL('/#how-it-works');
+	await expect(page).toHaveURL('/about#how-it-works');
 	await expect(drawer).toHaveCount(0);
 	await expect(trigger).toBeFocused();
 	await expect

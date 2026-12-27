@@ -127,8 +127,8 @@
 			</p>
 		{:else if action.type === 'archive'}
 			<p id="tier-retire-detail">
-				Уровень <strong>«{action.tier.name}»</strong> исчезнет с публичной страницы. Доступ у действующих
-				подписчиков сохранится.
+				Уровень <strong>«{action.tier.name}»</strong> исчезнет с публичной страницы. Автопродление отключится.
+				Доступ у действующих подписчиков сохранится до конца оплаченного периода.
 			</p>
 		{:else}
 			<div class="field">
@@ -180,7 +180,8 @@
 				</p>
 				{#if usedPrice}
 					<p id="tier-used-price" class="price-policy">
-						Новая цена применится к новым подписчикам, действующие продлеваются по прежней
+						Действующие подписки продлеваются по прежней цене. Доступ к публикациям пересчитается по
+						новой цене уровня.
 					</p>
 				{/if}
 			</div>
@@ -199,7 +200,7 @@
 					{pending ? 'Удаляем…' : 'Удалить безвозвратно'}
 				</button>
 			{:else if action.type === 'archive'}
-				<button type="submit" class="button button-primary" aria-disabled={pending}>
+				<button type="submit" class="button button-outline archive-button" aria-disabled={pending}>
 					{pending ? 'Архивируем…' : 'Архивировать'}
 				</button>
 			{:else}
@@ -212,6 +213,15 @@
 </dialog>
 
 <style>
+	.archive-button {
+		border-color: #dfc5a1;
+		color: #82510e;
+	}
+
+	.archive-button:hover {
+		background: #fff4e3;
+	}
+
 	dialog {
 		inset: 0;
 		width: min(480px, calc(100% - 32px));

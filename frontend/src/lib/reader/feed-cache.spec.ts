@@ -10,7 +10,9 @@ const post: FeedPost = {
 	teaser: '',
 	publishedAt: '2026-11-20T12:00:00Z',
 	minimumTierId: null,
-	canRead: true
+	canRead: true,
+	previewThumbnailUrl: null,
+	mediaSummary: { images: 0, audio: 0, video: 0, attachments: 0 }
 };
 
 type AuthorResponse = Awaited<ReturnType<typeof api.author>>;
@@ -31,8 +33,7 @@ const author: AuthorResponse = {
 			description: '',
 			priceKopecks: 100,
 			used: true,
-			archived: false,
-			position: 1
+			archived: false
 		}
 	]
 };
@@ -55,6 +56,8 @@ function setup(loadedAt = Date.now()) {
 	const cache = new FeedCache();
 	cache.setOwner('1');
 	const saved = {
+		filterKey: 'garden',
+		authors: [],
 		posts: [post],
 		nextCursor: 'next',
 		loadedAt,
@@ -75,7 +78,8 @@ afterEach(() => {
 it('restores the posts, cursor and scroll position for the same reader', () => {
 	const { cache, saved } = setup();
 	cache.setOwner('1');
-	expect(cache.restore()).toEqual(saved);
+	expect(cache.restore('garden')).toEqual(saved);
+	expect(cache.restore('lake')).toBeUndefined();
 });
 
 it('discards the previous feed on account change, logout and invalidation', () => {
@@ -83,25 +87,25 @@ it('discards the previous feed on account change, logout and invalidation', () =
 	const previousRevision = cache.revision;
 	cache.setOwner('2');
 	cache.save(previousRevision, saved);
-	expect(cache.restore()).toBeUndefined();
+	expect(cache.restore('garden')).toBeUndefined();
 	cache.save(cache.revision, saved);
 	cache.clear();
-	expect(cache.restore()).toBeUndefined();
+	expect(cache.restore('garden')).toBeUndefined();
 	cache.save(cache.revision, saved);
 	cache.setOwner(undefined);
 	cache.save(cache.revision, saved);
-	expect(cache.restore()).toBeUndefined();
+	expect(cache.restore('garden')).toBeUndefined();
 });
 
 it('expires five minutes after the first page loaded', () => {
 	vi.useFakeTimers();
 	const { cache, saved } = setup();
 	vi.setSystemTime(saved.loadedAt + 5 * 60_000 - 1);
-	expect(cache.restore()).toEqual(saved);
+	expect(cache.restore('garden')).toEqual(saved);
 	vi.setSystemTime(saved.loadedAt + 5 * 60_000);
-	expect(cache.restore()).toBeUndefined();
+	expect(cache.restore('garden')).toBeUndefined();
 	cache.save(cache.revision, saved);
-	expect(cache.restore()).toBeUndefined();
+	expect(cache.restore('garden')).toBeUndefined();
 });
 
 it('deduplicates tier requests, with a limit of three in flight, and drops old account results', async () => {

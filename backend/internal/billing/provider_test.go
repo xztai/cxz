@@ -2,6 +2,7 @@ package billing
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,11 +49,16 @@ func TestClientCredentialsIdempotenceAndErrors(t *testing.T) {
 	if _, err := c.Create(t.Context(), "stable-key", "{}"); err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []int{400, 401, 429, 500} {
+	for _, code := range []int{400, 401, 403, 429, 500} {
 		status = code
 		_, err := c.Get(t.Context(), "remote-id")
 		if err == nil || strings.Contains(err.Error(), "secret") {
 			t.Fatal("unsafe or missing error")
+		}
+		_, createErr := c.Create(t.Context(), "stable-key", "{}")
+		shopError := code == http.StatusUnauthorized || code == http.StatusForbidden
+		if errors.Is(err, ErrShopAccess) != shopError || errors.Is(createErr, ErrShopAccess) != shopError {
+			t.Errorf("incorrect classification of HTTP %d for GET or POST", code)
 		}
 	}
 	if _, err := c.Get(t.Context(), "../me"); err == nil {

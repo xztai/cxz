@@ -111,7 +111,7 @@ func (q *Queries) BillingRecipient(ctx context.Context, id int64) (BillingRecipi
 }
 
 const billingTier = `-- name: BillingTier :one
-SELECT t.id, t.author_id, t.name, t.description, t.price_kopecks, t.position, t.used_at, t.archived_at, t.created_at FROM subscription_tiers t JOIN users u ON u.id=t.author_id
+SELECT t.id, t.author_id, t.name, t.description, t.price_kopecks, t.used_at, t.archived_at, t.created_at FROM subscription_tiers t JOIN users u ON u.id=t.author_id
 WHERE t.id=$1 AND t.archived_at IS NULL AND account_visible(u.blocked_at,u.email_verified)
 `
 
@@ -124,7 +124,6 @@ func (q *Queries) BillingTier(ctx context.Context, id int64) (SubscriptionTier, 
 		&i.Name,
 		&i.Description,
 		&i.PriceKopecks,
-		&i.Position,
 		&i.UsedAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
@@ -720,38 +719,6 @@ SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_
 
 func (q *Queries) PaymentByID(ctx context.Context, id string) (Payment, error) {
 	row := q.db.QueryRow(ctx, paymentByID, id)
-	var i Payment
-	err := row.Scan(
-		&i.ID,
-		&i.AgreementID,
-		&i.TierID,
-		&i.AmountKopecks,
-		&i.Renewal,
-		&i.SaveMethod,
-		&i.RequestBody,
-		&i.ProviderID,
-		&i.ConfirmationUrl,
-		&i.Status,
-		&i.CreatedAt,
-		&i.FirstSentAt,
-		&i.AvailableAt,
-		&i.LeaseUntil,
-		&i.CompletedAt,
-		&i.PeriodStart,
-		&i.PeriodEnd,
-		&i.FailureCode,
-		&i.Attempts,
-		&i.ModerationHold,
-	)
-	return i, err
-}
-
-const paymentByProvider = `-- name: PaymentByProvider :one
-SELECT id, agreement_id, tier_id, amount_kopecks, renewal, save_method, request_body, provider_id, confirmation_url, status, created_at, first_sent_at, available_at, lease_until, completed_at, period_start, period_end, failure_code, attempts, moderation_hold FROM payments WHERE provider_id=$1
-`
-
-func (q *Queries) PaymentByProvider(ctx context.Context, providerID string) (Payment, error) {
-	row := q.db.QueryRow(ctx, paymentByProvider, providerID)
 	var i Payment
 	err := row.Scan(
 		&i.ID,

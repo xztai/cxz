@@ -9,8 +9,15 @@
 		profile,
 		isOwner,
 		minimumPrice,
+		preview = false,
 		report
-	}: { profile: Profile; isOwner: boolean; minimumPrice?: number; report?: Snippet } = $props();
+	}: {
+		profile: Profile;
+		isOwner: boolean;
+		minimumPrice?: number;
+		preview?: boolean;
+		report?: Snippet;
+	} = $props();
 
 	const palettes = [
 		['#dce8fb', '#a9bdea'],
@@ -50,14 +57,20 @@
 	</div>
 	<div class="identity">
 		<h1 id="author-profile-heading" tabindex="-1">{profile.displayName}</h1>
-		<p>@{profile.nickname}</p>
+		{#if profile.nickname}<p>@{profile.nickname}</p>{/if}
 	</div>
 	<div class="actions">
 		{#if isOwner}
 			<a class="button button-primary" href={resolve('/studio/profile')}>Редактировать профиль</a>
 		{:else}
 			{#if minimumPrice !== undefined}
-				<a class="button button-primary" href="#author-tiers-heading">Подписаться</a>
+				<a
+					class="button button-primary"
+					href={preview ? undefined : '#author-tiers-heading'}
+					role={preview ? 'link' : undefined}
+					tabindex={preview ? 0 : undefined}
+					aria-disabled={preview || undefined}>Подписаться</a
+				>
 				<span class="from-price">от {formatMoney(minimumPrice)} / мес</span>
 			{/if}
 			{#if report}

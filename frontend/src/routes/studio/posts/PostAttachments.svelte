@@ -5,6 +5,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { attachmentIcon, mediaLabels, sizeLabel } from '#lib/media/post-media.js';
 	import { UploadQueue, type UploadItem } from '#lib/media/upload-queue.js';
+	import { getToasts } from '#lib/toast/store.svelte.js';
 	import { studioEditorIsActive } from '#lib/session.svelte.js';
 
 	let {
@@ -35,7 +36,6 @@
 	let refreshing = $state(false);
 	let refreshFailed = $state(false);
 	let detachError = $state('');
-	let message = $state('');
 	let announcement = $state('');
 	let picker: HTMLInputElement;
 	let dialog: HTMLDialogElement;
@@ -44,6 +44,7 @@
 	const readyMedia = new SvelteSet<string>();
 	const controller = new AbortController();
 	const isActive = studioEditorIsActive(untrack(() => ownerId));
+	const toasts = getToasts();
 	let refreshChain = Promise.resolve();
 
 	const locked = $derived(!postId || disabled || !!confirmation);
@@ -70,12 +71,13 @@
 		},
 		update(items, active, nextRetryAt) {
 			const previousStatuses = new Map(uploads.map(({ id, status }) => [id, status]));
-			const changes = items
-				.filter(({ id, status }) => previousStatuses.get(id) !== status)
-				.map(
-					(item) => `${item.filename || item.originalName} — ${item.error ?? statuses[item.status]}`
-				);
-			if (changes.length) announcement = changes.join('. ');
+			const changes = items.filter(({ id, status }) => previousStatuses.get(id) !== status);
+			const label = (item: UploadItem) =>
+				`${item.filename || item.originalName} — ${item.error ?? statuses[item.status]}`;
+			if (changes.length) announcement = changes.map(label).join('. ');
+			for (const item of changes) {
+				if (item.status === 'failed' && isActive()) toasts.show('error', label(item));
+			}
 			uploads = items;
 			uploading = active;
 			retryAt = nextRetryAt;
@@ -155,7 +157,6 @@
 	function confirmDetach(file: PostFile, button: HTMLButtonElement) {
 		if (locked || uploading || refreshing || !isActive()) return;
 		detachError = '';
-		message = '';
 		detachTrigger = button;
 		confirmation = file;
 		updateBusy();
@@ -197,8 +198,8 @@
 			readyMedia.delete(file.id);
 			await reloadFiles();
 			if (!isActive() || controller.signal.aborted) return;
-			message = 'Файл откреплён.';
 			await closeDialog();
+			if (isActive()) toasts.show('success', 'Файл откреплён.');
 		} catch (error) {
 			if (isActive() && !controller.signal.aborted) detachError = errorMessage(error);
 		} finally {
@@ -377,7 +378,6 @@
 			onclick={() => void reloadFiles()}>Обновить список</button
 		>
 	{/if}
-	<p class="feedback" role="status">{message}</p>
 </section>
 
 {#if confirmation}

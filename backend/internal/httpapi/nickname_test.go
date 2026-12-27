@@ -29,7 +29,6 @@ func TestIntegrationNicknames(t *testing.T) {
 	for _, value := range []string{"dot.name", "пользователь", "bad/name", "bad?name", "bad#name"} {
 		h.expect("POST", "/auth/register", `{"email":"another@example.com","nickname":"`+value+`","password":"original password 123"}`, 422)
 	}
-	// Legacy names are no longer accepted by the public API.
 	h.expect("POST", "/auth/register", `{"email":"another@example.com","name":"Legacy","password":"original password 123"}`, 422)
 }
 

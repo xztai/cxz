@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeTierPriceExists = `-- name: ActiveTierPriceExists :one
+SELECT EXISTS (
+ SELECT 1 FROM subscription_tiers
+ WHERE author_id=$1 AND price_kopecks=$2 AND archived_at IS NULL AND id<>$3::bigint
+)
+`
+
+type ActiveTierPriceExistsParams struct {
+	AuthorID     int64
+	PriceKopecks int64
+	ExcludeID    int64
+}
+
+func (q *Queries) ActiveTierPriceExists(ctx context.Context, arg ActiveTierPriceExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, activeTierPriceExists, arg.AuthorID, arg.PriceKopecks, arg.ExcludeID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const archiveTier = `-- name: ArchiveTier :execrows
 UPDATE subscription_tiers SET archived_at=COALESCE(archived_at,now()) WHERE id=$1 AND author_id=$2
 `
@@ -28,9 +48,20 @@ func (q *Queries) ArchiveTier(ctx context.Context, arg ArchiveTierParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const countActiveTiers = `-- name: CountActiveTiers :one
+SELECT count(*) FROM subscription_tiers WHERE author_id=$1 AND archived_at IS NULL
+`
+
+func (q *Queries) CountActiveTiers(ctx context.Context, authorID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveTiers, authorID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createTier = `-- name: CreateTier :one
-INSERT INTO subscription_tiers (author_id,name,description,price_kopecks,position)
-SELECT $1,$2,$3,$4,COALESCE(MAX(position),0)+1 FROM subscription_tiers WHERE author_id=$1 RETURNING id, author_id, name, description, price_kopecks, position, used_at, archived_at, created_at
+INSERT INTO subscription_tiers (author_id,name,description,price_kopecks)
+VALUES ($1,$2,$3,$4) RETURNING id, author_id, name, description, price_kopecks, used_at, archived_at, created_at
 `
 
 type CreateTierParams struct {
@@ -54,7 +85,6 @@ func (q *Queries) CreateTier(ctx context.Context, arg CreateTierParams) (Subscri
 		&i.Name,
 		&i.Description,
 		&i.PriceKopecks,
-		&i.Position,
 		&i.UsedAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
@@ -63,7 +93,7 @@ func (q *Queries) CreateTier(ctx context.Context, arg CreateTierParams) (Subscri
 }
 
 const creatorProfile = `-- name: CreatorProfile :one
-SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
+SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, p.category, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
 WHERE p.user_id = $1 AND account_visible(u.blocked_at,u.email_verified)
 `
 
@@ -73,6 +103,7 @@ type CreatorProfileRow struct {
 	Description string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	Category    string
 	Nickname    string
 }
 
@@ -85,6 +116,7 @@ func (q *Queries) CreatorProfile(ctx context.Context, userID int64) (CreatorProf
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Category,
 		&i.Nickname,
 	)
 	return i, err
@@ -121,8 +153,93 @@ func (q *Queries) DeleteUnusedTier(ctx context.Context, arg DeleteUnusedTierPara
 	return result.RowsAffected(), nil
 }
 
+const getTier = `-- name: GetTier :one
+SELECT id, author_id, name, description, price_kopecks, used_at, archived_at, created_at FROM subscription_tiers WHERE id=$1 AND author_id=$2
+`
+
+type GetTierParams struct {
+	ID       int64
+	AuthorID int64
+}
+
+func (q *Queries) GetTier(ctx context.Context, arg GetTierParams) (SubscriptionTier, error) {
+	row := q.db.QueryRow(ctx, getTier, arg.ID, arg.AuthorID)
+	var i SubscriptionTier
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorID,
+		&i.Name,
+		&i.Description,
+		&i.PriceKopecks,
+		&i.UsedAt,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listCreators = `-- name: ListCreators :many
-SELECT p.user_id, u.nickname, p.display_name, p.description,
+WITH matches AS MATERIALIZED (
+ SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, p.category, u.nickname, price.min_price_kopecks,
+  (sub.subscriber_id IS NOT NULL)::boolean AS subscribed
+ FROM creator_profiles p JOIN users u ON u.id = p.user_id
+ LEFT JOIN subscriptions sub ON sub.author_id = p.user_id AND sub.subscriber_id = $1::bigint
+  AND sub.revoked_at IS NULL AND sub.starts_at <= now() AND sub.expires_at > now()
+ CROSS JOIN LATERAL (
+  SELECT min(t.price_kopecks)::bigint AS min_price_kopecks
+  FROM subscription_tiers t WHERE t.author_id = p.user_id AND t.archived_at IS NULL AND t.price_kopecks >= 100
+ ) price
+ WHERE account_visible(u.blocked_at,u.email_verified) AND u.deleted_at IS NULL
+  AND ($2::text = '' OR strpos(lower(p.display_name), lower($2)) > 0
+   OR strpos('@' || u.nickname, lower($2)) > 0 OR strpos(lower(p.description), lower($2)) > 0)
+  AND ($3::text = '' OR p.category = $3)
+  AND ($4::bigint < 0 OR price.min_price_kopecks <= $4)
+  AND (NOT $5::boolean OR EXISTS (
+   SELECT 1 FROM posts post WHERE post.author_id = p.user_id
+    AND post.published_at <= now() AND post.hidden_at IS NULL AND post_readable(post, 0)
+  ))
+  AND (NOT $6::boolean OR sub.subscriber_id IS NULL)
+), scored AS (
+ SELECT m.user_id, m.display_name, m.description, m.created_at, m.updated_at, m.category, m.nickname, m.min_price_kopecks, m.subscribed, latest.published_at AS last_post_at, audience.subscribers,
+  3 * (avatar.user_id IS NOT NULL)::integer + 3 * (cover.user_id IS NOT NULL)::integer
+  + 2 * (btrim(m.description) <> '')::integer
+  + CASE
+     WHEN latest.published_at >= now() - interval '7 days' THEN 5
+     WHEN latest.published_at >= now() - interval '30 days' THEN 3
+     WHEN latest.published_at >= now() - interval '90 days' THEN 1
+     ELSE 0
+    END
+  + least(6, 2 * ln(1 + audience.subscribers::numeric)) AS score
+ FROM matches m
+ LEFT JOIN profile_images avatar ON avatar.user_id = m.user_id AND avatar.kind = 'avatar'
+ LEFT JOIN profile_images cover ON cover.user_id = m.user_id AND cover.kind = 'cover'
+ LEFT JOIN LATERAL (
+  SELECT p.published_at FROM posts p
+  WHERE p.author_id = m.user_id AND p.published_at <= now() AND p.hidden_at IS NULL
+  ORDER BY p.published_at DESC, p.id DESC LIMIT 1
+ ) latest ON true
+ CROSS JOIN LATERAL (
+  SELECT count(*)::bigint AS subscribers
+  FROM subscriptions sub JOIN users reader ON reader.id = sub.subscriber_id
+  WHERE sub.author_id = m.user_id AND sub.revoked_at IS NULL AND sub.starts_at <= now() AND sub.expires_at > now()
+   AND account_visible(reader.blocked_at,reader.email_verified) AND reader.deleted_at IS NULL
+ ) audience
+), page AS (
+ SELECT user_id, display_name, description, created_at, updated_at, category, nickname, min_price_kopecks, subscribed, last_post_at, subscribers, score, row_number() OVER (ORDER BY
+  CASE WHEN $7::text = 'recommended' THEN score END DESC,
+  CASE WHEN $7 = 'popular' THEN subscribers END DESC,
+  last_post_at DESC NULLS LAST, created_at DESC, user_id DESC) AS position
+ FROM scored ORDER BY position LIMIT $9 OFFSET $8
+)
+SELECT total.match_count AS total,
+ COALESCE(page.user_id, 0::bigint) AS user_id,
+ COALESCE(page.nickname, ''::text) AS nickname,
+ COALESCE(page.display_name, ''::text) AS display_name,
+ COALESCE(page.description, ''::text) AS description,
+ COALESCE(page.category, ''::text) AS category,
+ COALESCE(page.min_price_kopecks, -1::bigint) AS min_price_kopecks,
+ COALESCE(page.subscribed, false) AS subscribed,
+ page.last_post_at::timestamptz AS last_post_at,
  COALESCE(avatar.sha256, ''::text) AS avatar_sha256,
  COALESCE(avatar.content_type, ''::text) AS avatar_content_type,
  COALESCE(avatar.size_bytes, 0::bigint) AS avatar_size_bytes,
@@ -132,27 +249,47 @@ SELECT p.user_id, u.nickname, p.display_name, p.description,
  COALESCE(cover.content_type, ''::text) AS cover_content_type,
  COALESCE(cover.size_bytes, 0::bigint) AS cover_size_bytes,
  COALESCE(cover.width, 0::integer) AS cover_width,
- COALESCE(cover.height, 0::integer) AS cover_height
-FROM creator_profiles p JOIN users u ON u.id = p.user_id
-LEFT JOIN profile_images avatar ON avatar.user_id = p.user_id AND avatar.kind = 'avatar'
-LEFT JOIN profile_images cover ON cover.user_id = p.user_id AND cover.kind = 'cover'
-WHERE account_visible(u.blocked_at,u.email_verified)
- AND ($3::text = '' OR strpos(lower(p.display_name), lower($3)) > 0
- OR strpos(u.nickname, lower($3)) > 0 OR strpos(lower(p.description), lower($3)) > 0)
-ORDER BY p.created_at DESC, p.user_id DESC LIMIT $1 OFFSET $2
+ COALESCE(cover.height, 0::integer) AS cover_height,
+ CASE WHEN page.user_id IS NOT NULL AND cover.user_id IS NULL THEN ARRAY(
+  SELECT thumbnail.id FROM posts p
+  JOIN LATERAL (
+   SELECT media.id FROM post_media media
+   WHERE media.post_id = p.id AND media.kind = 'image' AND media.state = 'ready' AND media.thumbnail_key <> ''
+   ORDER BY media.id LIMIT 1
+  ) thumbnail ON true
+  WHERE p.author_id = page.user_id AND p.published_at <= now() AND p.hidden_at IS NULL
+   AND post_readable(p, 0)
+  ORDER BY p.published_at DESC, p.id DESC LIMIT 3
+ ) ELSE ARRAY[]::bigint[] END AS preview_media_ids
+FROM (SELECT count(*)::bigint AS match_count FROM matches) total
+LEFT JOIN page ON true
+LEFT JOIN profile_images avatar ON avatar.user_id = page.user_id AND avatar.kind = 'avatar'
+LEFT JOIN profile_images cover ON cover.user_id = page.user_id AND cover.kind = 'cover'
+ORDER BY page.position
 `
 
 type ListCreatorsParams struct {
-	Limit  int32
-	Offset int32
-	Search string
+	ViewerID       int64
+	Search         string
+	Category       string
+	MaxPrice       int64
+	HasPublicPosts bool
+	HideSubscribed bool
+	Sort           string
+	Offset         int32
+	Limit          int32
 }
 
 type ListCreatorsRow struct {
+	Total             int64
 	UserID            int64
 	Nickname          string
 	DisplayName       string
 	Description       string
+	Category          string
+	MinPriceKopecks   int64
+	Subscribed        bool
+	LastPostAt        pgtype.Timestamptz
 	AvatarSha256      string
 	AvatarContentType string
 	AvatarSizeBytes   int64
@@ -163,10 +300,21 @@ type ListCreatorsRow struct {
 	CoverSizeBytes    int64
 	CoverWidth        int32
 	CoverHeight       int32
+	PreviewMediaIds   []int64
 }
 
 func (q *Queries) ListCreators(ctx context.Context, arg ListCreatorsParams) ([]ListCreatorsRow, error) {
-	rows, err := q.db.Query(ctx, listCreators, arg.Limit, arg.Offset, arg.Search)
+	rows, err := q.db.Query(ctx, listCreators,
+		arg.ViewerID,
+		arg.Search,
+		arg.Category,
+		arg.MaxPrice,
+		arg.HasPublicPosts,
+		arg.HideSubscribed,
+		arg.Sort,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -175,10 +323,15 @@ func (q *Queries) ListCreators(ctx context.Context, arg ListCreatorsParams) ([]L
 	for rows.Next() {
 		var i ListCreatorsRow
 		if err := rows.Scan(
+			&i.Total,
 			&i.UserID,
 			&i.Nickname,
 			&i.DisplayName,
 			&i.Description,
+			&i.Category,
+			&i.MinPriceKopecks,
+			&i.Subscribed,
+			&i.LastPostAt,
 			&i.AvatarSha256,
 			&i.AvatarContentType,
 			&i.AvatarSizeBytes,
@@ -189,6 +342,7 @@ func (q *Queries) ListCreators(ctx context.Context, arg ListCreatorsParams) ([]L
 			&i.CoverSizeBytes,
 			&i.CoverWidth,
 			&i.CoverHeight,
+			&i.PreviewMediaIds,
 		); err != nil {
 			return nil, err
 		}
@@ -201,7 +355,7 @@ func (q *Queries) ListCreators(ctx context.Context, arg ListCreatorsParams) ([]L
 }
 
 const listTiers = `-- name: ListTiers :many
-SELECT id, author_id, name, description, price_kopecks, position, used_at, archived_at, created_at FROM subscription_tiers WHERE author_id = $1 ORDER BY position DESC
+SELECT id, author_id, name, description, price_kopecks, used_at, archived_at, created_at FROM subscription_tiers WHERE author_id = $1 ORDER BY price_kopecks DESC, id DESC
 `
 
 func (q *Queries) ListTiers(ctx context.Context, authorID int64) ([]SubscriptionTier, error) {
@@ -219,7 +373,6 @@ func (q *Queries) ListTiers(ctx context.Context, authorID int64) ([]Subscription
 			&i.Name,
 			&i.Description,
 			&i.PriceKopecks,
-			&i.Position,
 			&i.UsedAt,
 			&i.ArchivedAt,
 			&i.CreatedAt,
@@ -235,7 +388,7 @@ func (q *Queries) ListTiers(ctx context.Context, authorID int64) ([]Subscription
 }
 
 const lockCreator = `-- name: LockCreator :one
-SELECT user_id, display_name, description, created_at, updated_at FROM creator_profiles WHERE user_id = $1 FOR UPDATE
+SELECT user_id, display_name, description, created_at, updated_at, category FROM creator_profiles WHERE user_id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCreator(ctx context.Context, userID int64) (CreatorProfile, error) {
@@ -247,6 +400,7 @@ func (q *Queries) LockCreator(ctx context.Context, userID int64) (CreatorProfile
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Category,
 	)
 	return i, err
 }
@@ -330,7 +484,7 @@ func (q *Queries) ProfileImages(ctx context.Context, userID int64) ([]ProfileIma
 }
 
 const publicCreator = `-- name: PublicCreator :one
-SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
+SELECT p.user_id, p.display_name, p.description, p.created_at, p.updated_at, p.category, u.nickname FROM creator_profiles p JOIN users u ON u.id = p.user_id
 WHERE u.nickname = $1 AND account_visible(u.blocked_at,u.email_verified)
 `
 
@@ -340,6 +494,7 @@ type PublicCreatorRow struct {
 	Description string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	Category    string
 	Nickname    string
 }
 
@@ -352,25 +507,36 @@ func (q *Queries) PublicCreator(ctx context.Context, nickname string) (PublicCre
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Category,
 		&i.Nickname,
 	)
 	return i, err
 }
 
 const saveCreatorProfile = `-- name: SaveCreatorProfile :one
-INSERT INTO creator_profiles (user_id, display_name, description) VALUES ($1, $2, $3)
+INSERT INTO creator_profiles (user_id, display_name, description, category) VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name,
- description = EXCLUDED.description, updated_at = now() RETURNING user_id, display_name, description, created_at, updated_at
+ description = EXCLUDED.description,
+ category = CASE WHEN $5::boolean THEN EXCLUDED.category ELSE creator_profiles.category END,
+ updated_at = now() RETURNING user_id, display_name, description, created_at, updated_at, category
 `
 
 type SaveCreatorProfileParams struct {
 	UserID      int64
 	DisplayName string
 	Description string
+	Category    string
+	SetCategory bool
 }
 
 func (q *Queries) SaveCreatorProfile(ctx context.Context, arg SaveCreatorProfileParams) (CreatorProfile, error) {
-	row := q.db.QueryRow(ctx, saveCreatorProfile, arg.UserID, arg.DisplayName, arg.Description)
+	row := q.db.QueryRow(ctx, saveCreatorProfile,
+		arg.UserID,
+		arg.DisplayName,
+		arg.Description,
+		arg.Category,
+		arg.SetCategory,
+	)
 	var i CreatorProfile
 	err := row.Scan(
 		&i.UserID,
@@ -378,6 +544,7 @@ func (q *Queries) SaveCreatorProfile(ctx context.Context, arg SaveCreatorProfile
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Category,
 	)
 	return i, err
 }
@@ -415,40 +582,29 @@ func (q *Queries) SaveProfileImage(ctx context.Context, arg SaveProfileImagePara
 	return err
 }
 
-const setTierPosition = `-- name: SetTierPosition :execrows
-UPDATE subscription_tiers SET position=$3 WHERE id=$1 AND author_id=$2 AND archived_at IS NULL
+const unarchiveTier = `-- name: UnarchiveTier :one
+UPDATE subscription_tiers SET archived_at=NULL WHERE id=$1 AND author_id=$2 RETURNING id, author_id, name, description, price_kopecks, used_at, archived_at, created_at
 `
 
-type SetTierPositionParams struct {
+type UnarchiveTierParams struct {
 	ID       int64
 	AuthorID int64
-	Position int32
 }
 
-func (q *Queries) SetTierPosition(ctx context.Context, arg SetTierPositionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setTierPosition, arg.ID, arg.AuthorID, arg.Position)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const tierIncludes = `-- name: TierIncludes :one
-SELECT EXISTS(SELECT 1 FROM subscription_tiers granted JOIN subscription_tiers required
-ON granted.author_id=required.author_id WHERE granted.id=$1
-AND required.id=$2 AND granted.position >= required.position)::boolean AS includes
-`
-
-type TierIncludesParams struct {
-	GrantedID  int64
-	RequiredID int64
-}
-
-func (q *Queries) TierIncludes(ctx context.Context, arg TierIncludesParams) (bool, error) {
-	row := q.db.QueryRow(ctx, tierIncludes, arg.GrantedID, arg.RequiredID)
-	var includes bool
-	err := row.Scan(&includes)
-	return includes, err
+func (q *Queries) UnarchiveTier(ctx context.Context, arg UnarchiveTierParams) (SubscriptionTier, error) {
+	row := q.db.QueryRow(ctx, unarchiveTier, arg.ID, arg.AuthorID)
+	var i SubscriptionTier
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorID,
+		&i.Name,
+		&i.Description,
+		&i.PriceKopecks,
+		&i.UsedAt,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const updateNickname = `-- name: UpdateNickname :exec
@@ -467,7 +623,7 @@ func (q *Queries) UpdateNickname(ctx context.Context, arg UpdateNicknameParams) 
 
 const updateTier = `-- name: UpdateTier :one
 UPDATE subscription_tiers SET name=$3,description=$4,price_kopecks=$5
-WHERE id=$1 AND author_id=$2 AND archived_at IS NULL RETURNING id, author_id, name, description, price_kopecks, position, used_at, archived_at, created_at
+WHERE id=$1 AND author_id=$2 AND archived_at IS NULL RETURNING id, author_id, name, description, price_kopecks, used_at, archived_at, created_at
 `
 
 type UpdateTierParams struct {
@@ -493,7 +649,6 @@ func (q *Queries) UpdateTier(ctx context.Context, arg UpdateTierParams) (Subscri
 		&i.Name,
 		&i.Description,
 		&i.PriceKopecks,
-		&i.Position,
 		&i.UsedAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,

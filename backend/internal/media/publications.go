@@ -15,8 +15,6 @@ import (
 
 var ErrFile = errors.New("invalid media file")
 
-// InspectFile preserves the original. Only the separate image thumbnail is
-// encoded. SVG and HTML are accepted exclusively as downloadable attachments.
 func InspectFile(file io.ReadSeeker, kind string) (string, []byte, error) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return "", nil, err

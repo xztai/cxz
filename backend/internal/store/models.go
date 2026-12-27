@@ -43,6 +43,7 @@ type CreatorProfile struct {
 	Description string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	Category    string
 }
 
 type CurrentPasswordFailure struct {
@@ -268,7 +269,6 @@ type SubscriptionTier struct {
 	Name         string
 	Description  string
 	PriceKopecks int64
-	Position     int32
 	UsedAt       pgtype.Timestamptz
 	ArchivedAt   pgtype.Timestamptz
 	CreatedAt    pgtype.Timestamptz

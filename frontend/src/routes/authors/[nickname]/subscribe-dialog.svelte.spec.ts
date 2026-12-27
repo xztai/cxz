@@ -24,7 +24,6 @@ const tier: Tier = {
 	name: 'Мастерская',
 	description: '',
 	priceKopecks: 15050,
-	position: 1,
 	archived: false,
 	used: true
 };

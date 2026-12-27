@@ -135,11 +135,6 @@
 	font-weight: 400;
 }
 
-.settings-status:not(:empty) {
-	margin-block: 10px;
-	color: var(--blue-hover);
-}
-
 .author-action {
 	margin-top: 10px;
 }
