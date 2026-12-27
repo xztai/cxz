@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { on } from 'svelte/events';
 	import { SvelteMap } from 'svelte/reactivity';
 	let {
 		title,
@@ -17,9 +18,12 @@
 
 	function open(element: HTMLDialogElement) {
 		dialog = element;
+		const removeClose = on(element, 'close', () => onClose());
 		element.showModal();
 		element.querySelector<HTMLElement>('[data-dialog-initial-focus]')?.focus();
 		return () => {
+			// A route change closes the dialog too. Only user actions should navigate back.
+			removeClose();
 			if (element.open) element.close();
 		};
 	}
@@ -65,7 +69,6 @@
 <dialog
 	{@attach open}
 	aria-labelledby={titleId}
-	onclose={onClose}
 	onkeydown={trapFocus}
 	oncancel={(event) => {
 		if (busy) event.preventDefault();

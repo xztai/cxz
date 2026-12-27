@@ -599,6 +599,27 @@ test('reader tabs share the surface and keep the section active in the header', 
 	}
 });
 
+test('a queued checkout stays on the payment page when the dialog unmounts', async ({ page }) => {
+	await mockSession(page);
+	await page.route(`**/api/v1${authorPath}`, (route) =>
+		route.fulfill({ json: { profile, tiers: [tier] } })
+	);
+	await page.route('**/api/v1/billing/checkout', (route) =>
+		route.fulfill({ status: 202, json: { payment } })
+	);
+	const confirmationUrl = 'https://yoomoney.ru/checkout';
+	await page.route(`**/api/v1/me/payments/${payment.id}`, (route) =>
+		route.fulfill({ json: { payment: { ...payment, status: 'pending', confirmationUrl } } })
+	);
+	await page.goto(checkoutPath);
+	await page.getByRole('button', { name: 'Перейти к оплате' }).click();
+	await expect(page.getByRole('link', { name: 'Продолжить оплату' })).toHaveAttribute(
+		'href',
+		confirmationUrl
+	);
+	await expect(page).toHaveURL(paymentPath);
+});
+
 test('checkout handles a disabled selection and an existing invoice without redirecting', async ({
 	page
 }) => {
