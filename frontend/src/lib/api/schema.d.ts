@@ -161,7 +161,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Request a verified email change
-		 * @description Replaces the previous pending change with a 24-hour request. The response and pending email are the same
+		 * @description When DEMO_MODE is enabled, the new address must end in @example.test or the response is 422 validation.
+		 *     Replaces the previous pending change with a 24-hour request. The response and pending email are the same
 		 *     whether the normalized address is available or already registered. A confirmation is queued only for an
 		 *     available new address and the current address gets a security notice, subject to the mail limits.
 		 *     Confirmation and request notices each have a quota of three per recipient per 15 minutes. At most three
@@ -244,7 +245,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Register an account
-		 * @description Requests verification for a new account. An already registered email receives the same 202 response without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname, returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes.
+		 * @description Requests verification for a new account. An already registered email receives the same 202 response without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname, returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes. When DEMO_MODE is enabled, only @example.test addresses are accepted (422 validation).
 		 */
 		post: operations['register'];
 		delete?: never;
@@ -363,7 +364,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Correct an unverified email address
-		 * @description Uses the current email and password to authenticate an unverified, unblocked account. Applies the new address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login limits.
+		 * @description Uses the current email and password to authenticate an unverified, unblocked account. Applies the new address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login limits. When DEMO_MODE is enabled, the new address must end in @example.test (422 validation).
 		 */
 		post: operations['changeUnverifiedEmail'];
 		delete?: never;

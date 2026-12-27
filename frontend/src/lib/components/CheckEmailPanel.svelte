@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DEMO_MODE } from '#lib/demo.js';
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { authHref, authNext } from '#lib/auth/navigation.js';
@@ -54,7 +55,12 @@
 			await api.resend({ email: pending.email, next });
 			session.setVerification(pending.email, true, 60, next);
 			now = Date.now();
-			toasts.show('info', 'Запрос на повторную отправку принят. Проверьте также папку «Спам».');
+			toasts.show(
+				'info',
+				DEMO_MODE
+					? 'Запрос принят. Письмо поступит в учебный ящик.'
+					: 'Запрос на повторную отправку принят. Проверьте также папку «Спам».'
+			);
 		} catch (error) {
 			message = errorMessage(error);
 			if (error instanceof ApiError && error.status === 429) {
@@ -170,11 +176,15 @@
 			</form>
 		{:else}
 			<p class="intro">
-				{#if pending.sent}Проверьте почту по адресу <strong>{pending.email}</strong>.
+				{#if pending.sent}{DEMO_MODE ? 'Адрес в учебном ящике' : 'Проверьте почту по адресу'}
+					<strong>{pending.email}</strong>.
 				{:else}Адрес <strong>{pending.email}</strong> ещё не подтверждён.{/if}
 				Перейдите по ссылке из письма, чтобы подтвердить email и войти в аккаунт.
 			</p>
-			<p class="help">Не нашли письмо? Проверьте папку «Спам» или отправьте его ещё раз.</p>
+			<p class="help">
+				{#if DEMO_MODE}Ссылку можно открыть в закрытом ящике Mailpit у владельца стенда.{:else}Не
+					нашли письмо? Проверьте папку «Спам» или отправьте его ещё раз.{/if}
+			</p>
 			<button
 				class="button button-primary"
 				type="button"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DEMO_MODE } from '#lib/demo.js';
 	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -158,11 +159,16 @@
 	<h1>{title}</h1>
 	{#if success}
 		<p class="auth-intro">
-			Откройте ссылку из письма, чтобы сменить пароль. Если письма нет, проверьте папку «Спам».
+			{#if DEMO_MODE}Для смены пароля откройте ссылку из письма в учебном ящике Mailpit.{:else}Откройте
+				ссылку из письма, чтобы сменить пароль. Если письма нет, проверьте папку «Спам».{/if}
 		</p>
 		<a class="button button-primary" href={authHref('/login', next)}>Перейти ко входу</a>
 	{:else}
-		{#if mode === 'login'}<p class="auth-intro">Войдите, чтобы продолжить.</p>
+		{#if mode === 'login'}<p class="auth-intro">
+				{DEMO_MODE
+					? 'Для входа нужен учебный аккаунт с адресом @example.test.'
+					: 'Войдите, чтобы продолжить.'}
+			</p>
 		{:else if mode === 'verify'}<p class="auth-intro">
 				{busy && !ready
 					? 'Проверяем ссылку…'
@@ -174,7 +180,8 @@
 				Придумайте новый пароль для своего аккаунта.
 			</p>
 		{:else}<p class="auth-intro">
-				Укажите email аккаунта. Мы отправим ссылку для смены пароля.
+				{#if DEMO_MODE}Укажите учебный адрес @example.test. Ссылка для смены пароля придёт в ящик
+					владельца стенда.{:else}Укажите email аккаунта. Мы отправим ссылку для смены пароля.{/if}
 			</p>{/if}
 		<form method="POST" onsubmit={submit} novalidate aria-busy={busy}>
 			{#if mode === 'login' || mode === 'forgot'}<div class="field">

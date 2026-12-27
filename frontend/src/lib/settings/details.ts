@@ -27,8 +27,9 @@ export function emailChangeError(value: string, current: string) {
 	const email = value.trim().toLowerCase();
 	if (new TextEncoder().encode(email).length > 254)
 		return 'Email должен занимать не более 254 байт.';
-	if (emailError(email) || /[<>()",:;]/u.test(email) || email.includes('..'))
-		return 'Укажите корректный email.';
+	const invalidEmail = emailError(email);
+	if (invalidEmail) return invalidEmail;
+	if (/[<>()",:;]/u.test(email) || email.includes('..')) return 'Укажите корректный email.';
 	return email === current.toLowerCase() ? 'Укажите адрес, который отличается от текущего.' : '';
 }
 

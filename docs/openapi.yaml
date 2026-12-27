@@ -347,6 +347,7 @@ paths:
       tags: [Account]
       summary: Request a verified email change
       description: |
+        When DEMO_MODE is enabled, the new address must end in @example.test or the response is 422 validation.
         Replaces the previous pending change with a 24-hour request. The response and pending email are the same
         whether the normalized address is available or already registered. A confirmation is queued only for an
         available new address and the current address gets a security notice, subject to the mail limits.
@@ -535,6 +536,7 @@ paths:
       description: Requests verification for a new account. An already registered email receives the same 202 response
         without creating an account or sending mail. A taken nickname, including a blocked or deleted account’s nickname,
         returns 409 nickname_exists. The registration limit is five attempts per IP per 15 minutes.
+        When DEMO_MODE is enabled, only @example.test addresses are accepted (422 validation).
       security:
         - csrfCookie: []
           csrf: []
@@ -831,7 +833,7 @@ paths:
       description: Uses the current email and password to authenticate an unverified, unblocked account. Applies the new
         address and replaces its verification token atomically. If the new address is in use, the same 202 response preserves
         the current email and token. No session is created. Limited to five attempts per IP per 15 minutes plus the failed-login
-        limits.
+        limits. When DEMO_MODE is enabled, the new address must end in @example.test (422 validation).
       security:
         - csrfCookie: []
           csrf: []

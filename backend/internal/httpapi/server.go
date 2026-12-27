@@ -75,7 +75,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*Server, e
 	s := &Server{billing: payments, pool: pool, q: store.New(pool), cfg: cfg, log: logger, accounts: service, notices: notifications.New(logger)}
 	if cfg.S3Endpoint != "" {
 		var storage *media.S3
-		storage, err = media.New(cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, cfg.S3Secure)
+		storage, err = media.FromConfig(cfg)
 		if err != nil {
 			return nil, err
 		}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DEMO_MODE } from '#lib/demo.js';
 	import { onMount, tick } from 'svelte';
 	import { authHref } from '#lib/auth/navigation.js';
 	import { goto } from '$app/navigation';
@@ -61,7 +62,7 @@
 				type="email"
 				bind:value={email}
 				autocomplete="email"
-				placeholder="you@example.com"
+				placeholder={DEMO_MODE ? 'reader@example.test' : 'you@example.com'}
 				required
 				maxlength="254"
 				disabled={busy || !hydrated}

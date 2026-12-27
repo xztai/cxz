@@ -178,7 +178,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, userID int64, current
 }
 
 func (s *Service) RequestEmailChange(ctx context.Context, userID int64, currentHash, emailInput, password, ip string) error {
-	email, ok := auth.NormalizeEmail(emailInput)
+	email, ok := s.newAddress(emailInput)
 	if !ok || !validCurrentPassword(password) {
 		return invalid()
 	}

@@ -30,3 +30,7 @@ frontend/src/routes/posts/fixtures
 **/*.log
 **/screenshots
 **/artifacts
+!infra/db-roles.sh
+!infra/railway
+!infra/railway/*
+!.dockerignore

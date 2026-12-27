@@ -109,8 +109,19 @@ func rollback(tx pgx.Tx) {
 	defer cancel()
 	_ = tx.Rollback(ctx)
 }
+
+// The hosted demo delivers only to a private development inbox. Keep real
+// addresses out of both new accounts and pending address changes.
+func (s *Service) newAddress(value string) (string, bool) {
+	email, valid := auth.NormalizeEmail(value)
+	if !valid || s.cfg.DemoMode && !strings.HasSuffix(email, "@example.test") {
+		return "", false
+	}
+	return email, true
+}
+
 func (s *Service) Register(ctx context.Context, emailInput, nicknameInput, password, ip, next string) error {
-	email, valid := auth.NormalizeEmail(emailInput)
+	email, valid := s.newAddress(emailInput)
 	nickname, validNickname := auth.NormalizeNickname(nicknameInput)
 	if !validNickname {
 		return problem("invalid_nickname", "Никнейм должен содержать от 3 до 30 символов: латинские буквы, цифры, _ и -. Без точек и пробелов.")
@@ -255,7 +266,7 @@ func (s *Service) authenticate(ctx context.Context, tx pgx.Tx, email, password, 
 
 func (s *Service) ChangeUnverifiedEmail(ctx context.Context, emailInput, newEmailInput, password, ip, next string) error {
 	email, valid := auth.NormalizeEmail(emailInput)
-	newEmail, validNew := auth.NormalizeEmail(newEmailInput)
+	newEmail, validNew := s.newAddress(newEmailInput)
 	if !valid || !validNew || email == newEmail || password == "" || len(password) > 256 {
 		return invalid()
 	}
