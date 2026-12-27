@@ -1,11 +1,11 @@
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS backend
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS backend
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/etheyl ./cmd/etheyl
 
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS node
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node
 FROM node AS frontend
 WORKDIR /app
 RUN npm install --global pnpm@12.18.0
@@ -18,7 +18,8 @@ FROM caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf5
 FROM axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce AS inbox
 FROM node AS runtime
 WORKDIR /app
-RUN apk add --no-cache age bash ca-certificates-bundle curl tzdata postgresql18-client tini \
+RUN apk upgrade --no-cache busybox busybox-binsh \
+ && apk add --no-cache age bash ca-certificates-bundle curl tzdata postgresql18-client tini \
  && rm -r /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=backend /out/etheyl /usr/local/bin/etheyl
 COPY --from=proxy /usr/bin/caddy /usr/local/bin/caddy
